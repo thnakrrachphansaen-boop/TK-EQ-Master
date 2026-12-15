@@ -233,26 +233,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           disable-linux-hw-accel: false
-          script: |
-            set +e
-            APK_PATH="android/app/build/outputs/apk/debug/TK-EQ-Master.apk"
-            echo "=== DEVICE DETAILS ==="
-            adb shell getprop ro.build.version.sdk
-            adb shell getprop ro.product.cpu.abi
-            echo "=== INSTALL EXACT ARTIFACT APK ==="
-            INSTALL_OUTPUT="$(adb install -r "$APK_PATH" 2>&1)"
-            INSTALL_STATUS=$?
-            printf '%s\\n' "$INSTALL_OUTPUT"
-            if [ "$INSTALL_STATUS" -ne 0 ]; then
-              echo "::error::APK installation failed on Android Emulator (API 36). adb exit code: $INSTALL_STATUS"
-              echo "=== PACKAGE INSTALL / VERIFIER LOGS ==="
-              adb logcat -d -v time | grep -Ei 'PackageManager|PackageInstaller|installd|INSTALL_FAILED|PackageManagerShellCommand|Verification' | tail -250 || true
-              exit "$INSTALL_STATUS"
-            fi
-            echo "=== VERIFY PACKAGE IS INSTALLED ==="
-            adb shell pm path com.mixer360pro.tkeqmaster
-            adb shell dumpsys package com.mixer360pro.tkeqmaster | grep -E 'versionCode=|versionName=|minSdk=|targetSdk=' | head -20 || true
-            echo "APK installation test passed on Android Emulator API 36."
+          script: bash .github/scripts/install-apk-emulator.sh
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
