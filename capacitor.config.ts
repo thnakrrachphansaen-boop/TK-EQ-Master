@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.mixer360pro.audio',
+  appId: 'com.mixer360pro.tkeqmaster',
   appName: 'TK-EQ-Master',
   webDir: 'dist',
   server: {
