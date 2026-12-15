@@ -193,7 +193,7 @@ jobs:
             fi
             echo "Verified native class: $CLASS_NAME"
           done
-          rm -rf "$DEX_DIR" "$BADGING_FILE"
+          rm -rf "$DEX_DIR"
 
           echo "=== APK SIGNATURE ==="
           if ! "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"; then
