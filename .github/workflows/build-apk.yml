@@ -37,6 +37,9 @@ jobs:
 
       - name: Sync Capacitor Android
         run: |
+          # Apply Capacitor v9's required type-only import in the CI workspace.
+          # This does not modify or commit the app's source file.
+          sed -i "s/^import { CapacitorConfig }/import type { CapacitorConfig }/" capacitor.config.ts
           if [ ! -f "android/build.gradle" ]; then
             npx cap add android || true
           fi
