@@ -76,7 +76,7 @@ jobs:
           fi
           BADGING="$("$AAPT2_BIN" dump badging "$APK_PATH")"
           echo "$BADGING" | head -n 5
-          echo "$BADGING" | grep -q "package: name='com.mixer360pro.audio'"
+          echo "$BADGING" | grep -q "package: name='com.mixer360pro.tkeqmaster'"
           echo "$BADGING" | grep -q "application-label:'TK-EQ-Master'"
           unzip -p "$APK_PATH" "classes*.dex" | grep -q "AudioDspPlugin"
           unzip -p "$APK_PATH" "classes*.dex" | grep -q "MainActivity"
