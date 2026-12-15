@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.mixer360pro.audio',
-  appName: 'Mixer-360-Pro',
+  appName: 'TK-EQ-Master',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

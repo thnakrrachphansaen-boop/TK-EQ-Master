@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Mixer-360-Pro</string>
-    <string name="title_activity_main">Mixer-360-Pro</string>
+    <string name="app_name">TK-EQ-Master</string>
+    <string name="title_activity_main">TK-EQ-Master</string>
     <string name="package_name">com.mixer360pro.audio</string>
     <string name="custom_url_scheme">com.mixer360pro.audio</string>
 </resources>
