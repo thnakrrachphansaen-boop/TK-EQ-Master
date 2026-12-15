@@ -117,6 +117,7 @@ jobs:
       - name: Prepare and verify APK
         shell: bash
         run: |
+          set -Eeuo pipefail
           if [ "$BUILD_TYPE" = "release" ]; then
             ORIGINAL_APK="android/app/build/outputs/apk/release/app-release.apk"
             APK_DIR="android/app/build/outputs/apk/release"
@@ -125,37 +126,87 @@ jobs:
             APK_DIR="android/app/build/outputs/apk/debug"
           fi
           APK_PATH="$APK_DIR/TK-EQ-Master.apk"
-          test -s "$ORIGINAL_APK"
+
+          echo "=== LOCATE BUILD OUTPUT ==="
+          echo "Expected APK: $ORIGINAL_APK"
+          if [ ! -s "$ORIGINAL_APK" ]; then
+            echo "::error::Gradle output APK is missing or empty: $ORIGINAL_APK"
+            find android/app/build/outputs/apk -maxdepth 3 -type f -printf '%p (%s bytes)\\n' 2>/dev/null || true
+            exit 1
+          fi
           cp "$ORIGINAL_APK" "$APK_PATH"
-          test -s "$APK_PATH"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "::error::Could not create verified APK copy: $APK_PATH"
+            exit 1
+          fi
 
           AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
-          BADGING="$("$AAPT2" dump badging "$APK_PATH")"
-          echo "$BADGING" | grep -q "package: name='com.mixer360pro.tkeqmaster'"
-          echo "$BADGING" | grep -q "application-label:'TK-EQ-Master'"
-          echo "$BADGING" | grep -q "sdkVersion:'26'"
-          # Extract DEX files before searching. Avoid grep -q on a pipe under pipefail:
-          # early grep exit can SIGPIPE unzip and falsely fail an otherwise valid APK.
+          for TOOL in "$AAPT2" "$APKSIGNER" "$ZIPALIGN"; do
+            if [ ! -x "$TOOL" ]; then
+              echo "::error::Required Android build tool is missing or not executable: $TOOL"
+              exit 1
+            fi
+          done
+
+          echo "=== APK PACKAGE METADATA ==="
+          BADGING_FILE="$(mktemp)"
+          if ! "$AAPT2" dump badging "$APK_PATH" > "$BADGING_FILE"; then
+            echo "::error::aapt2 could not read APK metadata."
+            unzip -l "$APK_PATH" | head -80 || true
+            exit 1
+          fi
+          cat "$BADGING_FILE"
+          for EXPECTED in "package: name='com.mixer360pro.tkeqmaster'" "application-label:'TK-EQ-Master'" "sdkVersion:'26'"; do
+            if ! grep -F "$EXPECTED" "$BADGING_FILE" >/dev/null; then
+              echo "::error::APK metadata check failed; expected: $EXPECTED"
+              exit 1
+            fi
+          done
+
+          echo "=== EXTRACT AND VERIFY DEX ==="
           DEX_DIR="$(mktemp -d)"
-          unzip -j "$APK_PATH" 'classes*.dex' -d "$DEX_DIR" >/dev/null
-          strings "$DEX_DIR"/*.dex > "$DEX_DIR/dex-strings.txt"
+          if ! unzip -j "$APK_PATH" 'classes*.dex' -d "$DEX_DIR"; then
+            echo "::error::Failed to extract DEX files from APK. APK entries:"
+            unzip -l "$APK_PATH" | head -100 || true
+            exit 1
+          fi
+          shopt -s nullglob
+          DEX_FILES=("$DEX_DIR"/*.dex)
+          if [ "${#DEX_FILES[@]}" -eq 0 ]; then
+            echo "::error::No classes*.dex files found in APK."
+            unzip -l "$APK_PATH" | grep -E 'classes[0-9]*\\.dex' || true
+            exit 1
+          fi
+          printf 'DEX file: %s\\n' "${DEX_FILES[@]}"
+          if ! strings "${DEX_FILES[@]}" > "$DEX_DIR/dex-strings.txt"; then
+            echo "::error::Unable to extract readable strings from DEX files."
+            exit 1
+          fi
           for CLASS_NAME in AudioDspPlugin MainActivity NotificationMediaService; do
             if ! grep -F "$CLASS_NAME" "$DEX_DIR/dex-strings.txt" >/dev/null; then
-              echo "::error::Required native class not found in APK DEX: $CLASS_NAME"
+              echo "::error::Required native class name not found in APK DEX: $CLASS_NAME"
+              echo "Nearby DEX strings containing 'Plugin', 'Activity', or 'Service':"
+              grep -Ei 'Plugin|Activity|Service' "$DEX_DIR/dex-strings.txt" | head -80 || true
               exit 1
             fi
             echo "Verified native class: $CLASS_NAME"
           done
-          rm -rf "$DEX_DIR"
+          rm -rf "$DEX_DIR" "$BADGING_FILE"
 
           echo "=== APK SIGNATURE ==="
-          "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
+          if ! "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"; then
+            echo "::error::APK signature verification failed."
+            exit 1
+          fi
           echo "=== APK ALIGNMENT ==="
-          "$ZIPALIGN" -c -v 4 "$APK_PATH"
+          if ! "$ZIPALIGN" -c -v 4 "$APK_PATH"; then
+            echo "::error::APK zip alignment verification failed."
+            exit 1
+          fi
           echo "=== APK SDK METADATA ==="
-          echo "$BADGING" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|application-label:)"
+          grep -E "^(package:|sdkVersion:|targetSdkVersion:|application-label:)" "$BADGING_FILE" 2>/dev/null || true
           echo "=== APK SHA256 ==="
           sha256sum "$APK_PATH"
           ls -lh "$APK_PATH"
