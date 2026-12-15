@@ -81,6 +81,23 @@ jobs:
           unzip -p "$APK_PATH" "classes*.dex" | grep -q "AudioDspPlugin"
           unzip -p "$APK_PATH" "classes*.dex" | grep -q "MainActivity"
           unzip -p "$APK_PATH" "classes*.dex" | grep -q "NotificationMediaService"
+      - name: Verify APK signature, alignment and Android SDK compatibility
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/TK-EQ-Master.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test -x "$APKSIGNER"
+          test -x "$ZIPALIGN"
+          test -x "$AAPT2"
+          echo "=== APK SIGNATURE ==="
+          "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
+          echo "=== APK ALIGNMENT ==="
+          "$ZIPALIGN" -c -v 4 "$APK_PATH"
+          echo "=== APK PACKAGE / SDK LEVELS ==="
+          "$AAPT2" dump badging "$APK_PATH" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|application-label:)"
+          echo "=== APK SHA256 ==="
+          sha256sum "$APK_PATH"
       - name: Upload TK-EQ-Master APK Artifact
         uses: actions/upload-artifact@v4
         with:
