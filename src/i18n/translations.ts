@@ -1,0 +1,714 @@
+import { ConsoleTab } from '../types/dsp';
+
+export type LanguageCode = 'th' | 'en' | 'lo';
+
+export interface LanguageOption {
+  code: LanguageCode;
+  flag: string;
+  label: string;
+}
+
+export const LANGUAGE_OPTIONS: LanguageOption[] = [
+  { code: 'th', flag: '🇹🇭', label: 'ภาษาไทย' },
+  { code: 'en', flag: '🇬🇧', label: 'English' },
+  { code: 'lo', flag: '🇱🇦', label: 'ພາສາລາວ' }
+];
+
+export interface PresetTranslation {
+  name: string;
+  description: string;
+}
+
+export interface TranslationDictionary {
+  appSubtitle: string;
+  studioBadge: string;
+  rotateHint: string;
+  dismiss: string;
+  headerStatus: {
+    dspPrePost: string;
+    mbcLabel: string;
+    on: string;
+    off: string;
+    bypassActive: string;
+    dspOffBypass: string;
+    tunedA: string;
+    bypassB: string;
+    lock: string;
+    locked: string;
+    offBtn: string;
+    languageLabel: string;
+    qrShareShort: string;
+  };
+  tabs: Record<ConsoleTab, string>;
+  audioQuick: {
+    playDemo: string;
+    pauseAudio: string;
+    loadMp3: string;
+    playing: string;
+    micLive: string;
+    mic: string;
+  };
+  mixer: {
+    subtitle: string;
+    consoleVuMode: string;
+    standardMode: string;
+    head: string;
+    chCurveTitle: string;
+    masterEncoder: string;
+  };
+  consoleView: {
+    subtitle: string;
+    monitorDeck: string;
+    selectedControl: string;
+    chCurveTitle: string;
+    selHint: string;
+    faderBank: string;
+  };
+  eq30: {
+    fineTune: string;
+    ledBar: string;
+    resetFlat: string;
+    leftLabel: string;
+    rightLabel: string;
+    leftBandTitle: string;
+    rightBandTitle: string;
+  };
+  param: {
+    sendLabel: string;
+    pointLabel: string;
+    applyValues: string;
+    applied: string;
+    addPoint: string;
+    removePoint: string;
+    reset: string;
+    graphTitle: string;
+    frequency: string;
+    gain: string;
+  };
+  presets: {
+    loadBankHeader: string;
+    saveTransferHeader: string;
+    presetsCountSuffix: string;
+    factoryTag: string;
+    userTag: string;
+    factoryBadge: string;
+    userBadge: string;
+    categoryAll: string;
+    categoryGeneral: string;
+    categoryBluetooth: string;
+    categoryOutdoor: string;
+    categoryLive: string;
+    chooseProfile: string;
+    curvePreviewTitle: string;
+    applyPreset: string;
+    resetEq30: string;
+    deleteSelected: string;
+    saveCurrentTuning: string;
+    namePlaceholder: string;
+    descriptionLabel: string;
+    descPlaceholder: string;
+    categoryLabel: string;
+    savePreset: string;
+    shareFormula: string;
+    importFormula: string;
+    importTitle: string;
+    importSubtitle: string;
+    cancel: string;
+    importBtn: string;
+    toastApplied: (name: string) => string;
+    toastMissingName: string;
+    toastSaved: (name: string) => string;
+    toastFactoryProtected: string;
+    toastDeleted: (name: string) => string;
+    toastCopied: string;
+    toastImported: (name: string) => string;
+    toastInvalidSchema: string;
+    toastInvalidJson: string;
+    defaultCustomDesc: string;
+    defaultImportedDesc: string;
+    qrShareBtn: string;
+    qrModalTitle: string;
+    qrModalSubtitle: string;
+    qrPresetNameLabel: string;
+    qrDefaultName: string;
+    qrModeUrl: string;
+    qrModeJson: string;
+    qrDownloadPng: string;
+    qrCopyLink: string;
+    qrCopyJson: string;
+    qrEncodedSummary: string;
+    qrScanTip: string;
+    qrToastLinkCopied: string;
+    qrToastDownloaded: string;
+    qrToastAutoLoaded: (name: string) => string;
+  };
+  lockOverlay: {
+    banner: string;
+    unlocking: (pct: number) => string;
+    pressAndHold: string;
+    holdToUnlock: string;
+  };
+  presetCatalog: Record<string, PresetTranslation>;
+}
+
+const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
+  th: {
+    appSubtitle: 'คอนโซลประมวลผลเสียงดิจิทัล • DSP 30 แบนด์',
+    studioBadge: 'คอนโซลสตูดิโอ',
+    rotateHint: 'หมุนหน้าจอเป็นแนวนอนเพื่อใช้งานคอนโซลเสียงระดับสตูดิโอแบบเต็มรูปแบบ',
+    dismiss: 'ปิด',
+    headerStatus: {
+      dspPrePost: 'DSP Pre 128 / Post 128 แบนด์',
+      mbcLabel: 'MBC',
+      on: 'เปิด',
+      off: 'ปิด',
+      bypassActive: 'BYPASS [B] • เสียงตรงไม่ผ่านการปรุงแต่ง',
+      dspOffBypass: 'DSP OFF • ปิดการประมวลผลหลัก • 48kHz',
+      tunedA: 'A (TUNED)',
+      bypassB: 'B (BYPASS)',
+      lock: 'ล็อก',
+      locked: 'ล็อกอยู่',
+      offBtn: 'ปิด',
+      languageLabel: 'ภาษา',
+      qrShareShort: 'แชร์ QR'
+    },
+    tabs: {
+      MIXER: 'มิกเซอร์',
+      'EQ 30': 'EQ 30',
+      PARAM: 'PARAM',
+      CONSOLE: 'คอนโซล',
+      PRESETS: 'พรีเซ็ต',
+      'FX / DSP': 'FX / DSP',
+      DYNAMICS: 'ไดนามิกส์',
+      SPATIAL: 'มิติเสียง',
+      'VU / SIGNAL': 'VU / สัญญาณ',
+      XOVER: 'XOVER',
+      'SUB LAB': 'ทดสอบซับ',
+      'EXT / IO': 'เชื่อมต่อ'
+    },
+    audioQuick: {
+      playDemo: 'เล่นบีททดสอบ',
+      pauseAudio: 'หยุดชั่วคราว',
+      loadMp3: 'เปิดไฟล์ MP3/WAV',
+      playing: 'กำลังเล่นเสียง',
+      micLive: 'ไมค์สด',
+      mic: 'ไมค์'
+    },
+    mixer: {
+      subtitle: 'MIX BUS • มิเตอร์ VU ตามเสียงจริง • WAVE',
+      consoleVuMode: 'มุมมองคอนโซล VU',
+      standardMode: 'มุมมองมาตรฐาน',
+      head: 'HEAD',
+      chCurveTitle: 'CH 1 • กราฟ EQ 30 แบนด์',
+      masterEncoder: 'ปุ่มหมุนหลัก'
+    },
+    consoleView: {
+      subtitle: 'ชุดมอนิเตอร์คอนโซล • เชื่อมปุ่ม SEL กับปุ่มหมุนหลัก',
+      monitorDeck: 'แผงมอนิเตอร์เอาต์พุตหลัก',
+      selectedControl: 'SELECTED CONTROL',
+      chCurveTitle: 'CH 1 • เส้นกราฟ EQ',
+      selHint: 'กดปุ่ม SEL บนแชนเนลเพื่อควบคุมด้วยปุ่มหมุนด้านบน',
+      faderBank: 'แผงสไลด์ควบคุมแชนเนล'
+    },
+    eq30: {
+      fineTune: 'ปรับละเอียด',
+      ledBar: 'แถบไฟ LED',
+      resetFlat: 'รีเซ็ต 0 dB',
+      leftLabel: 'ซ้าย',
+      rightLabel: 'ขวา',
+      leftBandTitle: 'L • อีควอไลเซอร์ 30 แบนด์',
+      rightBandTitle: 'R • อีควอไลเซอร์ 30 แบนด์'
+    },
+    param: {
+      sendLabel: 'PARAM 1 • ส่งสัญญาณ',
+      pointLabel: 'จุดที่',
+      applyValues: 'ยืนยันค่า',
+      applied: 'ใช้งานแล้ว',
+      addPoint: 'จุด',
+      removePoint: 'จุด',
+      reset: 'รีเซ็ต',
+      graphTitle: 'PARAMETRIC • กราฟตอบสนองความถี่ • L/R รวม',
+      frequency: 'ความถี่ (Hz)',
+      gain: 'เกน (dB)'
+    },
+    presets: {
+      loadBankHeader: '01 / คลังพรีเซ็ตเสียง',
+      saveTransferHeader: '02 / บันทึก & แชร์สูตรเสียง',
+      presetsCountSuffix: 'รายการ · 10 พรีเซ็ตมาตรฐาน',
+      factoryTag: 'มาตรฐาน',
+      userTag: 'ผู้ใช้',
+      factoryBadge: 'มาตรฐานระบบ',
+      userBadge: 'ปรับแต่งเอง',
+      categoryAll: 'ทั้งหมด',
+      categoryGeneral: 'ทั่วไป',
+      categoryBluetooth: 'บลูทูธ',
+      categoryOutdoor: 'กลางแจ้ง',
+      categoryLive: 'แสดงสด',
+      chooseProfile: 'เลือกโปรไฟล์เสียง (Choose a profile)',
+      curvePreviewTitle: 'พรีวิวกราฟเสียง • 30-BAND ISO (25Hz–20kHz)',
+      applyPreset: 'ใช้งานพรีเซ็ต (Apply preset)',
+      resetEq30: 'รีเซ็ต EQ 30 แบนด์',
+      deleteSelected: 'ลบพรีเซ็ตที่เลือก',
+      saveCurrentTuning: 'บันทึกค่าที่ปรับแต่งไว้ปัจจุบัน',
+      namePlaceholder: 'ตั้งชื่อพรีเซ็ตของคุณ (เช่น สูตรเบสกลางแจ้ง)',
+      descriptionLabel: 'คำอธิบายแนวเสียงเพิ่มเติม',
+      descPlaceholder: 'อธิบายแนวเสียงของพรีเซ็ตนี้ (ไม่บังคับ)',
+      categoryLabel: 'หมวดหมู่',
+      savePreset: 'บันทึกพรีเซ็ต (Save preset)',
+      shareFormula: 'แชร์สูตรเสียง (Share formula)',
+      importFormula: 'นำเข้าสูตรเสียง (Import formula)',
+      importTitle: 'นำเข้าสูตรพรีเซ็ต (IMPORT PRESET FORMULA)',
+      importSubtitle: 'วางโค้ดสูตรเสียง JSON ที่แชร์มาเพื่อโหลดการจูนเข้าสู่เครื่อง:',
+      cancel: 'ยกเลิก',
+      importBtn: 'นำเข้าสูตร',
+      toastApplied: (name) => `ใช้งานพรีเซ็ต "${name}" เรียบร้อยแล้ว`,
+      toastMissingName: 'กรุณาระบุชื่อพรีเซ็ตก่อนบันทึก',
+      toastSaved: (name) => `บันทึกพรีเซ็ต "${name}" เรียบร้อยแล้ว`,
+      toastFactoryProtected: 'ไม่สามารถลบพรีเซ็ตมาตรฐานของระบบได้',
+      toastDeleted: (name) => `ลบพรีเซ็ต "${name}" แล้ว`,
+      toastCopied: 'คัดลอกสูตรพรีเซ็ต JSON ไปยังคลิปบอร์ดแล้ว',
+      toastImported: (name) => `นำเข้าและใช้งาน "${name}" เรียบร้อยแล้ว`,
+      toastInvalidSchema: 'รูปแบบไม่ถูกต้อง: ไม่พบข้อมูล eq30Bands',
+      toastInvalidJson: 'ไม่สามารถอ่านโค้ด JSON ได้ กรุณาตรวจสอบข้อมูลอีกครั้ง',
+      defaultCustomDesc: 'พรีเซ็ตที่ผู้ใช้ปรับแต่งเอง',
+      defaultImportedDesc: 'นำเข้าจากโค้ดสูตรเสียง',
+      qrShareBtn: 'แชร์ QR โค้ด',
+      qrModalTitle: 'QR โค้ดสำหรับแชร์ EQ 30 แบนด์ & DSP ปัจจุบัน',
+      qrModalSubtitle: 'สแกนด้วยกล้องมือถือหรือแอปสแกน QR เพื่อโหลดค่า EQ 30 แบนด์, Parametric, Mixer, Dynamics และ Spatial ปัจจุบัน',
+      qrPresetNameLabel: 'ชื่อโปรไฟล์ที่แนบใน QR',
+      qrDefaultName: 'ค่าจูน EQ & DSP ปัจจุบัน',
+      qrModeUrl: 'ลิงก์สแกนเปิดอัตโนมัติ',
+      qrModeJson: 'ข้อมูลสูตร JSON',
+      qrDownloadPng: 'ดาวน์โหลด PNG',
+      qrCopyLink: 'คัดลอกลิงก์',
+      qrCopyJson: 'คัดลอก JSON',
+      qrEncodedSummary: 'ค่าที่เข้ารหัสใน QR',
+      qrScanTip: 'เข้ารหัสค่า EQ 30 แบนด์และ DSP ทั้งหมดไว้ในภาพ QR โดยตรง ใช้งานได้ทันทีโดยไม่ต้องพึ่งเซิร์ฟเวอร์',
+      qrToastLinkCopied: 'คัดลอกลิงก์แชร์ QR ไปยังคลิปบอร์ดแล้ว',
+      qrToastDownloaded: 'ดาวน์โหลดภาพ QR โค้ด PNG แล้ว',
+      qrToastAutoLoaded: (name) => `โหลดการตั้งค่าจาก QR "${name}" สำเร็จแล้ว`
+    },
+    lockOverlay: {
+      banner: 'ล็อกหน้าจอสัมผัสอยู่ • ป้องกันการแตะโดนโดยไม่ตั้งใจ',
+      unlocking: (pct) => `กำลังปลดล็อก... ${pct}%`,
+      pressAndHold: 'กดปุ่มค้างไว้เพื่อปลดล็อก',
+      holdToUnlock: 'กดค้างเพื่อปลดล็อก'
+    },
+    presetCatalog: {
+      'factory-flat': {
+        name: 'ค่ามาตรฐาน (Flat)',
+        description: 'เสียงต้นฉบับไม่ปรุงแต่ง เหมาะสำหรับเช็กเสียงเริ่มต้น'
+      },
+      'factory-live-pa': {
+        name: 'เวทีแสดงสด (Live PA)',
+        description: 'ตัดย่านเสียงก้องและเสียงหอน เพิ่มความคมชัดพุ่งไกลสำหรับงานกลางแจ้ง'
+      },
+      'factory-acoustic-studio': {
+        name: 'ห้องอัดอะคูสติก (Acoustic Studio)',
+        description: 'เสียงใสเป็นธรรมชาติ เก็บรายละเอียดเครื่องดนตรีสดและเสียงร้องได้ครบถ้วน'
+      },
+      'factory-vocal-clarity': {
+        name: 'เน้นเสียงร้องคมชัด (Vocal Clarity)',
+        description: 'ลดเสียงเบสกลบ ดันย่านเสียงกลางและปลายเสียงพูด/ร้องให้ชัดเจน'
+      },
+      'factory-loudness-contour': {
+        name: 'ชดเชยความดัง (Loudness Contour)',
+        description: 'ยกย่านเบสและเสียงแหลมให้ฟังสนุกมีมิติแม้เปิดเสียงเบา (V-Shape นุ่มนวล)'
+      },
+      'factory-sub-bass-boost': {
+        name: 'เพิ่มซับเบสหนักแน่น (Sub Bass Boost)',
+        description: 'เน้นย่านความถี่ต่ำลึก (25Hz - 80Hz) สำหรับตู้ซับวูฟเฟอร์โดยเฉพาะ'
+      },
+      'factory-club': {
+        name: 'คลับ / แดนซ์ (Club)',
+        description: 'เบสกระชับเป็นลูก จังหวะกลองเด่น และปลายแหลมใสพุ่ง'
+      },
+      'factory-hiphop-heavy': {
+        name: 'ฮิปฮอปเบสหนัก (Hip-Hop Heavy)',
+        description: 'เน้นเสียงเบส 808 ลึกและย่านเสียงแร็ปที่ชัดเจน'
+      },
+      'factory-rock-metal': {
+        name: 'ร็อก & เมทัล (Rock & Metal)',
+        description: 'ดันเสียงกระเดื่องกลองและกีตาร์ไฟฟ้าให้ดุดัน ตัดย่านเสียงบวม'
+      },
+      'factory-jazz-acoustic': {
+        name: 'แจ๊ส & อะคูสติก (Jazz & Acoustic)',
+        description: 'โทนเสียงอบอุ่น นุ่มนวล ฟังสบาย เน้นเสียงเครื่องเป่าและดับเบิลเบส'
+      }
+    }
+  },
+  en: {
+    appSubtitle: 'DIGITAL SOUND CONSOLE • 30-BAND DSP',
+    studioBadge: 'STUDIO CONSOLE',
+    rotateHint: 'Rotate device to landscape for full hardware studio console layout',
+    dismiss: 'DISMISS',
+    headerStatus: {
+      dspPrePost: 'DSP Pre 128 / Post 128 bands',
+      mbcLabel: 'MBC',
+      on: 'on',
+      off: 'off',
+      bypassActive: 'BYPASS [B] • Pass-through Active • Flat Direct',
+      dspOffBypass: 'DSP OFF • Direct Master Bypass • 48kHz',
+      tunedA: 'A (TUNED)',
+      bypassB: 'B (BYPASS)',
+      lock: 'LOCK',
+      locked: 'LOCKED',
+      offBtn: 'OFF',
+      languageLabel: 'Language',
+      qrShareShort: 'QR Share'
+    },
+    tabs: {
+      MIXER: 'MIXER',
+      'EQ 30': 'EQ 30',
+      PARAM: 'PARAM',
+      CONSOLE: 'CONSOLE',
+      PRESETS: 'PRESETS',
+      'FX / DSP': 'FX / DSP',
+      DYNAMICS: 'DYNAMICS',
+      SPATIAL: 'SPATIAL',
+      'VU / SIGNAL': 'VU / SIGNAL',
+      XOVER: 'XOVER',
+      'SUB LAB': 'SUB LAB',
+      'EXT / IO': 'EXT / IO'
+    },
+    audioQuick: {
+      playDemo: 'Play Test Beat',
+      pauseAudio: 'Pause Audio',
+      loadMp3: 'Load MP3/WAV',
+      playing: 'Audio Active',
+      micLive: 'MIC LIVE',
+      mic: 'MIC'
+    },
+    mixer: {
+      subtitle: 'MIX BUS • LIVE VU METERING • WAVE',
+      consoleVuMode: 'CONSOLE VU VIEW',
+      standardMode: 'STANDARD VIEW',
+      head: 'HEAD',
+      chCurveTitle: 'CH 1 • GRAPHIC EQ CURVE',
+      masterEncoder: 'MASTER ENCODER'
+    },
+    consoleView: {
+      subtitle: 'MONITOR DECK • LINK SEL PUSHBUTTONS TO ENCODER',
+      monitorDeck: 'MASTER OUTPUT MONITOR DECK',
+      selectedControl: 'SELECTED CONTROL',
+      chCurveTitle: 'CH 1 • GRAPHIC EQ CURVE',
+      selHint: 'Press SEL above any fader to route to top rotary knob',
+      faderBank: 'CHANNEL FADER BANK'
+    },
+    eq30: {
+      fineTune: 'FINE TUNE',
+      ledBar: 'LED BAR',
+      resetFlat: 'FLAT',
+      leftLabel: 'LEFT',
+      rightLabel: 'RIGHT',
+      leftBandTitle: 'L • 30 BAND EQ',
+      rightBandTitle: 'R • 30 BAND EQ'
+    },
+    param: {
+      sendLabel: 'PARAM 1 • SEND',
+      pointLabel: 'Point',
+      applyValues: 'Apply values',
+      applied: 'APPLIED',
+      addPoint: 'Point',
+      removePoint: 'Point',
+      reset: 'Reset',
+      graphTitle: 'PARAMETRIC • FREQUENCY RESPONSE • L/R TOTAL',
+      frequency: 'FREQUENCY (Hz)',
+      gain: 'GAIN (dB)'
+    },
+    presets: {
+      loadBankHeader: '01 / LOAD BANK',
+      saveTransferHeader: '02 / SAVE & TRANSFER',
+      presetsCountSuffix: 'PRESETS · 10 FACTORY',
+      factoryTag: 'FACTORY',
+      userTag: 'USER',
+      factoryBadge: 'FACTORY',
+      userBadge: 'USER',
+      categoryAll: 'All',
+      categoryGeneral: 'General',
+      categoryBluetooth: 'Bluetooth',
+      categoryOutdoor: 'Outdoor',
+      categoryLive: 'Live',
+      chooseProfile: 'Choose a profile',
+      curvePreviewTitle: 'PRESET CURVE • 30-BAND ISO (25Hz–20kHz)',
+      applyPreset: 'Apply preset',
+      resetEq30: 'Reset 30-band EQ',
+      deleteSelected: 'Delete selected preset',
+      saveCurrentTuning: 'Save current tuning',
+      namePlaceholder: 'Enter preset name (e.g. Outdoor Sub Punch)',
+      descriptionLabel: 'Description (Optional)',
+      descPlaceholder: 'Describe the sonic character of this preset',
+      categoryLabel: 'Category',
+      savePreset: 'Save preset',
+      shareFormula: 'Share formula',
+      importFormula: 'Import formula',
+      importTitle: 'IMPORT PRESET FORMULA',
+      importSubtitle: 'Paste a shared JSON formula string to import custom audio tuning:',
+      cancel: 'Cancel',
+      importBtn: 'Import',
+      toastApplied: (name) => `Preset "${name}" applied`,
+      toastMissingName: 'Please enter a preset name before saving',
+      toastSaved: (name) => `Saved preset "${name}"`,
+      toastFactoryProtected: 'System factory presets cannot be deleted',
+      toastDeleted: (name) => `Deleted preset "${name}"`,
+      toastCopied: 'Copied preset JSON formula to clipboard',
+      toastImported: (name) => `Imported and applied "${name}"`,
+      toastInvalidSchema: 'Invalid format: eq30Bands array missing',
+      toastInvalidJson: 'Could not parse JSON formula string',
+      defaultCustomDesc: 'Custom user audio profile',
+      defaultImportedDesc: 'Imported from JSON formula',
+      qrShareBtn: 'Share QR Code',
+      qrModalTitle: 'SHARE CURRENT 30-BAND EQ & DSP QR CODE',
+      qrModalSubtitle: 'Scan with a camera or QR reader to transfer your live 30-band EQ, Parametric, Mixer, Dynamics, and Spatial configuration.',
+      qrPresetNameLabel: 'Snapshot label',
+      qrDefaultName: 'Current EQ & DSP Setup',
+      qrModeUrl: 'Auto-Import URL',
+      qrModeJson: 'Raw JSON Payload',
+      qrDownloadPng: 'Download PNG',
+      qrCopyLink: 'Copy Link',
+      qrCopyJson: 'Copy JSON',
+      qrEncodedSummary: 'Encoded Parameters',
+      qrScanTip: 'Full 30-band EQ and DSP configuration is embedded directly inside this QR code offline.',
+      qrToastLinkCopied: 'Copied shareable QR link to clipboard',
+      qrToastDownloaded: 'Downloaded QR code PNG',
+      qrToastAutoLoaded: (name) => `Loaded shared QR configuration "${name}"`
+    },
+    lockOverlay: {
+      banner: 'TOUCH LOCK ACTIVE • CONTROLS PROTECTED',
+      unlocking: (pct) => `Unlocking... ${pct}%`,
+      pressAndHold: 'Press & Hold to Unlock',
+      holdToUnlock: 'HOLD TO UNLOCK'
+    },
+    presetCatalog: {
+      'factory-flat': {
+        name: 'Flat Reference',
+        description: 'Uncolored original response ideal for baseline audio checking'
+      },
+      'factory-live-pa': {
+        name: 'Live PA Stage',
+        description: 'Cuts mud and feedback resonances while projecting crisp vocals outdoors'
+      },
+      'factory-acoustic-studio': {
+        name: 'Acoustic Studio',
+        description: 'Natural, airy detail preserving live acoustic instruments and vocals'
+      },
+      'factory-vocal-clarity': {
+        name: 'Vocal Clarity',
+        description: 'Tames low-end masking and lifts midrange presence for speech and vocals'
+      },
+      'factory-loudness-contour': {
+        name: 'Loudness Contour',
+        description: 'Smooth V-shape bass and treble lift for rich listening at low volumes'
+      },
+      'factory-sub-bass-boost': {
+        name: 'Sub Bass Boost',
+        description: 'Deep 25Hz–80Hz reinforcement voiced specifically for subwoofer cabinets'
+      },
+      'factory-club': {
+        name: 'Club / Dance',
+        description: 'Tight punchy low-end kick impact with bright shimmering top-end highs'
+      },
+      'factory-hiphop-heavy': {
+        name: 'Hip-Hop Heavy',
+        description: 'Deep 808 sub weight paired with articulate vocal rap presence'
+      },
+      'factory-rock-metal': {
+        name: 'Rock & Metal',
+        description: 'Aggressive kick attack and electric guitar bite with boxy mid cleanup'
+      },
+      'factory-jazz-acoustic': {
+        name: 'Jazz & Acoustic',
+        description: 'Warm, relaxed tonal balance highlighting brass, upright bass, and percussion'
+      }
+    }
+  },
+  lo: {
+    appSubtitle: 'ຄອນໂຊນປະມວນຜົນສຽງດິຈິຕອນ • DSP 30 ແບນ',
+    studioBadge: 'ຄອນໂຊນສະຕູດິໂອ',
+    rotateHint: 'ໝຸນໜ້າຈໍເປັນລວງນອນເພື່ອໃຊ້ງານຄອນໂຊນສຽງລະດັບສະຕູດິໂອຢ່າງເຕັມຮູບແບບ',
+    dismiss: 'ປິດ',
+    headerStatus: {
+      dspPrePost: 'DSP Pre 128 / Post 128 ແບນ',
+      mbcLabel: 'MBC',
+      on: 'ເປີດ',
+      off: 'ປິດ',
+      bypassActive: 'BYPASS [B] • ສຽງກົງບໍ່ຜ່ານການປຸງແຕ່ງ',
+      dspOffBypass: 'DSP OFF • ປິດການປະມວນຜົນຫຼັກ • 48kHz',
+      tunedA: 'A (TUNED)',
+      bypassB: 'B (BYPASS)',
+      lock: 'ລັອກ',
+      locked: 'ລັອກຢູ່',
+      offBtn: 'ປິດ',
+      languageLabel: 'ພາສາ',
+      qrShareShort: 'ແຊຣ໌ QR'
+    },
+    tabs: {
+      MIXER: 'ມິກເຊີ',
+      'EQ 30': 'EQ 30',
+      PARAM: 'PARAM',
+      CONSOLE: 'ຄອນໂຊນ',
+      PRESETS: 'ພຣີເຊັດ',
+      'FX / DSP': 'FX / DSP',
+      DYNAMICS: 'ໄດນາມິກ',
+      SPATIAL: 'ມິຕິສຽງ',
+      'VU / SIGNAL': 'VU / ສັນຍານ',
+      XOVER: 'XOVER',
+      'SUB LAB': 'ທົດສອບຊັບ',
+      'EXT / IO': 'ເຊື່ອມຕໍ່'
+    },
+    audioQuick: {
+      playDemo: 'ຫຼິ້ນບີດທົດສອບ',
+      pauseAudio: 'ຢຸດຊົ່ວຄາວ',
+      loadMp3: 'ເປີດໄຟລ໌ MP3/WAV',
+      playing: 'ກຳລັງຫຼິ້ນສຽງ',
+      micLive: 'ໄມຄ໌ສົດ',
+      mic: 'ໄມຄ໌'
+    },
+    mixer: {
+      subtitle: 'MIX BUS • ໄຟ VU ຕາມສຽງຈິງ • WAVE',
+      consoleVuMode: 'ມຸມມອງຄອນໂຊນ VU',
+      standardMode: 'ມຸມມອງມາດຕະຖານ',
+      head: 'HEAD',
+      chCurveTitle: 'CH 1 • ເສັ້ນສະແດງ EQ 30 ແບນ',
+      masterEncoder: 'ປຸ່ມໝຸນຫຼັກ'
+    },
+    consoleView: {
+      subtitle: 'ແຜງມອນິເຕີຄອນໂຊນ • ເຊື່ອມປຸ່ມ SEL ກັບປຸ່ມໝຸນຫຼັກ',
+      monitorDeck: 'ແຜງມອນິເຕີເອົາພຸດຫຼັກ',
+      selectedControl: 'SELECTED CONTROL',
+      chCurveTitle: 'CH 1 • ເສັ້ນສະແດງ EQ',
+      selHint: 'ກົດປຸ່ມ SEL ເທິງຊ່ອງເພື່ອຄວບຄຸມດ້ວຍປຸ່ມໝຸນດ້ານເທິງ',
+      faderBank: 'ແຜງສະໄລດ໌ຄວບຄຸມຊ່ອງສຽງ'
+    },
+    eq30: {
+      fineTune: 'ປັບລະອຽດ',
+      ledBar: 'ແຖບໄຟ LED',
+      resetFlat: 'ຣີເຊັດ 0 dB',
+      leftLabel: 'ຊ້າຍ',
+      rightLabel: 'ຂວາ',
+      leftBandTitle: 'L • ອີຄວໍໄລເຊີ 30 ແບນ',
+      rightBandTitle: 'R • ອີຄວໍໄລເຊີ 30 ແບນ'
+    },
+    param: {
+      sendLabel: 'PARAM 1 • ສົ່ງສັນຍານ',
+      pointLabel: 'ຈຸດທີ',
+      applyValues: 'ນຳໃຊ້ຄ່າ',
+      applied: 'ນຳໃຊ້ແລ້ວ',
+      addPoint: 'ຈຸດ',
+      removePoint: 'ຈຸດ',
+      reset: 'ຣີເຊັດ',
+      graphTitle: 'PARAMETRIC • ເສັ້ນສະແດງຄວາມຖີ່ • L/R ລວມ',
+      frequency: 'ຄວາມຖີ່ (Hz)',
+      gain: 'ເກນ (dB)'
+    },
+    presets: {
+      loadBankHeader: '01 / ຄັງພຣີເຊັດສຽງ',
+      saveTransferHeader: '02 / ບັນທຶກ & ແຊຣ໌ສູດສຽງ',
+      presetsCountSuffix: 'ລາຍການ · 10 ມາດຕະຖານ',
+      factoryTag: 'ມາດຕະຖານ',
+      userTag: 'ຜູ້ໃຊ້',
+      factoryBadge: 'ມາດຕະຖານລະບົບ',
+      userBadge: 'ປັບແຕ່ງເອງ',
+      categoryAll: 'ທັງໝົດ',
+      categoryGeneral: 'ທົ່ວໄປ',
+      categoryBluetooth: 'ບລູທູດ',
+      categoryOutdoor: 'ກາງແຈ້ງ',
+      categoryLive: 'ສະແດງສົດ',
+      chooseProfile: 'ເລືອກໂປຣໄຟລ໌ສຽງ (Choose a profile)',
+      curvePreviewTitle: 'ຕົວຢ່າງເສັ້ນສະແດງ • 30-BAND ISO (25Hz–20kHz)',
+      applyPreset: 'ນຳໃຊ້ພຣີເຊັດ (Apply preset)',
+      resetEq30: 'ຣີເຊັດ EQ 30 ແບນ',
+      deleteSelected: 'ລຶບພຣີເຊັດທີ່ເລືອກ',
+      saveCurrentTuning: 'ບັນທຶກການປັບແຕ່ງປັດຈຸບັນ',
+      namePlaceholder: 'ຕັ້ງຊື່ພຣີເຊັດຂອງທ່ານ (ເຊັ່ນ ສູດເບສກາງແຈ້ງ)',
+      descriptionLabel: 'ຄຳອະທິບາຍແນວສຽງເພີ່ມເຕີມ',
+      descPlaceholder: 'ອະທິບາຍແນວສຽງຂອງພຣີເຊັດນີ້ (ບໍ່ບັງຄັບ)',
+      categoryLabel: 'ໝວດໝູ່',
+      savePreset: 'ບັນທຶກພຣີເຊັດ (Save preset)',
+      shareFormula: 'ແຊຣ໌ສູດສຽງ (Share formula)',
+      importFormula: 'ນຳເຂົ້າສູດສຽງ (Import formula)',
+      importTitle: 'ນຳເຂົ້າສູດພຣີເຊັດ (IMPORT PRESET FORMULA)',
+      importSubtitle: 'ວາງລະຫັດສູດສຽງ JSON ທີ່ແຊຣ໌ມາເພື່ອໂຫຼດເຂົ້າສູ່ລະບົບ:',
+      cancel: 'ຍົກເລີກ',
+      importBtn: 'ນຳເຂົ້າສູດ',
+      toastApplied: (name) => `ນຳໃຊ້ພຣີເຊັດ "${name}" ສຳເລັດແລ້ວ`,
+      toastMissingName: 'ກະລຸນາໃສ່ຊື່ພຣີເຊັດກ່ອນບັນທຶກ',
+      toastSaved: (name) => `ບັນທຶກພຣີເຊັດ "${name}" ສຳເລັດແລ້ວ`,
+      toastFactoryProtected: 'ບໍ່ສາມາດລຶບພຣີເຊັດມາດຕະຖານຂອງລະບົບໄດ້',
+      toastDeleted: (name) => `ລຶບພຣີເຊັດ "${name}" ແລ້ວ`,
+      toastCopied: 'ສຳເນົາສູດພຣີເຊັດ JSON ໄປຍັງຄລິບບອດແລ້ວ',
+      toastImported: (name) => `ນຳເຂົ້າ ແລະ ນຳໃຊ້ "${name}" ສຳເລັດແລ້ວ`,
+      toastInvalidSchema: 'ຮູບແບບບໍ່ຖືກຕ້ອງ: ບໍ່ພົບຂໍ້ມູນ eq30Bands',
+      toastInvalidJson: 'ບໍ່ສາມາດອ່ານລະຫັດ JSON ໄດ້ ກະລຸນາກວດສອບຄືນ',
+      defaultCustomDesc: 'ພຣີເຊັດທີ່ຜູ້ໃຊ້ປັບແຕ່ງເອງ',
+      defaultImportedDesc: 'ນຳເຂົ້າຈາກລະຫັດສູດສຽງ',
+      qrShareBtn: 'ແຊຣ໌ QR ໂຄດ',
+      qrModalTitle: 'QR ໂຄດແຊຣ໌ຄ່າ EQ 30 ແບນ & DSP ປັດຈຸບັນ',
+      qrModalSubtitle: 'ສະແກນດ້ວຍກ້ອງມືຖືເພື່ອໂຫຼດຄ່າ EQ 30 ແບນ, Parametric, Mixer, Dynamics ແລະ Spatial ປັດຈຸບັນ',
+      qrPresetNameLabel: 'ຊື່ໂປຣໄຟລ໌ທີ່ແນບໃນ QR',
+      qrDefaultName: 'ຄ່າຈູນ EQ & DSP ປັດຈຸບັນ',
+      qrModeUrl: 'ລິງກ໌ສະແກນເປີດອັດຕະໂນມັດ',
+      qrModeJson: 'ຂໍ້ມູນສູດ JSON',
+      qrDownloadPng: 'ດາວໂຫຼດ PNG',
+      qrCopyLink: 'ສຳເນົາລິງກ໌',
+      qrCopyJson: 'ສຳເນົາ JSON',
+      qrEncodedSummary: 'ຄ່າທີ່ເຂົ້າລະຫັດໃນ QR',
+      qrScanTip: 'ເຂົ້າລະຫັດຄ່າ EQ 30 ແບນ ແລະ DSP ທັງໝົດໄວ້ໃນພາບ QR ໂດຍກົງ ບໍ່ຕ້ອງໃຊ້ເຊີບເວີ',
+      qrToastLinkCopied: 'ສຳເນົາລິງກ໌ແຊຣ໌ QR ໄປຍັງຄລິບບອດແລ້ວ',
+      qrToastDownloaded: 'ດາວໂຫຼດພາບ QR ໂຄດ PNG ແລ້ວ',
+      qrToastAutoLoaded: (name) => `ໂຫຼດການຕັ້ງຄ່າຈາກ QR "${name}" ສຳເລັດແລ້ວ`
+    },
+    lockOverlay: {
+      banner: 'ລັອກໜ້າຈໍສຳຜັດຢູ່ • ປ້ອງກັນການແຕະໂດຍບໍ່ຕັ້ງໃຈ',
+      unlocking: (pct) => `ກຳລັງປົດລັອກ... ${pct}%`,
+      pressAndHold: 'ກົດປຸ່ມຄ້າງໄວ້ເພື່ອປົດລັອກ',
+      holdToUnlock: 'ກົດຄ້າງເພື່ອປົດລັອກ'
+    },
+    presetCatalog: {
+      'factory-flat': {
+        name: 'ຄ່າມາດຕະຖານ (Flat)',
+        description: 'ສຽງຕົ້ນສະບັບບໍ່ປຸງແຕ່ງ ເໝາະສຳລັບກວດເຊັກສຽງເລີ່ມຕົ້ນ'
+      },
+      'factory-live-pa': {
+        name: 'ເວທີສະແດງສົດ (Live PA)',
+        description: 'ຕັດສຽງກ້ອງ ແລະ ສຽງຫອນ ເພີ່ມຄວາມຄົມຊັດພຸ່ງໄກສຳລັບງານກາງແຈ້ງ'
+      },
+      'factory-acoustic-studio': {
+        name: 'ຫ້ອງອັດອະຄູສຕິກ (Acoustic Studio)',
+        description: 'ສຽງໃສເປັນທຳມະຊາດ ເກັບລາຍລະອຽດເຄື່ອງດົນຕີສົດ ແລະ ສຽງຮ້ອງຄົບຖ້ວນ'
+      },
+      'factory-vocal-clarity': {
+        name: 'ເນັ້ນສຽງຮ້ອງຄົມຊັດ (Vocal Clarity)',
+        description: 'ຫຼຸດສຽງເບສຖົມ ຍົກຍ່ານສຽງກາງ ແລະ ປາຍສຽງເວົ້າ/ຮ້ອງໃຫ້ຊັດເຈນ'
+      },
+      'factory-loudness-contour': {
+        name: 'ຊົດເຊີຍຄວາມດັງ (Loudness Contour)',
+        description: 'ຍົກຍ່ານເບສ ແລະ ສຽງແຫຼມໃຫ້ຟັງມ່ວນມີມິຕິແມ້ເປີດສຽງຄ່ອຍ'
+      },
+      'factory-sub-bass-boost': {
+        name: 'ເພີ່ມຊັບເບສໜັກແໜ້ນ (Sub Bass Boost)',
+        description: 'ເນັ້ນຍ່ານຄວາມຖີ່ຕ່ຳເລິກ (25Hz - 80Hz) ສຳລັບຕູ້ຊັບວູບເຟີໂດຍສະເພາະ'
+      },
+      'factory-club': {
+        name: 'ຄລັບ / ແດນຊ໌ (Club)',
+        description: 'ເບສກະຊັບເປັນລູກ ຈັງຫວະກອງເດັ່ນ ແລະ ປາຍແຫຼມໃສພຸ່ງ'
+      },
+      'factory-hiphop-heavy': {
+        name: 'ຮິບຮອບເບສໜັກ (Hip-Hop Heavy)',
+        description: 'ເນັ້ນສຽງເບສ 808 ເລິກ ແລະ ຍ່ານສຽງແຣັບທີ່ຊັດເຈນ'
+      },
+      'factory-rock-metal': {
+        name: 'ຣັອກ & ເມທັລ (Rock & Metal)',
+        description: 'ດັນສຽງກະເດື່ອງກອງ ແລະ ກີຕາໄຟຟ້າໃຫ້ດຸດັນ ຕັດສຽງບວມ'
+      },
+      'factory-jazz-acoustic': {
+        name: 'ແຈັສ & ອະຄູສຕິກ (Jazz & Acoustic)',
+        description: 'ໂທນສຽງອົບອຸ່ນ ນຸ້ມນວນ ຟັງສະບາຍ ເນັ້ນເຄື່ອງເປົ່າ ແລະ ດັບເບິລເບສ'
+      }
+    }
+  }
+};
+
+export function getTranslation(lang: LanguageCode): TranslationDictionary {
+  return TRANSLATIONS[lang] || TRANSLATIONS.th;
+}

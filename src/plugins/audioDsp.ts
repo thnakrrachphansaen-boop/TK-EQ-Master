@@ -1,0 +1,123 @@
+import { registerPlugin } from '@capacitor/core';
+import { AudioDspEngine } from '../services/audioDspEngine';
+
+export interface AudioDspPluginInterface {
+  setMasterDsp(options: { enabled: boolean }): Promise<{ success: boolean }>;
+  setBandGain(options: { channel: string; bandIndex: number; gainDb: number }): Promise<{ success: boolean }>;
+  setAllBands(options: { channel: string; gains: number[] }): Promise<{ success: boolean }>;
+  setVolume(options: { channel: string; gainDb: number }): Promise<{ success: boolean }>;
+  setCompressor(options: {
+    enabled: boolean;
+    threshold: number;
+    ratio: number;
+    knee: number;
+    attack: number;
+    release: number;
+  }): Promise<{ success: boolean }>;
+  setLimiter(options: { enabled: boolean }): Promise<{ success: boolean }>;
+  setBassBoost(options: { enabled: boolean; strength: number }): Promise<{ success: boolean }>;
+  setVirtualizer(options: { enabled: boolean; strength: number }): Promise<{ success: boolean }>;
+  requestAudioPermission(): Promise<{ granted: boolean }>;
+  requestNotificationListener(): Promise<{ enabled: boolean }>;
+  getNowPlayingMetadata(): Promise<{
+    title: string;
+    artist: string;
+    album: string;
+    sourceApp: string;
+    isPlaying: boolean;
+  }>;
+}
+
+// Web fallback implementation that routes to Web Audio DSP engine
+class AudioDspWebFallback implements AudioDspPluginInterface {
+  private engine = AudioDspEngine.getInstance();
+
+  async setMasterDsp(options: { enabled: boolean }): Promise<{ success: boolean }> {
+    this.engine.setMasterDsp(options.enabled);
+    return { success: true };
+  }
+
+  async setBandGain(options: { channel: string; bandIndex: number; gainDb: number }): Promise<{ success: boolean }> {
+    const ch = options.channel === 'L' ? 'L' : options.channel === 'R' ? 'R' : 'BOTH';
+    this.engine.setBandGain(ch, options.bandIndex, options.gainDb);
+    return { success: true };
+  }
+
+  async setAllBands(options: { channel: string; gains: number[] }): Promise<{ success: boolean }> {
+    const ch = options.channel === 'L' ? 'L' : options.channel === 'R' ? 'R' : 'BOTH';
+    options.gains.forEach((g, idx) => {
+      this.engine.setBandGain(ch, idx, g);
+    });
+    return { success: true };
+  }
+
+  async setVolume(options: { channel: string; gainDb: number }): Promise<{ success: boolean }> {
+    if (options.channel === 'L' || options.channel === 'R') {
+      this.engine.setChannelVolume(options.channel, options.gainDb);
+    }
+    return { success: true };
+  }
+
+  async setCompressor(options: {
+    enabled: boolean;
+    threshold: number;
+    ratio: number;
+    knee: number;
+    attack: number;
+    release: number;
+  }): Promise<{ success: boolean }> {
+    this.engine.setMbcEnabled(options.enabled);
+    this.engine.updateDynamics(options.threshold, options.ratio, options.knee, options.attack);
+    return { success: true };
+  }
+
+  async setLimiter(options: { enabled: boolean }): Promise<{ success: boolean }> {
+    this.engine.setLimiterEnabled(options.enabled);
+    return { success: true };
+  }
+
+  async setBassBoost(options: { enabled: boolean; strength: number }): Promise<{ success: boolean }> {
+    const gainDb = options.enabled ? (options.strength / 1000) * 12 : 0;
+    this.engine.setBassBoost(60, gainDb);
+    return { success: true };
+  }
+
+  async setVirtualizer(options: { enabled: boolean; strength: number }): Promise<{ success: boolean }> {
+    const width = options.enabled ? 100 + (options.strength / 1000) * 100 : 100;
+    this.engine.setStereoWidth(width);
+    return { success: true };
+  }
+
+  async requestAudioPermission(): Promise<{ granted: boolean }> {
+    try {
+      const active = await this.engine.toggleMicrophone();
+      return { granted: active };
+    } catch {
+      return { granted: false };
+    }
+  }
+
+  async requestNotificationListener(): Promise<{ enabled: boolean }> {
+    return { enabled: true };
+  }
+
+  async getNowPlayingMetadata(): Promise<{
+    title: string;
+    artist: string;
+    album: string;
+    sourceApp: string;
+    isPlaying: boolean;
+  }> {
+    return {
+      title: 'Studio Sub-Bass Master Track',
+      artist: 'TK EQ Master Audio Engine',
+      album: 'Reference Console Vol. 1',
+      sourceApp: 'TK EQ Master Internal DSP',
+      isPlaying: this.engine.isAudioPlaying()
+    };
+  }
+}
+
+export const AudioDspPlugin = registerPlugin<AudioDspPluginInterface>('AudioDspPlugin', {
+  web: () => new AudioDspWebFallback()
+});

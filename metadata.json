@@ -1,0 +1,6 @@
+{
+  "name": "Mixer-360-Pro",
+  "description": "Professional Android audio equalizer & digital sound console featuring 30-band dual graphic EQ, parametric EQ, multi-band compressor, crossover, analog VU meters, and sub-bass test lab.",
+  "requestFramePermissions": ["android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
