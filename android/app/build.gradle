@@ -8,10 +8,12 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
+    // Keep the existing native Java/Kotlin namespace so native DSP and plugin classes remain unchanged.
     namespace = "com.mixer360pro.audio"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.mixer360pro.audio"
+        // New application ID allows TK-EQ-Master to install alongside the previous app.
+        applicationId "com.mixer360pro.tkeqmaster"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
