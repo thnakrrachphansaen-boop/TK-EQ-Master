@@ -136,9 +136,19 @@ jobs:
           echo "$BADGING" | grep -q "package: name='com.mixer360pro.tkeqmaster'"
           echo "$BADGING" | grep -q "application-label:'TK-EQ-Master'"
           echo "$BADGING" | grep -q "sdkVersion:'26'"
-          unzip -p "$APK_PATH" "classes*.dex" | grep -q "AudioDspPlugin"
-          unzip -p "$APK_PATH" "classes*.dex" | grep -q "MainActivity"
-          unzip -p "$APK_PATH" "classes*.dex" | grep -q "NotificationMediaService"
+          # Extract DEX files before searching. Avoid grep -q on a pipe under pipefail:
+          # early grep exit can SIGPIPE unzip and falsely fail an otherwise valid APK.
+          DEX_DIR="$(mktemp -d)"
+          unzip -j "$APK_PATH" 'classes*.dex' -d "$DEX_DIR" >/dev/null
+          strings "$DEX_DIR"/*.dex > "$DEX_DIR/dex-strings.txt"
+          for CLASS_NAME in AudioDspPlugin MainActivity NotificationMediaService; do
+            if ! grep -F "$CLASS_NAME" "$DEX_DIR/dex-strings.txt" >/dev/null; then
+              echo "::error::Required native class not found in APK DEX: $CLASS_NAME"
+              exit 1
+            fi
+            echo "Verified native class: $CLASS_NAME"
+          done
+          rm -rf "$DEX_DIR"
 
           echo "=== APK SIGNATURE ==="
           "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
