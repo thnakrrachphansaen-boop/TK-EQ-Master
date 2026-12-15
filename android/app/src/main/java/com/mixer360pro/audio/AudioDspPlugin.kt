@@ -88,7 +88,7 @@ class AudioDspPlugin : Plugin() {
                 if (dynamicsProcessing == null) {
                     try {
                         val dpConfig = DynamicsProcessing.Config.Builder(
-                            DynamicsProcessing.CONFIG_DEFAULT,
+                            0, // CONFIG_DEFAULT_VARIANT (0 = favor frequency; framework constant is private)
                             2, // 2 Channels (Stereo L/R)
                             true, // Eq pre
                             10,   // 10 bands MBC
