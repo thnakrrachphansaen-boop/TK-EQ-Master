@@ -112,7 +112,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
   }
 
   return (
-    <header className="w-full bg-[#12151B] border-b border-[#2A2F3A] shadow-lg flex flex-col select-none shrink-0 z-30">
+    <header className="console-header-hardware w-full bg-[#12151B] border-b border-[#2A2F3A] shadow-lg flex flex-col select-none shrink-0 z-30">
       {/* Top persistent rack bar */}
       <div className="flex items-center justify-between px-2 sm:px-3 py-1.5 landscape:py-1 landscape:px-2 gap-1.5 sm:gap-2 min-w-0">
         {/* Left: App Icon, Title and Mini Spectrum */}
