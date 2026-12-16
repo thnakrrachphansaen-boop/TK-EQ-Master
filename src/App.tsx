@@ -30,6 +30,7 @@ import { ExtIoView } from './components/extio/ExtIoView';
 import { RtaSpeed } from './utils/rtaAnalyzer';
 import { getTranslation, LanguageCode } from './i18n/translations';
 import { DecodedDspConfig, decodeSharedDspInput } from './utils/presetShareCodec';
+import { StudioSplashIntro } from './components/common/StudioSplashIntro';
 import { Smartphone } from 'lucide-react';
 
 export default function App() {
@@ -51,6 +52,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ConsoleTab>('MIXER');
   const [masterDspOn, setMasterDspOn] = useState<boolean>(true);
   const [linkLR, setLinkLR] = useState<boolean>(true);
+  const [showSplash, setShowSplash] = useState<boolean>(true);
 
   // Workflow & Safety Feature 1: A/B Bypass Compare
   const [abCompareMode, setAbCompareMode] = useState<AbCompareMode>('A');
@@ -853,6 +855,9 @@ export default function App() {
       onClick={() => engine.initContext()}
       className="flex flex-col h-screen w-screen bg-[#0D0F14] text-slate-100 overflow-hidden font-mono-console select-none relative"
     >
+      {showSplash && (
+        <StudioSplashIntro t={t} onComplete={() => setShowSplash(false)} />
+      )}
       {/* Landscape Orientation Recommendation for Mobile Portrait */}
       {isPortrait && !dismissPortraitWarning && (
         <div className="bg-amber-500/20 border-b border-amber-500/60 px-3 py-1.5 flex items-center justify-between text-xs text-amber-300 z-50 font-ui-i18n">
