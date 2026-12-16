@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.AudioDeviceInfo
+import android.net.Uri
 import android.media.MediaMetadata
 import android.media.audiofx.BassBoost
 import android.media.audiofx.DynamicsProcessing
@@ -309,6 +311,92 @@ class AudioDspPlugin : Plugin() {
         } catch (e: Exception) {
             Log.e(TAG, "setVirtualizer error: ${e.message}")
             call.reject("Failed to set Virtualizer: ${e.message}")
+        }
+    }
+
+
+    private fun audioDeviceKind(device: AudioDeviceInfo): String = when (device.type) {
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth A2DP output"
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth SCO audio"
+        AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth LE headset"
+        AudioDeviceInfo.TYPE_BLE_SPEAKER -> "Bluetooth LE speaker"
+        AudioDeviceInfo.TYPE_USB_DEVICE -> "USB audio device"
+        AudioDeviceInfo.TYPE_USB_HEADSET -> "USB audio headset"
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired headphones"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headset"
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Built-in speaker"
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Built-in earpiece"
+        AudioDeviceInfo.TYPE_HDMI -> "HDMI audio"
+        AudioDeviceInfo.TYPE_DOCK -> "Dock audio"
+        else -> if (device.isSource) "Audio input" else "Audio output"
+    }
+
+    private fun audioDeviceJson(device: AudioDeviceInfo): JSObject {
+        val kind = audioDeviceKind(device)
+        val exposedName = try {
+            device.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (_: SecurityException) {
+            null
+        }
+        return JSObject().apply {
+            // Use the product name only when Android actually exposes one; otherwise show the device class.
+            put("name", exposedName ?: kind)
+            put("kind", kind)
+        }
+    }
+
+    @PluginMethod
+    fun getAudioRoutingStatus(call: PluginCall) {
+        try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val inputs = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).toList()
+            val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+            val bluetoothTypes = setOf(
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_BLE_SPEAKER
+            )
+            val wiredUsbTypes = setOf(
+                AudioDeviceInfo.TYPE_USB_DEVICE,
+                AudioDeviceInfo.TYPE_USB_HEADSET,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_WIRED_HEADSET
+            )
+            val inputArray = JSArray()
+            inputs.forEach { inputArray.put(audioDeviceJson(it)) }
+            val outputArray = JSArray()
+            outputs.forEach { outputArray.put(audioDeviceJson(it)) }
+
+            val result = JSObject().apply {
+                put("bluetoothConnected", inputs.any { it.type in bluetoothTypes } || outputs.any { it.type in bluetoothTypes })
+                put("wiredUsbConnected", inputs.any { it.type in wiredUsbTypes } || outputs.any { it.type in wiredUsbTypes })
+                put("inputDevices", inputArray)
+                put("outputDevices", outputArray)
+                // Android's public AudioManager API enumerates connected devices but does not
+                // consistently reveal the selected media sink for an app's WebView AudioContext.
+                put("outputRoute", "Android system-managed media route (selected sink not exposed)")
+                put("native", true)
+            }
+            call.resolve(result)
+        } catch (e: Exception) {
+            Log.e(TAG, "getAudioRoutingStatus failed: ${e.message}", e)
+            call.reject("Unable to read Android audio routing status: ${e.message}")
+        }
+    }
+
+    @PluginMethod
+    fun openPermissionSettings(call: PluginCall) {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            call.resolve(JSObject().put("opened", true))
+        } catch (e: Exception) {
+            Log.e(TAG, "openPermissionSettings failed: ${e.message}", e)
+            call.reject("Unable to open app permission settings: ${e.message}")
         }
     }
 

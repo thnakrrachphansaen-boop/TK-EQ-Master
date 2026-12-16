@@ -10,8 +10,6 @@ import { AudioLevels } from '../../types/dsp';
 import { TranslationDictionary } from '../../i18n/translations';
 import { BassBoostPanel } from '../common/BassBoostPanel';
 import { OutdoorProPanel } from '../common/OutdoorProPanel';
-import { LineInPanel } from '../common/LineInPanel';
-import { AudioDspEngine } from '../../services/audioDspEngine';
 import { Play, Pause, Upload } from 'lucide-react';
 
 interface MixerChannelData {
@@ -70,9 +68,6 @@ interface MixerViewProps {
   activePresetId?: string;
   onChangeLongThrow: (mode: 'OFF' | 'NEAR' | 'MID' | 'FAR') => void;
   onSelectEnvironment: (presetId: string) => void;
-  engine: AudioDspEngine;
-  isLineInActive: boolean;
-  onShowToast: (msg: string) => void;
 }
 
 export const MixerView: React.FC<MixerViewProps> = ({
@@ -110,9 +105,6 @@ export const MixerView: React.FC<MixerViewProps> = ({
   activePresetId,
   onChangeLongThrow,
   onSelectEnvironment,
-  engine,
-  isLineInActive,
-  onShowToast
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // View mode: 'STANDARD' or 'CONSOLE_VU'
@@ -444,16 +436,6 @@ export const MixerView: React.FC<MixerViewProps> = ({
           onChangeSubsonic={onUpdateSubsonic}
           onToggleLimiter={onToggleLimiter}
           onSelectEnvironment={onSelectEnvironment}
-        />
-
-        <LineInPanel
-          t={t}
-          engine={engine}
-          isLineInActive={isLineInActive}
-          isAudioPlaying={isAudioPlaying}
-          onTogglePlayDemo={onTogglePlayDemo}
-          onUploadAudioFile={onUploadAudioFile}
-          onShowToast={onShowToast}
         />
 
         {/* Multi-Channel Vertical Fader Bank */}
