@@ -109,6 +109,23 @@ export class AudioDspEngine {
   private analyserMaster: AnalyserNode | null = null;
   private analyserRta: AnalyserNode | null = null;
 
+  // Isolated post-limiter 25–80 Hz stereo measurement branch (never feeds main output).
+  private subMeterSplitter: ChannelSplitterNode | null = null;
+  private subHighPassL: BiquadFilterNode | null = null;
+  private subHighPassR: BiquadFilterNode | null = null;
+  private subLowPassL: BiquadFilterNode | null = null;
+  private subLowPassR: BiquadFilterNode | null = null;
+  private subAnalyserL: AnalyserNode | null = null;
+  private subAnalyserR: AnalyserNode | null = null;
+  private subMeterSilentGain: GainNode | null = null;
+  private subTimeDataL: Float32Array<ArrayBuffer> | null = null;
+  private subTimeDataR: Float32Array<ArrayBuffer> | null = null;
+  private subVuL = 0;
+  private subVuR = 0;
+  private subVuVelL = 0;
+  private subVuVelR = 0;
+  private lastSubVuTimestampMs = 0;
+
   // FFT data arrays
   private fftData: Uint8Array<ArrayBuffer> | null = null;
   private rtaFftData: Uint8Array<ArrayBuffer> | null = null;
@@ -525,6 +542,47 @@ export class AudioDspEngine {
     this.masterGainNode.connect(postSplitter);
     postSplitter.connect(this.analyserLeft, 0);
     postSplitter.connect(this.analyserRight, 1);
+
+    // Dedicated post-DSP stereo tap: after EQ, tone/bass, dynamics, FX and peak limiter.
+    // Each analyser is isolated from the audible route via a zero-gain sink.
+    this.subMeterSplitter = this.ctx.createChannelSplitter(2);
+    this.subHighPassL = this.ctx.createBiquadFilter();
+    this.subHighPassR = this.ctx.createBiquadFilter();
+    this.subLowPassL = this.ctx.createBiquadFilter();
+    this.subLowPassR = this.ctx.createBiquadFilter();
+    this.subAnalyserL = this.ctx.createAnalyser();
+    this.subAnalyserR = this.ctx.createAnalyser();
+    this.subMeterSilentGain = this.ctx.createGain();
+
+    for (const filter of [this.subHighPassL, this.subHighPassR]) {
+      filter.type = 'highpass';
+      filter.frequency.value = 25;
+      filter.Q.value = 0.707;
+    }
+    for (const filter of [this.subLowPassL, this.subLowPassR]) {
+      filter.type = 'lowpass';
+      filter.frequency.value = 80;
+      filter.Q.value = 0.707;
+    }
+    for (const analyser of [this.subAnalyserL, this.subAnalyserR]) {
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.6;
+    }
+    this.subMeterSilentGain.gain.value = 0;
+
+    this.masterGainNode.connect(this.subMeterSplitter);
+    this.subMeterSplitter.connect(this.subHighPassL, 0);
+    this.subHighPassL.connect(this.subLowPassL);
+    this.subLowPassL.connect(this.subAnalyserL);
+    this.subMeterSplitter.connect(this.subHighPassR, 1);
+    this.subHighPassR.connect(this.subLowPassR);
+    this.subLowPassR.connect(this.subAnalyserR);
+    this.subAnalyserL.connect(this.subMeterSilentGain);
+    this.subAnalyserR.connect(this.subMeterSilentGain);
+    this.subMeterSilentGain.connect(this.ctx.destination);
+
+    this.subTimeDataL = new Float32Array(this.subAnalyserL.fftSize);
+    this.subTimeDataR = new Float32Array(this.subAnalyserR.fftSize);
 
     // Build initial reverb impulse & hydrate any tuning values applied before AudioContext init
     this.rebuildReverbImpulse(this.storedFxReverbTime, this.storedFxVirtualizer, true);
@@ -1586,6 +1644,100 @@ export class AudioDspEngine {
       rightPeak: Math.max(-60, Math.min(6, dbPeakR)),
       leftVuNeedle: this.vuL,
       rightVuNeedle: this.vuR
+    };
+  }
+
+  // Read real, independent post-DSP 25–80 Hz L/R RMS and sample peaks.
+  // Called on every animation frame; the measurement branch has no audible gain.
+  public getSubBassLevels(active: boolean): import('../types/dsp').SubBassLevels {
+    const floor = (): import('../types/dsp').SubBassLevels => ({
+      leftRmsDb: -120,
+      rightRmsDb: -120,
+      leftPeakDb: -120,
+      rightPeakDb: -120,
+      leftNeedle: this.subVuL,
+      rightNeedle: this.subVuR,
+      leftPeakLed: false,
+      rightPeakLed: false
+    });
+
+    if (
+      !this.subAnalyserL || !this.subAnalyserR ||
+      !this.subTimeDataL || !this.subTimeDataR
+    ) {
+      return floor();
+    }
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const rawDt = this.lastSubVuTimestampMs > 0
+      ? (nowMs - this.lastSubVuTimestampMs) / 1000
+      : 1 / 60;
+    this.lastSubVuTimestampMs = nowMs;
+    const dt = Math.max(0.002, Math.min(0.05, rawDt));
+
+    let rmsL = 0;
+    let rmsR = 0;
+    let peakL = 0;
+    let peakR = 0;
+
+    if (active && this.ctx?.state === 'running') {
+      this.subAnalyserL.getFloatTimeDomainData(this.subTimeDataL);
+      this.subAnalyserR.getFloatTimeDomainData(this.subTimeDataR);
+
+      let sumL = 0;
+      let sumR = 0;
+      for (let i = 0; i < this.subTimeDataL.length; i++) {
+        const sampleL = this.subTimeDataL[i];
+        const sampleR = this.subTimeDataR[i];
+        sumL += sampleL * sampleL;
+        sumR += sampleR * sampleR;
+        const absL = Math.abs(sampleL);
+        const absR = Math.abs(sampleR);
+        if (absL > peakL) peakL = absL;
+        if (absR > peakR) peakR = absR;
+      }
+      rmsL = Math.sqrt(sumL / this.subTimeDataL.length);
+      rmsR = Math.sqrt(sumR / this.subTimeDataR.length);
+    }
+
+    const toDb = (value: number) => value > 1e-6 ? 20 * Math.log10(value) : -120;
+    const dbL = toDb(rmsL);
+    const dbR = toDb(rmsR);
+    const peakDbL = toDb(peakL);
+    const peakDbR = toDb(peakR);
+    const targetL = Math.max(0, Math.min(100, ((dbL + 20) / 23) * 100));
+    const targetR = Math.max(0, Math.min(100, ((dbR + 20) / 23) * 100));
+
+    const stepNeedle = (position: number, velocity: number, target: number): [number, number] => {
+      const subSteps = 3;
+      const subDt = dt / subSteps;
+      let x = position;
+      let v = velocity;
+      for (let i = 0; i < subSteps; i++) {
+        const rising = target > x;
+        const omega = rising ? 23 : 12.5; // fast attack, smooth VU decay
+        const zeta = rising ? 0.88 : 0.98;
+        const acceleration = omega * omega * (target - x) - 2 * zeta * omega * v;
+        v += acceleration * subDt;
+        x += v * subDt;
+        if (x < 0) { x = 0; if (v < 0) v = 0; }
+        if (x > 100) { x = 100; if (v > 0) v = 0; }
+      }
+      return [x, v];
+    };
+
+    [this.subVuL, this.subVuVelL] = stepNeedle(this.subVuL, this.subVuVelL, targetL);
+    [this.subVuR, this.subVuVelR] = stepNeedle(this.subVuR, this.subVuVelR, targetR);
+
+    return {
+      leftRmsDb: dbL,
+      rightRmsDb: dbR,
+      leftPeakDb: peakDbL,
+      rightPeakDb: peakDbR,
+      leftNeedle: this.subVuL,
+      rightNeedle: this.subVuR,
+      leftPeakLed: peakDbL >= 0,
+      rightPeakLed: peakDbR >= 0
     };
   }
 
