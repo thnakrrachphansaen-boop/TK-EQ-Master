@@ -198,7 +198,7 @@ export const FrequencyGraph: React.FC<FrequencyGraphProps> = ({
       ref={containerRef}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className="relative w-full rounded-md console-inset overflow-hidden flex flex-col p-2 select-none border border-[#202737]"
+      className="console-eq-graph relative w-full rounded-md console-inset overflow-hidden flex flex-col p-2 select-none border border-[#202737]"
       style={{ height }}
     >
       {/* Top Header Tag */}
