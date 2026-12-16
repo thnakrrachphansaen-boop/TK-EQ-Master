@@ -35,6 +35,8 @@ export class AudioDspEngine {
   // Master toggles
   private masterDspOn = true;
   private masterGainNode: GainNode | null = null;
+  private inputTrimGainNode: GainNode | null = null;
+  private storedInputTrimDb = 0;
   private lVolGainNode: GainNode | null = null;
   private rVolGainNode: GainNode | null = null;
 
@@ -244,6 +246,10 @@ export class AudioDspEngine {
     this.masterGainNode = this.ctx.createGain();
     this.masterGainNode.gain.value = 1.0;
 
+    // Shared input trim stage: every source enters this node before the DSP chain.
+    this.inputTrimGainNode = this.ctx.createGain();
+    this.inputTrimGainNode.gain.value = Math.pow(10, this.storedInputTrimDb / 20);
+
     // 2. Channel Splitter & Merger for Dual 30-Band Graphic EQ
     this.splitter = this.ctx.createChannelSplitter(2);
     this.merger = this.ctx.createChannelMerger(2);
@@ -302,6 +308,8 @@ export class AudioDspEngine {
         : 'allpass';
     this.subsonicFilter.frequency.value = Math.max(15, this.storedSubsonicFreq || 20);
     this.subsonicFilter.Q.value = 0.707;
+    this.inputTrimGainNode.connect(this.subsonicFilter);
+    this.subsonicFilter.connect(this.splitter);
 
     // 4. Bass Boost (lowshelf filter) & Dedicated Sub-Bass / Mixer Tone Filters
     this.bassBoostFilter = this.ctx.createBiquadFilter();
@@ -467,9 +475,9 @@ export class AudioDspEngine {
     this.timeDataR = new Uint8Array(this.analyserRight.fftSize);
 
     // Link Post-Graphic Chain:
-    // prevParam -> Subsonic -> BassBoost -> SubBass -> ToneL/M/H -> Crossover -> Compressor -> MakeupGain -> M/S Width -> FX Bus -> Limiter -> MasterGain
-    prevParam.connect(this.subsonicFilter);
-    this.subsonicFilter.connect(this.bassBoostFilter);
+    // Input Trim -> Subsonic HPF -> L/R Graphic EQ -> Parametric EQ -> Bass/Tone -> XOVER
+    // -> Stereo Width -> Compressor -> Makeup/Headroom -> FX Bus -> Peak Limiter -> Master Output.
+    prevParam.connect(this.bassBoostFilter);
     this.bassBoostFilter.connect(this.subBassFilter);
     this.subBassFilter.connect(this.toneLowFilter);
     this.toneLowFilter.connect(this.toneMidFilter);
@@ -478,8 +486,8 @@ export class AudioDspEngine {
     this.crossoverFilter.connect(this.compressorNode);
     this.compressorNode.connect(this.makeupGainNode);
 
-    // Connect MakeupGain -> M/S Stereo Width Matrix
-    this.makeupGainNode.connect(this.widthSplitter);
+    // Connect XOVER -> M/S Stereo Width Matrix; dynamics follow the width stage.
+    this.crossoverFilter.connect(this.widthSplitter);
     this.widthSplitter.connect(this.msMidLL, 0);
     this.widthSplitter.connect(this.msMidRL, 1);
     this.widthSplitter.connect(this.msSideLL, 0);
@@ -499,11 +507,13 @@ export class AudioDspEngine {
     this.msSideLR.connect(this.widthMerger, 0, 1);
     this.msSideRR.connect(this.widthMerger, 0, 1);
 
-    // Connect M/S Width Merger -> Parallel FX Bus -> Peak Limiter -> MasterGain
-    this.widthMerger.connect(this.fxDryGain);
+    // Connect Stereo Width -> Dynamics -> Makeup/Headroom -> Parallel FX Bus -> Limiter.
+    this.widthMerger.connect(this.compressorNode);
+    this.compressorNode.connect(this.makeupGainNode);
+    this.makeupGainNode.connect(this.fxDryGain);
     this.fxDryGain.connect(this.fxSummingBus);
 
-    this.widthMerger.connect(this.fxSendGain);
+    this.makeupGainNode.connect(this.fxSendGain);
     // Reverb branch (dual-convolver crossfade for click-free live IR updates)
     this.fxSendGain.connect(this.fxReverbPreHpf);
     this.fxReverbPreHpf.connect(this.fxConvolverA);
@@ -1281,7 +1291,7 @@ export class AudioDspEngine {
 
       if (!this.sourceNode && this.ctx && this.splitter) {
         this.sourceNode = this.ctx.createMediaElementSource(this.audioElement);
-        this.sourceNode.connect(this.splitter);
+        this.sourceNode.connect(this.inputTrimGainNode);
       }
 
       await this.audioElement.play();
@@ -1315,7 +1325,7 @@ export class AudioDspEngine {
       osc.frequency.setValueAtTime(40, this.ctx!.currentTime);
       gain.gain.setValueAtTime(0.5, this.ctx!.currentTime);
       osc.connect(gain);
-      gain.connect(this.splitter!);
+      gain.connect(this.inputTrimGainNode!);
       osc.start();
       this.synthOscillators.push(osc);
     } else if (type === 'sub_sweep') {
@@ -1327,7 +1337,7 @@ export class AudioDspEngine {
       osc.frequency.exponentialRampToValueAtTime(140, this.ctx!.currentTime + 4);
       gain.gain.setValueAtTime(0.6, this.ctx!.currentTime);
       osc.connect(gain);
-      gain.connect(this.splitter!);
+      gain.connect(this.inputTrimGainNode!);
       osc.start();
       this.synthOscillators.push(osc);
 
@@ -1376,7 +1386,7 @@ export class AudioDspEngine {
           clickGain.gain.setValueAtTime(0.28, now);
           clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.016);
           clickOsc.connect(clickGain);
-          clickGain.connect(this.splitter);
+          clickGain.connect(this.inputTrimGainNode);
           clickOsc.start(now);
           clickOsc.stop(now + 0.02);
           this.synthOscillators.push(clickOsc);
@@ -1394,7 +1404,7 @@ export class AudioDspEngine {
           bassGain.gain.exponentialRampToValueAtTime(0.005, now + 0.22);
 
           bassOsc.connect(bassGain);
-          bassGain.connect(this.splitter);
+          bassGain.connect(this.inputTrimGainNode);
           bassOsc.start(now);
           bassOsc.stop(now + 0.25);
           this.synthOscillators.push(bassOsc);
@@ -1413,7 +1423,7 @@ export class AudioDspEngine {
           chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
 
           chimeOsc.connect(chimeGain);
-          chimeGain.connect(this.splitter);
+          chimeGain.connect(this.inputTrimGainNode);
           chimeOsc.start(now);
           chimeOsc.stop(now + 0.15);
           this.synthOscillators.push(chimeOsc);
@@ -1433,7 +1443,7 @@ export class AudioDspEngine {
           hatGain.gain.exponentialRampToValueAtTime(0.0001, now + (step % 4 === 2 ? 0.06 : 0.035));
           hatSrc.connect(hatFilter);
           hatFilter.connect(hatGain);
-          hatGain.connect(this.splitter);
+          hatGain.connect(this.inputTrimGainNode);
           hatSrc.start(now);
           hatSrc.stop(now + 0.07);
           this.synthOscillators.push(hatSrc);
@@ -1917,7 +1927,7 @@ export class AudioDspEngine {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         this.micStream = stream;
         this.micSource = this.ctx!.createMediaStreamSource(stream);
-        this.micSource.connect(this.splitter!);
+        this.micSource.connect(this.inputTrimGainNode!);
         this.lastAudioError = null;
         this.notifyStateChange();
         return true;
@@ -1968,10 +1978,10 @@ export class AudioDspEngine {
         this.lineInGainNode.connect(this.lineInMonoSplitter);
         this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 0);
         this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 1);
-        this.lineInMonoMerger.connect(this.splitter!);
+        this.lineInMonoMerger.connect(this.inputTrimGainNode!);
       } else {
         this.lineInSource.connect(this.lineInGainNode);
-        this.lineInGainNode.connect(this.splitter!);
+        this.lineInGainNode.connect(this.inputTrimGainNode!);
       }
 
       this.stopAudio();
@@ -2027,10 +2037,10 @@ export class AudioDspEngine {
       this.lineInGainNode.connect(this.lineInMonoSplitter);
       this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 0);
       this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 1);
-      this.lineInMonoMerger.connect(this.splitter!);
+      this.lineInMonoMerger.connect(this.inputTrimGainNode!);
     } else {
       this.lineInSource.connect(this.lineInGainNode);
-      this.lineInGainNode.connect(this.splitter!);
+      this.lineInGainNode.connect(this.inputTrimGainNode!);
     }
   }
 
