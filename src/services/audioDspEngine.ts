@@ -1184,6 +1184,21 @@ export class AudioDspEngine {
     }
   }
 
+  public setParamPoints(points: ParametricPoint[]): void {
+    this.storedParamPoints = points.map((point) => ({ ...point }));
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.paramFilters.forEach((filter, index) => {
+      const point = this.storedParamPoints[index];
+      if (point) {
+        this.applyParamNode(index, point);
+      } else {
+        filter.type = 'peaking';
+        filter.gain.setTargetAtTime(0, now, 0.015);
+      }
+    });
+  }
+
   // Update Parametric Filter Point
   public updateParamPoint(index: number, point: ParametricPoint): void {
     this.storedParamPoints[index] = { ...point };
