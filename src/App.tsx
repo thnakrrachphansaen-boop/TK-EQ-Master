@@ -7,6 +7,7 @@ import {
   BUILTIN_PRESETS,
   DEFAULT_PARAM_POINTS,
   AudioLevels,
+  SubBassLevels,
   NowPlayingTrack,
   AbCompareMode,
   ConsoleTuningState,
@@ -467,6 +468,16 @@ export default function App() {
     leftVuNeedle: 0,
     rightVuNeedle: 0
   });
+  const [subBassLevels, setSubBassLevels] = useState<SubBassLevels>({
+    leftRmsDb: -120,
+    rightRmsDb: -120,
+    leftPeakDb: -120,
+    rightPeakDb: -120,
+    leftNeedle: 0,
+    rightNeedle: 0,
+    leftPeakLed: false,
+    rightPeakLed: false
+  });
   const [fftData, setFftData] = useState<Uint8Array<ArrayBuffer> | null>(null);
   const [rtaFftData, setRtaFftData] = useState<Uint8Array<ArrayBuffer> | null>(null);
   const [isMicActive, setIsMicActive] = useState<boolean>(false);
@@ -807,7 +818,9 @@ export default function App() {
         return;
       }
 
-      const audioActive = engine.isAudioPlaying() || engine.isMicActive();
+      const audioActive = engine.isAudioPlaying() || engine.isMicActive() || engine.isLineInActive();
+      // Run the band-limited L/R RMS + peak tap on every RAF; React publishes at the normal UI cadence.
+      const currentSubBassLevels = engine.getSubBassLevels(audioActive);
       if (audioActive) {
         settleFramesRef.current = 40;
       }
@@ -830,6 +843,7 @@ export default function App() {
 
           const currentLevels = engine.getAudioLevels();
           setLevels(currentLevels);
+          setSubBassLevels(currentSubBassLevels);
           setIsAudioPlaying(engine.isAudioPlaying());
 
           const slot = fftPingPongIdxRef.current;
@@ -1852,6 +1866,7 @@ export default function App() {
           <MixerView
             t={t}
             levels={levels}
+            subBassLevels={subBassLevels}
             fftData={fftData}
             rtaFftData={rtaFftData}
             sampleRate={engine.getSampleRate()}
