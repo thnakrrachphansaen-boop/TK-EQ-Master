@@ -8,7 +8,7 @@ interface AnalogVuMeterProps {
   height?: number;
 }
 
-export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = ({
+export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = React.memo(({
   channel,
   needlePosition,
   dbValue,
@@ -111,4 +111,6 @@ export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = ({
       <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/5 to-white/10 pointer-events-none rounded" />
     </div>
   );
-};
+});
+
+AnalogVuMeter.displayName = 'AnalogVuMeter';

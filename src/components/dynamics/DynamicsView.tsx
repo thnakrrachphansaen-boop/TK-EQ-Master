@@ -5,16 +5,22 @@ import { DynamicsBand } from '../../types/dsp';
 interface DynamicsViewProps {
   mbcEnabled: boolean;
   limiterEnabled: boolean;
+  autoMakeupEnabled: boolean;
+  headroomMode: boolean;
   onToggleMbc: () => void;
   onToggleLimiter: () => void;
+  onToggleAutoMakeup: () => void;
   onUpdateCompressor: (threshold: number, ratio: number, knee: number, attack: number) => void;
 }
 
 export const DynamicsView: React.FC<DynamicsViewProps> = ({
   mbcEnabled,
   limiterEnabled,
+  autoMakeupEnabled,
+  headroomMode,
   onToggleMbc,
   onToggleLimiter,
+  onToggleAutoMakeup,
   onUpdateCompressor
 }) => {
   // 10-band multi-band compressor bands
@@ -57,7 +63,7 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0D0F14] overflow-hidden p-2 gap-2">
+    <div className="flex flex-col min-h-full w-full bg-[#0D0F14] p-2 pb-4 gap-2">
       {/* Top Header Strip */}
       <div className="flex items-center justify-between px-3 py-1.5 bg-[#141720] border border-[#232938] rounded-md shrink-0">
         <div className="flex items-center gap-2">
@@ -156,7 +162,7 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
           </button>
 
           <span className="text-[9px] font-mono-console text-amber-400 px-1.5 py-0.5 bg-[#090C10] rounded border border-[#202735]">
-            HEAD 0.0 dB
+            HEAD {headroomMode ? '-2.0 dB' : '0.0 dB'}
           </span>
         </div>
       </div>
@@ -167,7 +173,7 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
       </div>
 
       {/* Bottom Rack: 4 Large Rotary Knobs + Standalone Limiter Switch */}
-      <div className="flex-1 min-h-0 flex flex-col justify-between p-3 bg-[#121620] border border-[#232B3B] rounded-md shadow-lg">
+      <div className="flex-1 flex flex-col justify-between gap-3 p-3 bg-[#121620] border border-[#232B3B] rounded-md shadow-lg">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 items-center justify-items-center flex-1">
           {/* Knob 1: THRESHOLD */}
           <div className="p-3 bg-[#0A0D12] border border-[#1E2533] rounded-lg w-full flex flex-col items-center shadow-inner">
@@ -230,8 +236,8 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
           </div>
         </div>
 
-        {/* Standalone Limiter Switch in Bottom-Left */}
-        <div className="flex items-center gap-3 pt-2 border-t border-[#1C222E]">
+        {/* Standalone Limiter & Auto-Makeup Switches in Bottom Bar */}
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#1C222E]">
           <button
             type="button"
             onClick={onToggleLimiter}
@@ -248,8 +254,24 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
             />
             LIMITER {limiterEnabled ? 'ENGAGED' : 'OFF'}
           </button>
+          <button
+            type="button"
+            onClick={onToggleAutoMakeup}
+            className={`px-3 py-1.5 text-[10px] font-mono-console font-bold rounded flex items-center gap-2 border transition-all ${
+              autoMakeupEnabled
+                ? 'bg-[#15231D] text-emerald-300 border-emerald-600 shadow-[0_0_8px_rgba(16,185,129,0.25)]'
+                : 'bg-[#181C26] text-slate-400 border-[#283142]'
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                autoMakeupEnabled ? 'bg-emerald-400 led-glow-green' : 'bg-slate-700'
+              }`}
+            />
+            AUTO MAKEUP {autoMakeupEnabled ? 'ON' : 'OFF'}
+          </button>
           <span className="text-[9px] font-mono-console text-slate-400">
-            Brickwall post-limiter ceiling: -0.5 dBFS • Zero distortion clamp
+            Transparent peak protector ceiling: -0.8 dBFS • Soft-knee 3.0 dB
           </span>
         </div>
       </div>

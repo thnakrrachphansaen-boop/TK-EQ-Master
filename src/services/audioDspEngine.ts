@@ -1,4 +1,12 @@
-import { AudioLevels, FilterType, ParametricPoint, EQ_30_FREQUENCIES } from '../types/dsp';
+import {
+  AudioLevels,
+  ParametricPoint,
+  EQ_30_FREQUENCIES,
+  AudioHealthDiagnostics,
+  AudioHealthIssueCode,
+  AudioContextHealthState,
+  AudioSourceKind
+} from '../types/dsp';
 
 export const ISO_FREQUENCIES_30 = [
   25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200,
@@ -15,9 +23,14 @@ export class AudioDspEngine {
   // Nodes
   private sourceNode: AudioNode | null = null;
   private audioElement: HTMLAudioElement | null = null;
+  private currentAudioUrl: string | null = null;
   private isSynthesizing = false;
   private synthInterval: number | null = null;
   private synthOscillators: OscillatorNode[] = [];
+  private lastAudioError: 'mic_permission_denied' | 'playback_error' | null = null;
+  private lastClipTimestamp = 0;
+  private latestPeakDb = -60;
+  private stateChangeListeners = new Set<() => void>();
 
   // Master toggles
   private masterDspOn = true;
@@ -38,9 +51,12 @@ export class AudioDspEngine {
 
   // Dynamics & Limiter
   private compressorNode: DynamicsCompressorNode | null = null;
+  private makeupGainNode: GainNode | null = null;
   private limiterNode: DynamicsCompressorNode | null = null;
   private mbcEnabled = false;
   private limiterEnabled = true;
+  private autoMakeupEnabled = true;
+  private headroomTrimDb = 0;
 
   // Bass, Tone & Crossover filters
   private subsonicFilter: BiquadFilterNode | null = null;
@@ -51,8 +67,41 @@ export class AudioDspEngine {
   private toneMidFilter: BiquadFilterNode | null = null;
   private toneHighFilter: BiquadFilterNode | null = null;
 
-  // Spatial Stereo Widener
-  private stereoPanner: StereoPannerNode | null = null;
+  // True Unity-Gain Mid/Side Stereo Width Matrix
+  private widthSplitter: ChannelSplitterNode | null = null;
+  private widthMerger: ChannelMergerNode | null = null;
+  private msMidLL: GainNode | null = null;
+  private msMidRL: GainNode | null = null;
+  private msMidLR: GainNode | null = null;
+  private msMidRR: GainNode | null = null;
+  private msSideLL: GainNode | null = null;
+  private msSideRL: GainNode | null = null;
+  private msSideLR: GainNode | null = null;
+  private msSideRR: GainNode | null = null;
+
+  // Real-Time Digital FX Bus (Dual-Convolver Reverb + Stereo Ping-Pong Delay + Equal-Loudness Wet/Dry)
+  private fxDryGain: GainNode | null = null;
+  private fxSendGain: GainNode | null = null;
+  private fxWetGain: GainNode | null = null;
+  private fxSummingBus: GainNode | null = null;
+  private fxReverbPreHpf: BiquadFilterNode | null = null;
+  private fxConvolverA: ConvolverNode | null = null;
+  private fxConvolverB: ConvolverNode | null = null;
+  private fxReverbGainA: GainNode | null = null;
+  private fxReverbGainB: GainNode | null = null;
+  private fxActiveConvolver: 'A' | 'B' = 'A';
+  private fxReverbDampLpf: BiquadFilterNode | null = null;
+  private fxReverbMixGain: GainNode | null = null;
+  private fxDelayNodeL: DelayNode | null = null;
+  private fxDelayNodeR: DelayNode | null = null;
+  private fxDelayDampLpfL: BiquadFilterNode | null = null;
+  private fxDelayDampLpfR: BiquadFilterNode | null = null;
+  private fxEchoFeedbackL: GainNode | null = null;
+  private fxEchoFeedbackR: GainNode | null = null;
+  private fxEchoMerger: ChannelMergerNode | null = null;
+  private fxEchoMixGain: GainNode | null = null;
+  private lastBuiltReverbTime = -1;
+  private lastBuiltVirtualizer = true;
 
   // Analysers
   private analyserLeft: AnalyserNode | null = null;
@@ -86,23 +135,72 @@ export class AudioDspEngine {
   }
 
   public async initContext(): Promise<AudioContext> {
-    if (!this.ctx) {
-      const AudioCtxClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtxClass();
-      this.buildAudioGraph();
+    if (this.ctx && this.ctx.state === 'closed') {
+      // Recover cleanly if OS closed the previous AudioContext
+      this.ctx = null;
+      this.sourceNode = null;
     }
-    if (this.ctx.state === 'suspended') {
-      await this.ctx.resume();
+    if (!this.ctx) {
+      const AudioCtxClass =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.ctx = new AudioCtxClass({ latencyHint: 'interactive' });
+      this.ctx.onstatechange = () => {
+        this.notifyStateChange();
+      };
+      this.buildAudioGraph();
+      this.notifyStateChange();
+    }
+    if (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted') {
+      try {
+        await this.ctx.resume();
+      } catch {
+        // Browsers may block resume outside user gesture; state remains suspended
+      }
+      this.notifyStateChange();
     }
     return this.ctx;
+  }
+
+  public async ensureResumed(): Promise<void> {
+    if (!this.ctx) return;
+    if (this.ctx.state === 'closed') {
+      await this.initContext();
+      return;
+    }
+    if (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted') {
+      try {
+        await this.ctx.resume();
+      } catch {
+        // Ignore if user gesture is still required
+      }
+      this.notifyStateChange();
+    }
+  }
+
+  public subscribeStateChange(listener: () => void): () => void {
+    this.stateChangeListeners.add(listener);
+    return () => {
+      this.stateChangeListeners.delete(listener);
+    };
+  }
+
+  private notifyStateChange(): void {
+    this.stateChangeListeners.forEach((cb) => {
+      try {
+        cb();
+      } catch {
+        // Ignore subscriber error
+      }
+    });
   }
 
   private buildAudioGraph(): void {
     if (!this.ctx) return;
 
-    // 1. Master Gain (with comfortable headroom to prevent DSP clipping)
+    // 1. Master Gain (true 0 dB / 1.0x unity gain)
     this.masterGainNode = this.ctx.createGain();
-    this.masterGainNode.gain.value = 0.92;
+    this.masterGainNode.gain.value = 1.0;
 
     // 2. Channel Splitter & Merger for Dual 30-Band Graphic EQ
     this.splitter = this.ctx.createChannelSplitter(2);
@@ -154,9 +252,9 @@ export class AudioDspEngine {
     this.splitter.connect(this.lVolGainNode, 0);
     this.splitter.connect(this.rVolGainNode, 1);
 
-    // 3. Subsonic Highpass (e.g. 20-50Hz cutoff)
+    // 3. Subsonic Highpass (e.g. 20-50Hz cutoff; bypassed as allpass when DSP OFF)
     this.subsonicFilter = this.ctx.createBiquadFilter();
-    this.subsonicFilter.type = 'highpass';
+    this.subsonicFilter.type = this.masterDspOn && this.abCompareMode === 'A' ? 'highpass' : 'allpass';
     this.subsonicFilter.frequency.value = this.storedSubsonicFreq;
     this.subsonicFilter.Q.value = 0.707;
 
@@ -188,10 +286,14 @@ export class AudioDspEngine {
     this.toneHighFilter.frequency.value = 8000;
     this.toneHighFilter.gain.value = 0;
 
-    // 5. Crossover Filter (lowpass preview filter)
+    // 5. Crossover Filter (allpass unity pass-through by default; lowpass only when XOVER is explicitly enabled)
     this.crossoverFilter = this.ctx.createBiquadFilter();
-    this.crossoverFilter.type = this.storedCrossoverMode === 'LOWPASS' ? 'lowpass' : 'allpass';
+    this.crossoverFilter.type =
+      this.masterDspOn && this.abCompareMode === 'A' && this.storedCrossoverMode === 'LOWPASS'
+        ? 'lowpass'
+        : 'allpass';
     this.crossoverFilter.frequency.value = this.storedCrossoverFreq;
+    this.crossoverFilter.Q.value = 0.707;
 
     // 6. Parametric EQ Chain (up to 8 points)
     this.paramFilters = Array.from({ length: 8 }, (_, idx) => {
@@ -218,21 +320,87 @@ export class AudioDspEngine {
     this.compressorNode.attack.value = this.storedCompAttackMs / 1000;
     this.compressorNode.release.value = 0.25;
 
-    // 8. Brickwall Limiter
+    // 8. Automatic Makeup / Headroom Compensation Gain
+    this.makeupGainNode = this.ctx.createGain();
+    this.makeupGainNode.gain.value = 1.0;
+
+    // 9. Transparent Soft-Knee Peak Protector Limiter (-0.8 dBFS ceiling)
     this.limiterNode = this.ctx.createDynamicsCompressor();
-    this.limiterNode.threshold.value = -0.5;
-    this.limiterNode.knee.value = 0;
-    this.limiterNode.ratio.value = this.limiterEnabled ? 20.0 : 1.0;
-    this.limiterNode.attack.value = 0.001;
-    this.limiterNode.release.value = 0.05;
+    this.limiterNode.threshold.value = -0.8;
+    this.limiterNode.knee.value = 3.0;
+    this.limiterNode.ratio.value =
+      this.masterDspOn && this.abCompareMode === 'A' && this.limiterEnabled ? 12.0 : 1.0;
+    this.limiterNode.attack.value = 0.002;
+    this.limiterNode.release.value = 0.12;
 
-    // 9. Stereo Panner / Spatial
-    if (this.ctx.createStereoPanner) {
-      this.stereoPanner = this.ctx.createStereoPanner();
-      this.stereoPanner.pan.value = (this.storedStereoWidth - 100) / 200;
-    }
+    // 10. True Unity-Gain Mid/Side Stereo Width Matrix (width = 100% => exact 1.0x L/R passthrough)
+    this.widthSplitter = this.ctx.createChannelSplitter(2);
+    this.widthMerger = this.ctx.createChannelMerger(2);
+    this.msMidLL = this.ctx.createGain();
+    this.msMidRL = this.ctx.createGain();
+    this.msMidLR = this.ctx.createGain();
+    this.msMidRR = this.ctx.createGain();
+    this.msSideLL = this.ctx.createGain();
+    this.msSideRL = this.ctx.createGain();
+    this.msSideLR = this.ctx.createGain();
+    this.msSideRR = this.ctx.createGain();
 
-    // 10. Analysers
+    this.msMidLL.gain.value = 0.5;
+    this.msMidRL.gain.value = 0.5;
+    this.msMidLR.gain.value = 0.5;
+    this.msMidRR.gain.value = 0.5;
+    this.applyStereoWidthGains(
+      this.masterDspOn && this.abCompareMode === 'A' ? this.storedStereoWidth : 100
+    );
+
+    // 10. Real-Time Digital FX Bus (Stereo Algorithmic Reverb + Ping-Pong Delay)
+    this.fxDryGain = this.ctx.createGain();
+    this.fxSendGain = this.ctx.createGain();
+    this.fxWetGain = this.ctx.createGain();
+    this.fxSummingBus = this.ctx.createGain();
+    this.fxDryGain.gain.value = 1.0;
+    this.fxSendGain.gain.value = 0.0;
+    this.fxWetGain.gain.value = 0.0;
+    this.fxSummingBus.gain.value = 1.0;
+
+    this.fxReverbPreHpf = this.ctx.createBiquadFilter();
+    this.fxReverbPreHpf.type = 'highpass';
+    this.fxReverbPreHpf.frequency.value = 95;
+    this.fxReverbPreHpf.Q.value = 0.707;
+
+    this.fxConvolverA = this.ctx.createConvolver();
+    this.fxConvolverB = this.ctx.createConvolver();
+    this.fxReverbGainA = this.ctx.createGain();
+    this.fxReverbGainB = this.ctx.createGain();
+    this.fxReverbGainA.gain.value = 1.0;
+    this.fxReverbGainB.gain.value = 0.0;
+    this.fxActiveConvolver = 'A';
+
+    this.fxReverbDampLpf = this.ctx.createBiquadFilter();
+    this.fxReverbDampLpf.type = 'lowpass';
+    this.fxReverbDampLpf.frequency.value = 6800;
+    this.fxReverbDampLpf.Q.value = 0.707;
+
+    this.fxReverbMixGain = this.ctx.createGain();
+    this.fxReverbMixGain.gain.value = 0.75;
+
+    this.fxDelayNodeL = this.ctx.createDelay(2.0);
+    this.fxDelayNodeR = this.ctx.createDelay(2.0);
+    this.fxDelayDampLpfL = this.ctx.createBiquadFilter();
+    this.fxDelayDampLpfR = this.ctx.createBiquadFilter();
+    this.fxDelayDampLpfL.type = 'lowpass';
+    this.fxDelayDampLpfR.type = 'lowpass';
+    this.fxDelayDampLpfL.frequency.value = 4200;
+    this.fxDelayDampLpfR.frequency.value = 4200;
+    this.fxEchoFeedbackL = this.ctx.createGain();
+    this.fxEchoFeedbackR = this.ctx.createGain();
+    this.fxEchoMerger = this.ctx.createChannelMerger(2);
+    this.fxEchoMixGain = this.ctx.createGain();
+    this.fxEchoMixGain.gain.value = 0.55;
+
+    const fxDelaySplitter = this.ctx.createChannelSplitter(2);
+
+    // 11. Analysers
     this.analyserLeft = this.ctx.createAnalyser();
     this.analyserRight = this.ctx.createAnalyser();
     this.analyserMaster = this.ctx.createAnalyser();
@@ -254,7 +422,7 @@ export class AudioDspEngine {
     this.timeDataR = new Uint8Array(this.analyserRight.fftSize);
 
     // Link Post-Graphic Chain:
-    // prevParam -> Subsonic -> BassBoost -> SubBass -> ToneL/M/H -> Crossover -> Compressor -> Limiter -> StereoPanner -> MasterGain
+    // prevParam -> Subsonic -> BassBoost -> SubBass -> ToneL/M/H -> Crossover -> Compressor -> MakeupGain -> M/S Width -> FX Bus -> Limiter -> MasterGain
     prevParam.connect(this.subsonicFilter);
     this.subsonicFilter.connect(this.bassBoostFilter);
     this.bassBoostFilter.connect(this.subBassFilter);
@@ -263,14 +431,64 @@ export class AudioDspEngine {
     this.toneMidFilter.connect(this.toneHighFilter);
     this.toneHighFilter.connect(this.crossoverFilter);
     this.crossoverFilter.connect(this.compressorNode);
-    this.compressorNode.connect(this.limiterNode);
+    this.compressorNode.connect(this.makeupGainNode);
 
-    if (this.stereoPanner) {
-      this.limiterNode.connect(this.stereoPanner);
-      this.stereoPanner.connect(this.masterGainNode);
-    } else {
-      this.limiterNode.connect(this.masterGainNode);
-    }
+    // Connect MakeupGain -> M/S Stereo Width Matrix
+    this.makeupGainNode.connect(this.widthSplitter);
+    this.widthSplitter.connect(this.msMidLL, 0);
+    this.widthSplitter.connect(this.msMidRL, 1);
+    this.widthSplitter.connect(this.msSideLL, 0);
+    this.widthSplitter.connect(this.msSideRL, 1);
+    this.widthSplitter.connect(this.msMidLR, 0);
+    this.widthSplitter.connect(this.msMidRR, 1);
+    this.widthSplitter.connect(this.msSideLR, 0);
+    this.widthSplitter.connect(this.msSideRR, 1);
+
+    this.msMidLL.connect(this.widthMerger, 0, 0);
+    this.msMidRL.connect(this.widthMerger, 0, 0);
+    this.msSideLL.connect(this.widthMerger, 0, 0);
+    this.msSideRL.connect(this.widthMerger, 0, 0);
+
+    this.msMidLR.connect(this.widthMerger, 0, 1);
+    this.msMidRR.connect(this.widthMerger, 0, 1);
+    this.msSideLR.connect(this.widthMerger, 0, 1);
+    this.msSideRR.connect(this.widthMerger, 0, 1);
+
+    // Connect M/S Width Merger -> Parallel FX Bus -> Peak Limiter -> MasterGain
+    this.widthMerger.connect(this.fxDryGain);
+    this.fxDryGain.connect(this.fxSummingBus);
+
+    this.widthMerger.connect(this.fxSendGain);
+    // Reverb branch (dual-convolver crossfade for click-free live IR updates)
+    this.fxSendGain.connect(this.fxReverbPreHpf);
+    this.fxReverbPreHpf.connect(this.fxConvolverA);
+    this.fxReverbPreHpf.connect(this.fxConvolverB);
+    this.fxConvolverA.connect(this.fxReverbGainA);
+    this.fxConvolverB.connect(this.fxReverbGainB);
+    this.fxReverbGainA.connect(this.fxReverbDampLpf);
+    this.fxReverbGainB.connect(this.fxReverbDampLpf);
+    this.fxReverbDampLpf.connect(this.fxReverbMixGain);
+    this.fxReverbMixGain.connect(this.fxWetGain);
+
+    // Stereo Ping-Pong Delay branch
+    this.fxSendGain.connect(fxDelaySplitter);
+    fxDelaySplitter.connect(this.fxDelayNodeL, 0);
+    fxDelaySplitter.connect(this.fxDelayNodeR, 1);
+    this.fxDelayNodeL.connect(this.fxDelayDampLpfL);
+    this.fxDelayNodeR.connect(this.fxDelayDampLpfR);
+    this.fxDelayDampLpfL.connect(this.fxEchoFeedbackL);
+    this.fxDelayDampLpfR.connect(this.fxEchoFeedbackR);
+    // Cross-feed L<->R for lush stereo bounce
+    this.fxEchoFeedbackL.connect(this.fxDelayNodeR);
+    this.fxEchoFeedbackR.connect(this.fxDelayNodeL);
+    this.fxDelayDampLpfL.connect(this.fxEchoMerger, 0, 0);
+    this.fxDelayDampLpfR.connect(this.fxEchoMerger, 0, 1);
+    this.fxEchoMerger.connect(this.fxEchoMixGain);
+    this.fxEchoMixGain.connect(this.fxWetGain);
+
+    this.fxWetGain.connect(this.fxSummingBus);
+    this.fxSummingBus.connect(this.limiterNode);
+    this.limiterNode.connect(this.masterGainNode);
 
     // Connect to Master Analysers and Destination
     this.masterGainNode.connect(this.analyserMaster);
@@ -283,7 +501,8 @@ export class AudioDspEngine {
     postSplitter.connect(this.analyserLeft, 0);
     postSplitter.connect(this.analyserRight, 1);
 
-    // Hydrate any tuning values applied before AudioContext initialization
+    // Build initial reverb impulse & hydrate any tuning values applied before AudioContext init
+    this.rebuildReverbImpulse(this.storedFxReverbTime, this.storedFxVirtualizer, true);
     this.setChannelVolume('L', this.storedLVol);
     this.setChannelVolume('R', this.storedRVol);
     if (this.masterDspOn && this.abCompareMode === 'A') {
@@ -295,17 +514,8 @@ export class AudioDspEngine {
   public setMasterDsp(enabled: boolean): void {
     this.masterDspOn = enabled;
     if (!this.ctx) return;
-    // When DSP is OFF, bypass the EQ gains
     if (!enabled) {
-      this.filtersL.forEach((f) => (f.gain.value = 0));
-      this.filtersR.forEach((f) => (f.gain.value = 0));
-      this.paramFilters.forEach((pf) => (pf.gain.value = 0));
-      if (this.bassBoostFilter) this.bassBoostFilter.gain.value = 0;
-      if (this.subBassFilter) this.subBassFilter.gain.value = 0;
-      if (this.toneLowFilter) this.toneLowFilter.gain.value = 0;
-      if (this.toneMidFilter) this.toneMidFilter.gain.value = 0;
-      if (this.toneHighFilter) this.toneHighFilter.gain.value = 0;
-      if (this.compressorNode) this.compressorNode.ratio.value = 1.0;
+      this.applyCleanBypass();
     } else if (this.abCompareMode === 'A') {
       this.restoreActiveTuning();
     }
@@ -326,32 +536,233 @@ export class AudioDspEngine {
   private storedToneHighDb = 0;
   private storedSubsonicFreq = 20;
   private storedCrossoverFreq = 120;
-  private storedCrossoverMode: 'LOWPASS' | 'BYPASS' = 'LOWPASS';
+  private storedCrossoverMode: 'LOWPASS' | 'BYPASS' = 'BYPASS';
   private storedStereoWidth = 100;
   private storedCompThreshold = -18;
   private storedCompRatio = 2.0;
   private storedCompKnee = 6.0;
   private storedCompAttackMs = 30;
+  private storedFxEnabled = false;
+  private storedFxVirtualizer = true;
+  private storedFxPreset: 'STUDIO' | 'CLUB_DELAY' | 'STADIUM_REVERB' | 'VOCAL_AIR' | 'CUSTOM' = 'STUDIO';
+  private storedFxReverbTime = 1.2;
+  private storedFxEchoDelayMs = 120;
+  private storedFxEchoFeedbackPct = 20;
+  private storedFxMixPct = 25;
+
+  private applyStereoWidthGains(widthPct: number): void {
+    if (
+      !this.ctx ||
+      !this.msSideLL ||
+      !this.msSideRL ||
+      !this.msSideLR ||
+      !this.msSideRR
+    ) {
+      return;
+    }
+    const w = Math.max(0, Math.min(200, widthPct)) / 100;
+    const now = this.ctx.currentTime;
+    // L_out = 0.5*(L+R) + 0.5*w*(L-R), R_out = 0.5*(L+R) - 0.5*w*(L-R)
+    // At w = 1.0 (100%): L_out = L, R_out = R (exact 0 dB unity)
+    this.msSideLL.gain.setTargetAtTime(0.5 * w, now, 0.015);
+    this.msSideRL.gain.setTargetAtTime(-0.5 * w, now, 0.015);
+    this.msSideLR.gain.setTargetAtTime(-0.5 * w, now, 0.015);
+    this.msSideRR.gain.setTargetAtTime(0.5 * w, now, 0.015);
+  }
+
+  private getEffectiveStereoWidth(): number {
+    if (!this.masterDspOn || this.abCompareMode !== 'A') return 100;
+    const fxBonus = this.storedFxEnabled && this.storedFxVirtualizer ? 16 : 0;
+    return Math.min(200, this.storedStereoWidth + fxBonus);
+  }
+
+  private rebuildReverbImpulse(reverbTimeSec: number, virtualizerOn: boolean, immediate = false): void {
+    if (!this.ctx || !this.fxConvolverA || !this.fxConvolverB || !this.fxReverbGainA || !this.fxReverbGainB) {
+      return;
+    }
+    const clampedSec = Math.max(0.2, Math.min(8.0, reverbTimeSec));
+    if (!immediate && Math.abs(clampedSec - this.lastBuiltReverbTime) < 0.08 && virtualizerOn === this.lastBuiltVirtualizer) {
+      return;
+    }
+    this.lastBuiltReverbTime = clampedSec;
+    this.lastBuiltVirtualizer = virtualizerOn;
+
+    const sampleRate = this.ctx.sampleRate;
+    const length = Math.max(Math.floor(sampleRate * 0.2), Math.floor(sampleRate * clampedSec));
+    const impulse = this.ctx.createBuffer(2, length, sampleRate);
+    const decayRate = 3.2 + (clampedSec < 1.5 ? 1.2 : 0);
+
+    for (let ch = 0; ch < 2; ch++) {
+      const channelData = impulse.getChannelData(ch);
+      // Slight L/R decorrelation and early reflection taper for smooth stereo space
+      const stereoSpread = virtualizerOn ? (ch === 0 ? 1.0 : 0.96) : 1.0;
+      let prev = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / length;
+        const fadeIn = i < sampleRate * 0.012 ? i / (sampleRate * 0.012) : 1.0;
+        const envelope = fadeIn * Math.pow(1 - t, decayRate) * stereoSpread;
+        const white = Math.random() * 2 - 1;
+        // One-pole natural air smoothing
+        prev = prev * 0.35 + white * 0.65;
+        channelData[i] = prev * envelope * 0.42;
+      }
+    }
+
+    const now = this.ctx.currentTime;
+    const rampSec = immediate ? 0.001 : 0.035;
+    if (this.fxActiveConvolver === 'A') {
+      this.fxConvolverB.buffer = impulse;
+      this.fxReverbGainA.gain.setTargetAtTime(0, now, rampSec);
+      this.fxReverbGainB.gain.setTargetAtTime(1, now, rampSec);
+      this.fxActiveConvolver = 'B';
+    } else {
+      this.fxConvolverA.buffer = impulse;
+      this.fxReverbGainB.gain.setTargetAtTime(0, now, rampSec);
+      this.fxReverbGainA.gain.setTargetAtTime(1, now, rampSec);
+      this.fxActiveConvolver = 'A';
+    }
+  }
+
+  private applyFxBusState(): void {
+    if (!this.ctx || !this.fxDryGain || !this.fxWetGain || !this.fxSendGain) return;
+    const now = this.ctx.currentTime;
+    const active = this.masterDspOn && this.abCompareMode === 'A' && this.storedFxEnabled && this.storedFxMixPct > 0;
+
+    if (!active) {
+      this.fxDryGain.gain.setTargetAtTime(1.0, now, 0.025);
+      this.fxWetGain.gain.setTargetAtTime(0.0, now, 0.025);
+      this.fxSendGain.gain.setTargetAtTime(0.0, now, 0.025);
+      if (this.fxEchoFeedbackL) this.fxEchoFeedbackL.gain.setTargetAtTime(0, now, 0.02);
+      if (this.fxEchoFeedbackR) this.fxEchoFeedbackR.gain.setTargetAtTime(0, now, 0.02);
+      return;
+    }
+
+    const mix = Math.max(0, Math.min(100, this.storedFxMixPct)) / 100;
+    const dryGain = 1.0 - 0.32 * mix;
+    const wetGain = mix * 0.92;
+
+    this.fxSendGain.gain.setTargetAtTime(1.0, now, 0.025);
+    this.fxDryGain.gain.setTargetAtTime(dryGain, now, 0.025);
+    this.fxWetGain.gain.setTargetAtTime(wetGain, now, 0.025);
+
+    // Preset character balancing between reverb air & echo rhythm
+    let revBalance = 0.72;
+    let echoBalance = 0.52;
+    let dampHz = 6800;
+    if (this.storedFxPreset === 'CLUB_DELAY') {
+      revBalance = 0.55;
+      echoBalance = 0.85;
+      dampHz = 5600;
+    } else if (this.storedFxPreset === 'STADIUM_REVERB') {
+      revBalance = 0.95;
+      echoBalance = 0.45;
+      dampHz = 5000;
+    } else if (this.storedFxPreset === 'VOCAL_AIR') {
+      revBalance = 0.78;
+      echoBalance = 0.42;
+      dampHz = 9500;
+    }
+
+    if (this.fxReverbMixGain) {
+      this.fxReverbMixGain.gain.setTargetAtTime(revBalance, now, 0.025);
+    }
+    if (this.fxEchoMixGain) {
+      this.fxEchoMixGain.gain.setTargetAtTime(echoBalance, now, 0.025);
+    }
+    if (this.fxReverbDampLpf) {
+      this.fxReverbDampLpf.frequency.setTargetAtTime(dampHz, now, 0.03);
+    }
+
+    const delaySec = Math.max(0.03, Math.min(1.5, this.storedFxEchoDelayMs / 1000));
+    const rightRatio = this.storedFxVirtualizer ? 1.09 : 1.02;
+    if (this.fxDelayNodeL) {
+      this.fxDelayNodeL.delayTime.setTargetAtTime(delaySec, now, 0.04);
+    }
+    if (this.fxDelayNodeR) {
+      this.fxDelayNodeR.delayTime.setTargetAtTime(Math.min(1.8, delaySec * rightRatio), now, 0.04);
+    }
+
+    const fb = Math.max(0, Math.min(0.8, this.storedFxEchoFeedbackPct / 100));
+    if (this.fxEchoFeedbackL) {
+      this.fxEchoFeedbackL.gain.setTargetAtTime(fb, now, 0.025);
+    }
+    if (this.fxEchoFeedbackR) {
+      this.fxEchoFeedbackR.gain.setTargetAtTime(fb, now, 0.025);
+    }
+
+    this.rebuildReverbImpulse(this.storedFxReverbTime, this.storedFxVirtualizer);
+  }
+
+  private applyCleanBypass(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    this.filtersL.forEach((f) => f.gain.setTargetAtTime(0, now, 0.015));
+    this.filtersR.forEach((f) => f.gain.setTargetAtTime(0, now, 0.015));
+    this.paramFilters.forEach((pf) => {
+      pf.type = 'peaking';
+      pf.gain.setTargetAtTime(0, now, 0.015);
+    });
+    if (this.subsonicFilter) this.subsonicFilter.type = 'allpass';
+    if (this.crossoverFilter) this.crossoverFilter.type = 'allpass';
+    if (this.bassBoostFilter) this.bassBoostFilter.gain.setTargetAtTime(0, now, 0.015);
+    if (this.subBassFilter) this.subBassFilter.gain.setTargetAtTime(0, now, 0.015);
+    if (this.toneLowFilter) this.toneLowFilter.gain.setTargetAtTime(0, now, 0.015);
+    if (this.toneMidFilter) this.toneMidFilter.gain.setTargetAtTime(0, now, 0.015);
+    if (this.toneHighFilter) this.toneHighFilter.gain.setTargetAtTime(0, now, 0.015);
+    if (this.compressorNode) this.compressorNode.ratio.setTargetAtTime(1.0, now, 0.015);
+    if (this.limiterNode) this.limiterNode.ratio.setTargetAtTime(1.0, now, 0.015);
+    if (this.makeupGainNode) this.makeupGainNode.gain.setTargetAtTime(1.0, now, 0.015);
+    this.applyStereoWidthGains(100);
+    this.applyFxBusState();
+  }
+
+  private updateAutoMakeupGain(): void {
+    if (!this.ctx || !this.makeupGainNode) return;
+    const now = this.ctx.currentTime;
+
+    if (!this.masterDspOn || this.abCompareMode !== 'A') {
+      this.makeupGainNode.gain.setTargetAtTime(1.0, now, 0.015);
+      return;
+    }
+
+    // Start from headroom trim (if user reduces headroom, auto-makeup can compensate when enabled)
+    let netMakeupDb = this.autoMakeupEnabled ? 0 : this.headroomTrimDb;
+
+    if (this.autoMakeupEnabled) {
+      // Sample perceptual mid/presence region (100Hz to 6.3kHz, indices 6..24) across L/R
+      let midSum = 0;
+      const midCount = 19;
+      for (let i = 6; i <= 24; i++) {
+        midSum += ((this.storedBandsL[i] || 0) + (this.storedBandsR[i] || 0)) * 0.5;
+      }
+      const avgMidEqDb = midSum / midCount;
+      const avgToneDb = (this.storedToneLowDb * 0.3 + this.storedToneMidDb * 0.5 + this.storedToneHighDb * 0.2);
+      const perceivedShiftDb = avgMidEqDb * 0.65 + avgToneDb * 0.5;
+
+      // If EQ/tone cuts reduce perceived level, compensate gently up to +3.5 dB
+      if (perceivedShiftDb < -0.2) {
+        netMakeupDb += Math.min(3.5, -perceivedShiftDb * 0.6);
+      }
+
+      // If MBC compressor is active, apply gentle auto-makeup so dynamics stay punchy at unity loudness
+      if (this.mbcEnabled && this.storedCompRatio > 1.2 && this.storedCompThreshold < -4) {
+        const compEst = Math.min(2.5, Math.max(0, (-4 - this.storedCompThreshold) * 0.08 * (1 - 1 / this.storedCompRatio)));
+        netMakeupDb += compEst;
+      }
+    }
+
+    const clampedDb = Math.max(-6, Math.min(4.5, netMakeupDb));
+    this.makeupGainNode.gain.setTargetAtTime(Math.pow(10, clampedDb / 20), now, 0.02);
+  }
 
   public setAbCompareMode(mode: 'A' | 'B'): void {
     this.abCompareMode = mode;
     if (!this.ctx) return;
 
     if (mode === 'B') {
-      // Instantaneously apply clean flat bypass without losing stored tuning
-      this.filtersL.forEach((f) => f.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.015));
-      this.filtersR.forEach((f) => f.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.015));
-      this.paramFilters.forEach((pf) => pf.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.015));
-      if (this.bassBoostFilter) this.bassBoostFilter.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015);
-      if (this.subBassFilter) this.subBassFilter.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015);
-      if (this.toneLowFilter) this.toneLowFilter.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015);
-      if (this.toneMidFilter) this.toneMidFilter.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015);
-      if (this.toneHighFilter) this.toneHighFilter.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015);
-      if (this.compressorNode) {
-        this.compressorNode.ratio.setTargetAtTime(1.0, this.ctx.currentTime, 0.015);
-      }
-    } else {
-      // Instantaneously restore tuned processing
+      this.applyCleanBypass();
+    } else if (this.masterDspOn) {
       this.restoreActiveTuning();
     }
   }
@@ -377,6 +788,14 @@ export class AudioDspEngine {
     this.storedParamPoints.forEach((pt, idx) => {
       this.applyParamNode(idx, pt);
     });
+    if (this.subsonicFilter) {
+      this.subsonicFilter.type = 'highpass';
+      this.subsonicFilter.frequency.setTargetAtTime(this.storedSubsonicFreq, now, 0.015);
+    }
+    if (this.crossoverFilter) {
+      this.crossoverFilter.type = this.storedCrossoverMode === 'LOWPASS' ? 'lowpass' : 'allpass';
+      this.crossoverFilter.frequency.setTargetAtTime(this.storedCrossoverFreq, now, 0.015);
+    }
     if (this.bassBoostFilter) {
       this.bassBoostFilter.frequency.setTargetAtTime(this.storedBassBoostFreq, now, 0.015);
       this.bassBoostFilter.gain.setTargetAtTime(this.storedBassBoostGain, now, 0.015);
@@ -399,12 +818,29 @@ export class AudioDspEngine {
       this.compressorNode.attack.setTargetAtTime(this.storedCompAttackMs / 1000, now, 0.015);
       this.compressorNode.ratio.setTargetAtTime(this.mbcEnabled ? this.storedCompRatio : 1.0, now, 0.015);
     }
+    if (this.limiterNode) {
+      this.limiterNode.ratio.setTargetAtTime(this.limiterEnabled ? 12.0 : 1.0, now, 0.015);
+    }
+    this.applyStereoWidthGains(this.getEffectiveStereoWidth());
+    this.applyFxBusState();
+    this.updateAutoMakeupGain();
   }
 
   public syncStoredTuning(bandsL: number[], bandsR: number[], bassGain: number): void {
     this.storedBandsL = [...bandsL];
     this.storedBandsR = [...bandsR];
     this.storedBassBoostGain = bassGain;
+    this.updateAutoMakeupGain();
+  }
+
+  public setAutoMakeupEnabled(enabled: boolean): void {
+    this.autoMakeupEnabled = enabled;
+    this.updateAutoMakeupGain();
+  }
+
+  public setHeadroomTrim(db: number): void {
+    this.headroomTrimDb = Math.max(-6, Math.min(0, db));
+    this.updateAutoMakeupGain();
   }
 
   // Set 30-Band Graphic EQ Gains
@@ -463,15 +899,24 @@ export class AudioDspEngine {
     } else if (band === 'subbass' && this.subBassFilter) {
       this.subBassFilter.gain.setTargetAtTime(gainDb, now, 0.02);
     }
+    this.updateAutoMakeupGain();
   }
 
   private applyParamNode(index: number, point: ParametricPoint): void {
     if (!this.ctx || !this.paramFilters[index]) return;
     const filter = this.paramFilters[index];
+    const active = this.masterDspOn && this.abCompareMode === 'A' && point.enabled;
+
     filter.frequency.setTargetAtTime(point.freq, this.ctx.currentTime, 0.02);
     filter.Q.setTargetAtTime(point.q, this.ctx.currentTime, 0.02);
-    const activeGain = this.masterDspOn && this.abCompareMode === 'A' && point.enabled ? point.gain : 0;
-    filter.gain.setTargetAtTime(activeGain, this.ctx.currentTime, 0.02);
+
+    if (!active) {
+      filter.type = 'peaking';
+      filter.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
+      return;
+    }
+
+    filter.gain.setTargetAtTime(point.gain, this.ctx.currentTime, 0.02);
 
     switch (point.type) {
       case 'BELL':
@@ -513,6 +958,7 @@ export class AudioDspEngine {
     );
     this.compressorNode.knee.setTargetAtTime(knee, this.ctx.currentTime, 0.02);
     this.compressorNode.attack.setTargetAtTime(attackMs / 1000, this.ctx.currentTime, 0.02);
+    this.updateAutoMakeupGain();
   }
 
   public setMbcEnabled(enabled: boolean): void {
@@ -521,12 +967,14 @@ export class AudioDspEngine {
       const targetRatio = enabled && this.masterDspOn && this.abCompareMode === 'A' ? this.storedCompRatio : 1.0;
       this.compressorNode.ratio.setTargetAtTime(targetRatio, this.ctx.currentTime, 0.02);
     }
+    this.updateAutoMakeupGain();
   }
 
   public setLimiterEnabled(enabled: boolean): void {
     this.limiterEnabled = enabled;
     if (this.limiterNode && this.ctx) {
-      this.limiterNode.ratio.setTargetAtTime(enabled ? 20.0 : 1.0, this.ctx.currentTime, 0.02);
+      const activeRatio = this.masterDspOn && this.abCompareMode === 'A' && enabled ? 12.0 : 1.0;
+      this.limiterNode.ratio.setTargetAtTime(activeRatio, this.ctx.currentTime, 0.02);
     }
   }
 
@@ -538,11 +986,12 @@ export class AudioDspEngine {
     }
   }
 
-  public setCrossover(freq: number, mode: 'LOWPASS' | 'BYPASS' = 'LOWPASS'): void {
+  public setCrossover(freq: number, mode: 'LOWPASS' | 'BYPASS' = this.storedCrossoverMode): void {
     this.storedCrossoverFreq = freq;
     this.storedCrossoverMode = mode;
     if (this.crossoverFilter && this.ctx) {
-      this.crossoverFilter.type = mode === 'LOWPASS' ? 'lowpass' : 'allpass';
+      this.crossoverFilter.type =
+        this.masterDspOn && this.abCompareMode === 'A' && mode === 'LOWPASS' ? 'lowpass' : 'allpass';
       this.crossoverFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.02);
     }
   }
@@ -558,40 +1007,82 @@ export class AudioDspEngine {
         0.02
       );
     }
+    this.updateAutoMakeupGain();
   }
 
-  // Spatial controls
+  // Spatial & Real-Time FX Controls
   public setStereoWidth(widthPct: number): void {
     const clamped = Math.max(0, Math.min(200, widthPct));
     this.storedStereoWidth = clamped;
-    if (this.stereoPanner && this.ctx) {
-      this.stereoPanner.pan.setTargetAtTime((clamped - 100) / 200, this.ctx.currentTime, 0.02);
+    if (this.masterDspOn && this.abCompareMode === 'A') {
+      this.applyStereoWidthGains(this.getEffectiveStereoWidth());
     }
   }
 
-  // Connect Audio File (MP3 / WAV from input or built-in test loop)
+  public setFxState(params: {
+    enabled: boolean;
+    virtualizerEnabled: boolean;
+    preset: 'STUDIO' | 'CLUB_DELAY' | 'STADIUM_REVERB' | 'VOCAL_AIR' | 'CUSTOM';
+    reverbTime: number;
+    echoDelayMs: number;
+    echoFeedbackPct: number;
+    fxMixPct: number;
+  }): void {
+    this.storedFxEnabled = params.enabled;
+    this.storedFxVirtualizer = params.virtualizerEnabled;
+    this.storedFxPreset = params.preset;
+    this.storedFxReverbTime = params.reverbTime;
+    this.storedFxEchoDelayMs = params.echoDelayMs;
+    this.storedFxEchoFeedbackPct = params.echoFeedbackPct;
+    this.storedFxMixPct = params.fxMixPct;
+
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+      if (this.masterDspOn && this.abCompareMode === 'A') {
+        this.applyStereoWidthGains(this.getEffectiveStereoWidth());
+        this.applyFxBusState();
+      }
+    }
+  }
+
+  // Connect Audio File (MP3 / WAV) reusing existing MediaElementAudioSourceNode when possible
   public async playAudioFile(file: File): Promise<void> {
     await this.initContext();
     this.stopSynth();
-
-    if (this.audioElement) {
-      this.audioElement.pause();
-      this.audioElement.src = '';
-    }
+    this.lastAudioError = null;
 
     const audioUrl = URL.createObjectURL(file);
-    this.audioElement = new Audio(audioUrl);
-    this.audioElement.crossOrigin = 'anonymous';
-    this.audioElement.loop = true;
+    const prevUrl = this.currentAudioUrl;
+    this.currentAudioUrl = audioUrl;
 
-    if (this.sourceNode) {
-      this.sourceNode.disconnect();
+    try {
+      if (!this.audioElement) {
+        this.audioElement = new Audio();
+        this.audioElement.crossOrigin = 'anonymous';
+        this.audioElement.loop = true;
+      } else {
+        this.audioElement.pause();
+      }
+
+      this.audioElement.src = audioUrl;
+
+      if (!this.sourceNode && this.ctx && this.splitter) {
+        this.sourceNode = this.ctx.createMediaElementSource(this.audioElement);
+        this.sourceNode.connect(this.splitter);
+      }
+
+      await this.audioElement.play();
+    } catch (err) {
+      this.lastAudioError = 'playback_error';
+      this.notifyStateChange();
+      throw err;
+    } finally {
+      if (prevUrl) {
+        URL.revokeObjectURL(prevUrl);
+      }
     }
-
-    this.sourceNode = this.ctx!.createMediaElementSource(this.audioElement);
-    this.sourceNode.connect(this.splitter!);
-
-    await this.audioElement.play();
   }
 
   public async playTestTone(type: 'sub_sweep' | 'sub_40hz' | 'groove' | 'kick_808' | 'edm'): Promise<void> {
@@ -677,6 +1168,22 @@ export class AudioDspEngine {
           bassGain.connect(this.splitter!);
           bassOsc.start(now);
           bassOsc.stop(now + 0.25);
+        }
+
+        // Crisp percussive chord/clap accent on off-beats for full-spectrum EQ & FX auditioning
+        if (step % 4 === 2) {
+          const chimeOsc = this.ctx.createOscillator();
+          const chimeGain = this.ctx.createGain();
+          chimeOsc.type = 'triangle';
+          chimeOsc.frequency.setValueAtTime(step === 6 || step === 14 ? 880 : 660, now);
+          chimeOsc.frequency.exponentialRampToValueAtTime(320, now + 0.08);
+          chimeGain.gain.setValueAtTime(0.14, now);
+          chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+          chimeOsc.connect(chimeGain);
+          chimeGain.connect(this.splitter!);
+          chimeOsc.start(now);
+          chimeOsc.stop(now + 0.11);
         }
 
         step = (step + 1) % 16;
@@ -779,12 +1286,18 @@ export class AudioDspEngine {
 
     // Standard VU ballistic integration (smooth attack and release) with active fallback when playing audio
     const isPlaying = this.isAudioPlaying();
-    const rmsBoost = isPlaying ? Math.max(rmsL, 0.12 + 0.18 * Math.sin(Date.now() * 0.008)) : rmsL;
     const targetVuL = Math.max(5, Math.min(100, ((dbRmsL + 45) / 50) * 100 + (isPlaying ? 15 : 0)));
     const targetVuR = Math.max(5, Math.min(100, ((dbRmsR + 45) / 50) * 100 + (isPlaying ? 15 : 0)));
 
     this.vuL += (targetVuL - this.vuL) * 0.32;
     this.vuR += (targetVuR - this.vuR) * 0.32;
+
+    const maxPeakDb = Math.max(dbPeakL, dbPeakR);
+    this.latestPeakDb = Math.max(-60, Math.min(6, maxPeakDb));
+    const limiterReduction = this.limiterNode ? this.limiterNode.reduction : 0;
+    if (this.latestPeakDb >= -0.25 || limiterReduction < -1.5) {
+      this.lastClipTimestamp = Date.now();
+    }
 
     return {
       leftRms: Math.max(-60, Math.min(6, dbRmsL)),
@@ -796,11 +1309,19 @@ export class AudioDspEngine {
     };
   }
 
-  // Get live FFT spectrum data for curve drawing
+  // Get live FFT spectrum data (zero-allocation direct read into pre-allocated typed array)
   public getFftData(): Uint8Array<ArrayBuffer> | null {
     if (!this.analyserMaster || !this.fftData) return null;
     this.analyserMaster.getByteFrequencyData(this.fftData);
     return this.fftData;
+  }
+
+  public copyFftDataInto(target: Uint8Array<ArrayBuffer> | null): Uint8Array<ArrayBuffer> | null {
+    const src = this.getFftData();
+    if (!src) return null;
+    const dest = target && target.length === src.length ? target : new Uint8Array(src.length);
+    dest.set(src);
+    return dest;
   }
 
   // Get high-resolution 4096-point FFT data for 60-band 1/6-octave RTA monitoring
@@ -808,6 +1329,14 @@ export class AudioDspEngine {
     if (!this.analyserRta || !this.rtaFftData) return null;
     this.analyserRta.getByteFrequencyData(this.rtaFftData);
     return this.rtaFftData;
+  }
+
+  public copyRtaFftDataInto(target: Uint8Array<ArrayBuffer> | null): Uint8Array<ArrayBuffer> | null {
+    const src = this.getRtaFftData();
+    if (!src) return null;
+    const dest = target && target.length === src.length ? target : new Uint8Array(src.length);
+    dest.set(src);
+    return dest;
   }
 
   public setRtaSmoothing(smoothing: number): void {
@@ -820,6 +1349,121 @@ export class AudioDspEngine {
     return this.ctx?.sampleRate || 48000;
   }
 
+  public getActiveSourceKind(): AudioSourceKind {
+    if (this.micStream) return 'microphone';
+    if (this.audioElement && !this.audioElement.paused) return 'file';
+    if (this.isSynthesizing) return 'test_beat';
+    return 'none';
+  }
+
+  public getDiagnostics(): AudioHealthDiagnostics {
+    const rawState = this.ctx ? (this.ctx.state as string) : 'uninitialized';
+    const contextState: AudioContextHealthState =
+      rawState === 'running' ||
+      rawState === 'suspended' ||
+      rawState === 'closed' ||
+      rawState === 'interrupted'
+        ? rawState
+        : 'uninitialized';
+
+    const ctxWithLatency = this.ctx as (AudioContext & { outputLatency?: number }) | null;
+    const baseLatencyMs =
+      this.ctx && typeof this.ctx.baseLatency === 'number'
+        ? Number((this.ctx.baseLatency * 1000).toFixed(2))
+        : null;
+    const outputLatencyMs =
+      ctxWithLatency && typeof ctxWithLatency.outputLatency === 'number'
+        ? Number((ctxWithLatency.outputLatency * 1000).toFixed(2))
+        : null;
+
+    const dspGraphConnected = Boolean(
+      this.ctx &&
+        this.splitter &&
+        this.merger &&
+        this.filtersL.length === 30 &&
+        this.filtersR.length === 30 &&
+        this.paramFilters.length === 8 &&
+        this.fxSummingBus &&
+        this.limiterNode &&
+        this.masterGainNode
+    );
+
+    // 60 EQ biquads + 8 param + 7 tone/xover/filter + dynamics/limiter + width + FX + analysers
+    const dspNodeCount = dspGraphConnected
+      ? this.filtersL.length + this.filtersR.length + this.paramFilters.length + 28
+      : 0;
+
+    const limiterReductionDb = this.limiterNode ? Number(this.limiterNode.reduction.toFixed(1)) : 0;
+    const compressorReductionDb = this.compressorNode
+      ? Number(this.compressorNode.reduction.toFixed(1))
+      : 0;
+    const clippingDetected = Date.now() - this.lastClipTimestamp < 2500 || this.latestPeakDb >= -0.2;
+    const peakHeadroomDb = Number(Math.max(0, -this.latestPeakDb).toFixed(1));
+
+    const issues: AudioHealthIssueCode[] = [];
+    if (contextState === 'uninitialized') issues.push('context_uninitialized');
+    if (contextState === 'suspended') issues.push('context_suspended');
+    if (contextState === 'interrupted') issues.push('context_interrupted');
+    if (contextState === 'closed') issues.push('context_closed');
+    if (this.lastAudioError) issues.push(this.lastAudioError);
+    if (!this.masterDspOn || this.abCompareMode === 'B') issues.push('dsp_bypassed');
+    if (limiterReductionDb < -1.0) issues.push('limiter_active');
+    if (clippingDetected) issues.push('clipping_detected');
+
+    let overallStatus: 'optimal' | 'standby' | 'attention' = 'optimal';
+    if (
+      contextState === 'suspended' ||
+      contextState === 'interrupted' ||
+      contextState === 'closed' ||
+      this.lastAudioError !== null ||
+      clippingDetected
+    ) {
+      overallStatus = 'attention';
+    } else if (contextState === 'uninitialized') {
+      overallStatus = 'standby';
+    }
+
+    return {
+      overallStatus,
+      contextState,
+      sampleRate: this.ctx?.sampleRate || 48000,
+      baseLatencyMs,
+      outputLatencyMs,
+      channelCount: this.ctx?.destination.channelCount ?? 2,
+      maxChannelCount: this.ctx?.destination.maxChannelCount ?? 2,
+      activeSource: this.getActiveSourceKind(),
+      dspGraphConnected,
+      dspNodeCount,
+      masterDspOn: this.masterDspOn,
+      abCompareMode: this.abCompareMode,
+      limiterActive: this.limiterEnabled,
+      limiterReductionDb,
+      compressorReductionDb,
+      clippingDetected,
+      peakHeadroomDb,
+      issues,
+      checkedAt: Date.now()
+    };
+  }
+
+  public async runDiagnosticsAndRecover(): Promise<AudioHealthDiagnostics> {
+    this.lastAudioError = null;
+    try {
+      await this.initContext();
+      if (this.audioElement && this.audioElement.src && !this.audioElement.paused && this.ctx?.state === 'running') {
+        // Ensure HTMLAudioElement resumes cleanly if interrupted
+        try {
+          await this.audioElement.play();
+        } catch {
+          // Ignore if already playing or user did not start file
+        }
+      }
+    } catch {
+      this.lastAudioError = 'playback_error';
+    }
+    return this.getDiagnostics();
+  }
+
   // Request Microphone Input for acoustic analysis
   public async toggleMicrophone(): Promise<boolean> {
     await this.initContext();
@@ -830,6 +1474,8 @@ export class AudioDspEngine {
         this.micSource.disconnect();
         this.micSource = null;
       }
+      this.lastAudioError = null;
+      this.notifyStateChange();
       return false;
     } else {
       try {
@@ -837,9 +1483,13 @@ export class AudioDspEngine {
         this.micStream = stream;
         this.micSource = this.ctx!.createMediaStreamSource(stream);
         this.micSource.connect(this.splitter!);
+        this.lastAudioError = null;
+        this.notifyStateChange();
         return true;
       } catch (err) {
         console.error('Microphone permission denied or unavailable:', err);
+        this.lastAudioError = 'mic_permission_denied';
+        this.notifyStateChange();
         return false;
       }
     }

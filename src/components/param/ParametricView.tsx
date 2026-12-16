@@ -45,7 +45,7 @@ export const ParametricView: React.FC<ParametricViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0B0D10] overflow-hidden p-2 gap-2">
+    <div className="flex flex-col min-h-full w-full bg-[#0B0D10] p-2 pb-4 gap-2">
       {/* Sub-toolbar */}
       <div className="flex flex-wrap items-center justify-between px-3 py-1.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-2 shrink-0">
         {/* Left: Param status, Point Selector & Filter Type */}
@@ -137,10 +137,10 @@ export const ParametricView: React.FC<ParametricViewProps> = ({
         </div>
       </div>
 
-      {/* Main Rack: Interactive Frequency Graph on Left, Rotary Knobs Rack on Right */}
-      <div className="flex-1 min-h-0 flex items-stretch gap-2">
+      {/* Main Rack: Interactive Frequency Graph on Left/Top, Rotary Knobs Rack on Right/Bottom */}
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row items-stretch gap-2">
         {/* Interactive Response Curve Canvas */}
-        <div className="flex-1 min-w-0 flex flex-col">
+        <div className="flex-1 min-w-0 min-h-[210px] flex flex-col">
           <FrequencyGraph
             title={`${t.param.graphTitle} (${selectedPoint.type})`}
             points={points}
@@ -154,7 +154,7 @@ export const ParametricView: React.FC<ParametricViewProps> = ({
         </div>
 
         {/* Right Control Rack: Rotary Knobs for Frequency, Gain, and Q */}
-        <div className="w-[186px] shrink-0 flex flex-col justify-between p-3 bg-[#181B22] border border-[#2A2F3A] rounded-md shadow-lg">
+        <div className="w-full md:w-[196px] shrink-0 grid grid-cols-3 md:flex md:flex-col justify-between gap-2 p-2.5 sm:p-3 bg-[#181B22] border border-[#2A2F3A] rounded-md shadow-lg">
           {/* Knob 1: FREQUENCY */}
           <div className="flex flex-col items-center">
             <RotaryKnob

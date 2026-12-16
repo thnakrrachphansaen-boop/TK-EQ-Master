@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 
 interface RotaryKnobProps {
   label: string;
@@ -15,7 +15,7 @@ interface RotaryKnobProps {
   onChange: (val: number) => void;
 }
 
-export const RotaryKnob: React.FC<RotaryKnobProps> = ({
+export const RotaryKnob: React.FC<RotaryKnobProps> = React.memo(({
   label,
   value,
   min,
@@ -121,7 +121,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
           onPointerUp={handlePointerUp}
           onDoubleClick={handleDoubleClick}
           style={{ width: diameter, height: diameter }}
-          className={`relative rounded-full cursor-ns-resize transition-shadow ${
+          className={`relative rounded-full cursor-ns-resize touch-none transition-shadow ${
             isDragging ? 'ring-2 ring-[#FF9800]/60' : 'hover:ring-1 hover:ring-white/20'
           }`}
           title={`${label}: ${value} ${unit} (Drag up/down to adjust, double click to reset)`}
@@ -196,4 +196,6 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
       </div>
     </div>
   );
-};
+});
+
+RotaryKnob.displayName = 'RotaryKnob';

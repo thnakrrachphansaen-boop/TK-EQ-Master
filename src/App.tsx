@@ -8,7 +8,8 @@ import {
   AudioLevels,
   NowPlayingTrack,
   AbCompareMode,
-  ConsoleTuningState
+  ConsoleTuningState,
+  AudioHealthDiagnostics
 } from './types/dsp';
 import { AudioDspEngine } from './services/audioDspEngine';
 import { AudioDspPlugin } from './plugins/audioDsp';
@@ -20,7 +21,7 @@ import { Eq30View } from './components/eq30/Eq30View';
 import { ParametricView } from './components/param/ParametricView';
 import { ConsoleView } from './components/console/ConsoleView';
 import { DynamicsView } from './components/dynamics/DynamicsView';
-import { SpatialView } from './components/spatial/SpatialView';
+import { SpatialView, FxPresetId } from './components/spatial/SpatialView';
 import { PresetsView } from './components/presets/PresetsView';
 import { PresetQrModal } from './components/presets/PresetQrModal';
 import { SignalVuView } from './components/signal/SignalVuView';
@@ -32,6 +33,7 @@ import { getTranslation, LanguageCode } from './i18n/translations';
 import { DecodedDspConfig, decodeSharedDspInput } from './utils/presetShareCodec';
 import { StudioSplashIntro } from './components/common/StudioSplashIntro';
 import { Smartphone } from 'lucide-react';
+import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 
 export default function App() {
   const engine = AudioDspEngine.getInstance();
@@ -114,6 +116,9 @@ export default function App() {
   // Dynamics, Filter & Mixer Level settings
   const [mbcEnabled, setMbcEnabled] = useState<boolean>(false);
   const [limiterEnabled, setLimiterEnabled] = useState<boolean>(true);
+  const [autoMakeupEnabled, setAutoMakeupEnabled] = useState<boolean>(true);
+  const [headroomMode, setHeadroomMode] = useState<boolean>(false);
+  const [crossoverActive, setCrossoverActive] = useState<boolean>(false);
   const [crossoverFreq, setCrossoverFreq] = useState<number>(120);
   const [subsonicFreq, setSubsonicFreq] = useState<number>(20);
   const [bassBoostGain, setBassBoostGain] = useState<number>(0);
@@ -123,6 +128,15 @@ export default function App() {
   const [midTrimDb, setMidTrimDb] = useState<number>(0);
   const [highTrimDb, setHighTrimDb] = useState<number>(0);
   const [stereoWidth, setStereoWidth] = useState<number>(100);
+
+  // Real-Time Digital FX Bus State (persists across tabs, synced live to Web Audio FX bus)
+  const [fxEnabled, setFxEnabled] = useState<boolean>(false);
+  const [virtualizerEnabled, setVirtualizerEnabled] = useState<boolean>(true);
+  const [fxPreset, setFxPreset] = useState<FxPresetId>('STUDIO');
+  const [reverbTime, setReverbTime] = useState<number>(1.2);
+  const [echoDelay, setEchoDelay] = useState<number>(120);
+  const [echoFeedback, setEchoFeedback] = useState<number>(20);
+  const [fxMix, setFxMix] = useState<number>(28);
 
   // Presets Bank initialized with 10 Thai BUILTIN_PRESETS + persisted user custom presets below
   const [presets, setPresets] = useState<AudioPreset[]>(() => {
@@ -238,7 +252,7 @@ export default function App() {
       st.paramPoints.forEach((p, idx) => engine.updateParamPoint(idx, p));
       engine.setMbcEnabled(st.mbcEnabled);
       engine.setLimiterEnabled(st.limiterEnabled);
-      engine.setCrossover(st.crossoverFreq, 'LOWPASS');
+      engine.setCrossover(st.crossoverFreq, crossoverActive ? 'LOWPASS' : 'BYPASS');
       engine.setSubsonic(st.subsonicFreq);
       engine.setBassBoost(st.bassBoostFreq, st.bassBoostGain);
       engine.setMixerTone('low', st.lowTrimDb);
@@ -253,7 +267,7 @@ export default function App() {
       AudioDspPlugin.setVolume({ channel: 'L', gainDb: st.lVol });
       AudioDspPlugin.setVolume({ channel: 'R', gainDb: st.rVol });
     },
-    [engine]
+    [engine, crossoverActive]
   );
 
   const handleUndo = () => {
@@ -296,6 +310,7 @@ export default function App() {
   const [rtaFftData, setRtaFftData] = useState<Uint8Array<ArrayBuffer> | null>(null);
   const [isMicActive, setIsMicActive] = useState<boolean>(false);
   const [isAudioPlaying, setIsAudioPlaying] = useState<boolean>(false);
+  const [diagnostics, setDiagnostics] = useState<AudioHealthDiagnostics>(() => engine.getDiagnostics());
 
   // Now Playing metadata
   const [nowPlaying, setNowPlaying] = useState<NowPlayingTrack>({
@@ -329,37 +344,139 @@ export default function App() {
     };
   }, []);
 
-  // Throttled RAF loop (~22fps / 45ms) for live level meters, FFT curve, and LED strip animation
+  // Configure Capacitor SystemBars on native Android/iOS platforms
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    SystemBars.setStyle({ style: SystemBarsStyle.Dark }).catch(() => {
+      // Ignore if running on older WebView fallback
+    });
+    SystemBars.show().catch(() => {
+      // Ignore
+    });
+  }, []);
+
+  // Refs for stable RAF loop & zero-allocation double-buffered FFT updates
   const animationFrameRef = useRef<number | null>(null);
   const lastMeterUpdateRef = useRef<number>(0);
+  const lastDiagUpdateRef = useRef<number>(0);
+  const settleFramesRef = useRef<number>(0);
+  const activeTabRef = useRef<ConsoleTab>(activeTab);
+  const ledBarEnabledRef = useRef<boolean>(ledBarEnabled);
+  const rtaOverlayEnabledRef = useRef<boolean>(rtaOverlayEnabled);
+  const fftDoubleBufferRef = useRef<[Uint8Array<ArrayBuffer> | null, Uint8Array<ArrayBuffer> | null]>([
+    null,
+    null
+  ]);
+  const rtaDoubleBufferRef = useRef<[Uint8Array<ArrayBuffer> | null, Uint8Array<ArrayBuffer> | null]>([
+    null,
+    null
+  ]);
+  const fftPingPongIdxRef = useRef<0 | 1>(0);
   const [idlePhase, setIdlePhase] = useState<number>(0);
 
   useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    ledBarEnabledRef.current = ledBarEnabled;
+  }, [ledBarEnabled]);
+
+  useEffect(() => {
+    rtaOverlayEnabledRef.current = rtaOverlayEnabled;
+  }, [rtaOverlayEnabled]);
+
+  // Automatic AudioContext recovery on state change, focus return, or unlock from screen lock
+  useEffect(() => {
+    const refreshDiagnostics = () => {
+      setDiagnostics(engine.getDiagnostics());
+      setIsAudioPlaying(engine.isAudioPlaying());
+      setIsMicActive(engine.isMicActive());
+    };
+
+    const unsubscribe = engine.subscribeStateChange(refreshDiagnostics);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void engine.ensureResumed().then(refreshDiagnostics);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('pageshow', handleVisibilityOrFocus);
+
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('pageshow', handleVisibilityOrFocus);
+    };
+  }, [engine]);
+
+  // Adaptive RAF loop: ~24fps when audio/mic active (zero-GC ping-pong buffers), ~6fps idle pulse
+  useEffect(() => {
     let isRunning = true;
-    const needsRta =
-      ((activeTab === 'MIXER' || activeTab === 'CONSOLE') && rtaOverlayEnabled) ||
-      activeTab === 'VU / SIGNAL';
 
     const updateMeters = (timestamp: number) => {
       if (!isRunning) return;
 
-      if (timestamp - lastMeterUpdateRef.current >= 45) {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        animationFrameRef.current = requestAnimationFrame(updateMeters);
+        return;
+      }
+
+      const audioActive = engine.isAudioPlaying() || engine.isMicActive();
+      if (audioActive) {
+        settleFramesRef.current = 18;
+      }
+
+      const tab = activeTabRef.current;
+      const needsRta =
+        ((tab === 'MIXER' || tab === 'CONSOLE') && rtaOverlayEnabledRef.current) ||
+        tab === 'VU / SIGNAL';
+      const needsIdlePulse = ledBarEnabledRef.current || needsRta;
+
+      const minIntervalMs = audioActive || settleFramesRef.current > 0 ? 42 : 165;
+
+      if (timestamp - lastMeterUpdateRef.current >= minIntervalMs) {
         lastMeterUpdateRef.current = timestamp;
-        const currentLevels = engine.getAudioLevels();
-        const currentFft = engine.getFftData();
-        setLevels(currentLevels);
-        setIsAudioPlaying(engine.isAudioPlaying());
-        if (currentFft) {
-          setFftData(new Uint8Array(currentFft));
-        }
-        if (needsRta) {
-          const currentRtaFft = engine.getRtaFftData();
-          if (currentRtaFft) {
-            setRtaFftData(new Uint8Array(currentRtaFft));
+
+        if (audioActive || settleFramesRef.current > 0) {
+          if (!audioActive && settleFramesRef.current > 0) {
+            settleFramesRef.current -= 1;
+          }
+
+          const currentLevels = engine.getAudioLevels();
+          setLevels(currentLevels);
+          setIsAudioPlaying(engine.isAudioPlaying());
+
+          const slot = fftPingPongIdxRef.current;
+          fftPingPongIdxRef.current = slot === 0 ? 1 : 0;
+
+          const nextFft = engine.copyFftDataInto(fftDoubleBufferRef.current[slot]);
+          if (nextFft) {
+            fftDoubleBufferRef.current[slot] = nextFft;
+            setFftData(nextFft);
+          }
+
+          if (needsRta) {
+            const nextRta = engine.copyRtaFftDataInto(rtaDoubleBufferRef.current[slot]);
+            if (nextRta) {
+              rtaDoubleBufferRef.current[slot] = nextRta;
+              setRtaFftData(nextRta);
+            }
           }
         }
-        if (ledBarEnabled || needsRta) {
+
+        if (needsIdlePulse) {
           setIdlePhase((p) => (p + 1) % 3600);
+        }
+
+        const diagInterval = tab === 'VU / SIGNAL' ? 350 : 1200;
+        if (timestamp - lastDiagUpdateRef.current >= diagInterval) {
+          lastDiagUpdateRef.current = timestamp;
+          setDiagnostics(engine.getDiagnostics());
         }
       }
 
@@ -374,51 +491,49 @@ export default function App() {
         cancelAnimationFrame(animationFrameRef.current);
       }
     };
-  }, [engine, ledBarEnabled, rtaOverlayEnabled, activeTab]);
+  }, [engine]);
 
   // Master DSP Toggle
-  const handleToggleMasterDsp = () => {
-    const nextVal = !masterDspOn;
-    setMasterDspOn(nextVal);
-    engine.setMasterDsp(nextVal);
-    AudioDspPlugin.setMasterDsp({ enabled: nextVal });
+  const handleToggleMasterDsp = useCallback(() => {
+    setMasterDspOn((prev) => {
+      const nextVal = !prev;
+      engine.setMasterDsp(nextVal);
+      AudioDspPlugin.setMasterDsp({ enabled: nextVal });
+      setDiagnostics(engine.getDiagnostics());
+      return nextVal;
+    });
     recordSnapshot(getCurrentStateSnapshot(), true);
-  };
+  }, [engine, getCurrentStateSnapshot, recordSnapshot]);
 
   // Band Gain Change
   const handleBandGainChange = (channel: 'L' | 'R' | 'BOTH', index: number, value: number) => {
+    let nextBandsL = bandsL;
+    let nextBandsR = bandsR;
+
     if (channel === 'L' || channel === 'BOTH') {
-      setBandsL((prev) => {
-        const next = [...prev];
-        next[index] = value;
-        return next;
-      });
+      nextBandsL = [...bandsL];
+      nextBandsL[index] = value;
+      setBandsL(nextBandsL);
       engine.setBandGain('L', index, value);
       AudioDspPlugin.setBandGain({ channel: 'L', bandIndex: index, gainDb: value });
     }
 
     if (channel === 'R' || channel === 'BOTH') {
-      setBandsR((prev) => {
-        const next = [...prev];
-        next[index] = value;
-        return next;
-      });
+      nextBandsR = [...bandsR];
+      nextBandsR[index] = value;
+      setBandsR(nextBandsR);
       engine.setBandGain('R', index, value);
       AudioDspPlugin.setBandGain({ channel: 'R', bandIndex: index, gainDb: value });
     }
 
-    engine.syncStoredTuning(
-      channel === 'L' || channel === 'BOTH' ? Object.assign([...bandsL], { [index]: value }) : bandsL,
-      channel === 'R' || channel === 'BOTH' ? Object.assign([...bandsR], { [index]: value }) : bandsR,
-      bassBoostGain
-    );
+    engine.syncStoredTuning(nextBandsL, nextBandsR, bassBoostGain);
 
     // Debounced history record
     recordSnapshot(
       {
         ...getCurrentStateSnapshot(),
-        bandsL: channel === 'L' || channel === 'BOTH' ? Object.assign([...bandsL], { [index]: value }) : bandsL,
-        bandsR: channel === 'R' || channel === 'BOTH' ? Object.assign([...bandsR], { [index]: value }) : bandsR
+        bandsL: nextBandsL,
+        bandsR: nextBandsR
       },
       false
     );
@@ -505,6 +620,18 @@ export default function App() {
     recordSnapshot({ ...getCurrentStateSnapshot(), limiterEnabled: nextVal }, true);
   };
 
+  const handleToggleAutoMakeup = () => {
+    const nextVal = !autoMakeupEnabled;
+    setAutoMakeupEnabled(nextVal);
+    engine.setAutoMakeupEnabled(nextVal);
+  };
+
+  const handleToggleHeadroom = () => {
+    const nextVal = !headroomMode;
+    setHeadroomMode(nextVal);
+    engine.setHeadroomTrim(nextVal ? -2.0 : 0);
+  };
+
   const handleUpdateCompressor = (threshold: number, ratio: number, knee: number, attack: number) => {
     engine.updateDynamics(threshold, ratio, knee, attack);
     AudioDspPlugin.setCompressor({
@@ -519,9 +646,15 @@ export default function App() {
   };
 
   // Crossover & Subsonic
+  const handleToggleCrossover = () => {
+    const nextVal = !crossoverActive;
+    setCrossoverActive(nextVal);
+    engine.setCrossover(crossoverFreq, nextVal ? 'LOWPASS' : 'BYPASS');
+  };
+
   const handleUpdateCrossover = (freq: number) => {
     setCrossoverFreq(freq);
-    engine.setCrossover(freq, 'LOWPASS');
+    engine.setCrossover(freq, crossoverActive ? 'LOWPASS' : 'BYPASS');
     recordSnapshot({ ...getCurrentStateSnapshot(), crossoverFreq: freq }, false);
   };
 
@@ -547,6 +680,75 @@ export default function App() {
     engine.setStereoWidth(width);
     AudioDspPlugin.setVirtualizer({ enabled: width !== 100, strength: (width / 200) * 1000 });
     recordSnapshot({ ...getCurrentStateSnapshot(), stereoWidth: width }, false);
+  };
+
+  // Real-Time Digital FX Bus Synchronization & Live Handlers
+  useEffect(() => {
+    engine.setFxState({
+      enabled: fxEnabled,
+      virtualizerEnabled,
+      preset: fxPreset,
+      reverbTime,
+      echoDelayMs: echoDelay,
+      echoFeedbackPct: echoFeedback,
+      fxMixPct: fxMix
+    });
+  }, [engine, fxEnabled, virtualizerEnabled, fxPreset, reverbTime, echoDelay, echoFeedback, fxMix]);
+
+  const handleToggleFx = () => {
+    void engine.initContext();
+    setFxEnabled((prev) => !prev);
+  };
+
+  const handleToggleVirtualizer = () => {
+    void engine.initContext();
+    setVirtualizerEnabled((prev) => !prev);
+  };
+
+  const handleSelectFxPreset = (preset: 'STUDIO' | 'CLUB_DELAY' | 'STADIUM_REVERB' | 'VOCAL_AIR') => {
+    void engine.initContext();
+    setFxPreset(preset);
+    setFxEnabled(true);
+    if (preset === 'STUDIO') {
+      setReverbTime(1.2);
+      setEchoDelay(120);
+      setEchoFeedback(20);
+      setFxMix(26);
+    } else if (preset === 'CLUB_DELAY') {
+      setReverbTime(2.0);
+      setEchoDelay(320);
+      setEchoFeedback(45);
+      setFxMix(40);
+    } else if (preset === 'STADIUM_REVERB') {
+      setReverbTime(4.5);
+      setEchoDelay(450);
+      setEchoFeedback(30);
+      setFxMix(46);
+    } else if (preset === 'VOCAL_AIR') {
+      setReverbTime(1.8);
+      setEchoDelay(180);
+      setEchoFeedback(15);
+      setFxMix(28);
+    }
+  };
+
+  const handleUpdateFxParams = (patch: {
+    reverbTime?: number;
+    echoDelay?: number;
+    echoFeedback?: number;
+    fxMix?: number;
+  }) => {
+    void engine.initContext();
+    setFxPreset('CUSTOM');
+    if (typeof patch.reverbTime === 'number') setReverbTime(patch.reverbTime);
+    if (typeof patch.echoDelay === 'number') setEchoDelay(patch.echoDelay);
+    if (typeof patch.echoFeedback === 'number') setEchoFeedback(patch.echoFeedback);
+    if (typeof patch.fxMix === 'number') {
+      setFxMix(patch.fxMix);
+      if (patch.fxMix > 0) setFxEnabled(true);
+    } else if (!fxEnabled) {
+      setFxEnabled(true);
+    }
   };
 
   // Presets Application with full AudioPreset schema (30-band L/R + Parametric + Mixer + Dynamics + Spatial)
@@ -724,7 +926,7 @@ export default function App() {
 
     if (typeof decoded.crossoverFreq === 'number') {
       setCrossoverFreq(decoded.crossoverFreq);
-      engine.setCrossover(decoded.crossoverFreq, 'LOWPASS');
+      engine.setCrossover(decoded.crossoverFreq, crossoverActive ? 'LOWPASS' : 'BYPASS');
     }
 
     if (typeof decoded.lVol === 'number') {
@@ -853,10 +1055,28 @@ export default function App() {
     widthPct: Math.max(0, stereoWidth - 100)
   };
 
+  const handleRunHealthCheck = useCallback(async () => {
+    const report = await engine.runDiagnosticsAndRecover();
+    setDiagnostics(report);
+    setIsAudioPlaying(engine.isAudioPlaying());
+    setIsMicActive(engine.isMicActive());
+  }, [engine]);
+
+  const handleOpenDiagnostics = useCallback(() => {
+    void engine.ensureResumed().then(() => {
+      setDiagnostics(engine.getDiagnostics());
+    });
+    setActiveTab('VU / SIGNAL');
+  }, [engine]);
+
+  const handleOpenQrShare = useCallback(() => setHeaderQrOpen(true), []);
+
   return (
     <div
-      onClick={() => engine.initContext()}
-      className="flex flex-col h-[100dvh] min-h-[100dvh] w-[100vw] max-w-[100vw] m-0 p-0 bg-[#090b0f] text-slate-100 overflow-hidden font-mono-console select-none relative pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+      onClick={() => {
+        void engine.initContext();
+      }}
+      className="app-safe-shell m-0 bg-[#090b0f] text-slate-100 font-mono-console select-none relative"
     >
       {showSplash && <StudioSplashIntro t={t} onComplete={handleSplashComplete} />}
       {/* Landscape Orientation Recommendation for Mobile Portrait */}
@@ -904,6 +1124,7 @@ export default function App() {
         isTouchLocked={isTouchLocked}
         ledBarEnabled={ledBarEnabled}
         rtaOverlayEnabled={rtaOverlayEnabled}
+        audioHealthStatus={diagnostics.overallStatus}
         onSelectTab={setActiveTab}
         onChangeLanguage={handleChangeLanguage}
         onToggleMasterDsp={handleToggleMasterDsp}
@@ -913,11 +1134,12 @@ export default function App() {
         onToggleTouchLock={handleToggleTouchLock}
         onToggleLedBar={handleToggleLedBar}
         onToggleRtaOverlay={handleToggleRtaOverlay}
-        onOpenQrShare={() => setHeaderQrOpen(true)}
+        onOpenQrShare={handleOpenQrShare}
+        onOpenDiagnostics={handleOpenDiagnostics}
       />
 
       {/* Main Tab View Canvas */}
-      <main className="flex-1 min-h-0 w-full overflow-hidden flex flex-col relative">
+      <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain flex flex-col relative">
         {activeTab === 'MIXER' && (
           <MixerView
             t={t}
@@ -935,6 +1157,7 @@ export default function App() {
               subBassDb
             }}
             limiterActive={limiterEnabled}
+            headroomMode={headroomMode}
             masterDspOn={masterDspOn && abCompareMode === 'A'}
             ledBarEnabled={ledBarEnabled}
             rtaOverlayEnabled={rtaOverlayEnabled}
@@ -943,6 +1166,7 @@ export default function App() {
             isAudioPlaying={isAudioPlaying}
             idlePhase={idlePhase}
             onToggleLimiter={handleToggleLimiter}
+            onToggleHeadroom={handleToggleHeadroom}
             onToggleLedBar={handleToggleLedBar}
             onToggleRtaOverlay={handleToggleRtaOverlay}
             onToggleRtaExpand={() => setRtaExpanded((prev) => !prev)}
@@ -1028,19 +1252,37 @@ export default function App() {
           <DynamicsView
             mbcEnabled={mbcEnabled}
             limiterEnabled={limiterEnabled}
+            autoMakeupEnabled={autoMakeupEnabled}
+            headroomMode={headroomMode}
             onToggleMbc={handleToggleMbc}
             onToggleLimiter={handleToggleLimiter}
+            onToggleAutoMakeup={handleToggleAutoMakeup}
             onUpdateCompressor={handleUpdateCompressor}
           />
         )}
 
         {(activeTab === 'SPATIAL' || activeTab === 'FX / DSP') && (
           <SpatialView
+            t={t}
+            fxEnabled={fxEnabled}
+            virtualizerEnabled={virtualizerEnabled}
+            fxPreset={fxPreset}
+            reverbTime={reverbTime}
+            echoDelay={echoDelay}
+            echoFeedback={echoFeedback}
+            fxMix={fxMix}
             stereoWidth={stereoWidth}
             bassBoostGain={bassBoostGain}
             bassBoostFreq={bassBoostFreq}
+            isAudioPlaying={isAudioPlaying}
+            onToggleFx={handleToggleFx}
+            onToggleVirtualizer={handleToggleVirtualizer}
+            onSelectFxPreset={handleSelectFxPreset}
+            onUpdateFxParams={handleUpdateFxParams}
             onUpdateWidth={handleUpdateStereoWidth}
             onUpdateBassBoost={handleUpdateBassBoost}
+            onTogglePlayDemo={handleTogglePlayDemo}
+            onUploadAudioFile={handleUploadAudioFile}
           />
         )}
 
@@ -1069,6 +1311,7 @@ export default function App() {
 
         {activeTab === 'VU / SIGNAL' && (
           <SignalVuView
+            t={t}
             levels={levels}
             rtaFftData={rtaFftData}
             sampleRate={engine.getSampleRate()}
@@ -1076,9 +1319,11 @@ export default function App() {
             idlePhase={idlePhase}
             nowPlaying={nowPlaying}
             isMicActive={isMicActive}
+            diagnostics={diagnostics}
             onToggleMic={handleToggleMic}
             onChangeRtaSpeed={handleChangeRtaSpeed}
             onRequestNotificationListener={handleRequestNotificationListener}
+            onRunHealthCheck={handleRunHealthCheck}
           />
         )}
 
@@ -1086,6 +1331,8 @@ export default function App() {
           <CrossoverView
             crossoverFreq={crossoverFreq}
             subsonicFreq={subsonicFreq}
+            crossoverActive={crossoverActive}
+            onToggleCrossover={handleToggleCrossover}
             onUpdateCrossover={handleUpdateCrossover}
             onUpdateSubsonic={handleUpdateSubsonic}
           />
@@ -1094,6 +1341,7 @@ export default function App() {
         {activeTab === 'SUB LAB' && (
           <SubLabView
             crossoverFreq={crossoverFreq}
+            crossoverActive={crossoverActive}
             subsonicFreq={subsonicFreq}
             bassBoostGain={bassBoostGain}
           />

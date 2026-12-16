@@ -20,7 +20,7 @@ export const StudioSplashIntro: React.FC<StudioSplashIntroProps> = ({ onComplete
   useEffect(() => {
     const startedAt = Date.now();
     const duration = 2600;
-    let finishTimer: ReturnType<typeof setTimeout> | undefined;
+    let finishTimer: number | undefined;
 
     const timer = window.setInterval(() => {
       const next = Math.min(100, Math.round(((Date.now() - startedAt) / duration) * 100));

@@ -8,7 +8,7 @@ interface DigitalPeakMeterProps {
   width?: number | string;
 }
 
-export const DigitalPeakMeter: React.FC<DigitalPeakMeterProps> = ({
+export const DigitalPeakMeter: React.FC<DigitalPeakMeterProps> = React.memo(({
   rmsL,
   rmsR,
   peakL,
@@ -96,4 +96,6 @@ export const DigitalPeakMeter: React.FC<DigitalPeakMeterProps> = ({
       {renderSegments(pctRmsR, pctPeakR)}
     </div>
   );
-};
+});
+
+DigitalPeakMeter.displayName = 'DigitalPeakMeter';

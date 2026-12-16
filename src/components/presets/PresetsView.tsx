@@ -270,7 +270,7 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0B0D10] overflow-hidden p-2 gap-2">
+    <div className="flex flex-col min-h-full w-full bg-[#0B0D10] p-2 pb-4 gap-2">
       {/* Notification Toast */}
       {statusMessage && (
         <div className="bg-amber-950/90 border border-amber-500/80 text-amber-200 text-xs font-ui-i18n px-3 py-2 rounded shadow-md flex items-center justify-between z-20 shrink-0">
@@ -286,9 +286,9 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
       )}
 
       {/* Main Presets Rack: 01 / LOAD BANK on left, 02 / SAVE & TRANSFER on right */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch overflow-hidden">
+      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
         {/* Left Panel: 01 / LOAD BANK */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#181B22] border border-[#2A2F3A] rounded-lg shadow-lg overflow-y-auto">
+        <div className="flex flex-col justify-between p-3.5 bg-[#181B22] border border-[#2A2F3A] rounded-lg shadow-lg">
           <div>
             {/* Header Bar */}
             <div className="flex items-center justify-between mb-2 gap-2">
@@ -442,7 +442,7 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
         </div>
 
         {/* Right Panel: 02 / SAVE & TRANSFER */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#181B22] border border-[#2A2F3A] rounded-lg shadow-lg overflow-y-auto">
+        <div className="flex flex-col justify-between p-3.5 bg-[#181B22] border border-[#2A2F3A] rounded-lg shadow-lg">
           <div>
             {/* Header Bar */}
             <div className="px-3 py-1 bg-[#0B0D10] rounded border border-[#2A2F3A] text-[11px] font-ui-i18n font-bold text-amber-400 mb-3 shadow-inner">

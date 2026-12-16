@@ -38,6 +38,7 @@ interface MixerViewProps {
     subBassDb: number;
   };
   limiterActive: boolean;
+  headroomMode: boolean;
   masterDspOn: boolean;
   ledBarEnabled: boolean;
   rtaOverlayEnabled: boolean;
@@ -46,6 +47,7 @@ interface MixerViewProps {
   isAudioPlaying: boolean;
   idlePhase: number;
   onToggleLimiter: () => void;
+  onToggleHeadroom: () => void;
   onToggleLedBar: () => void;
   onToggleRtaOverlay: () => void;
   onToggleRtaExpand: () => void;
@@ -65,6 +67,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
   graphicGainsL,
   mixerLevels,
   limiterActive,
+  headroomMode,
   masterDspOn,
   ledBarEnabled,
   rtaOverlayEnabled,
@@ -73,6 +76,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
   isAudioPlaying,
   idlePhase,
   onToggleLimiter,
+  onToggleHeadroom,
   onToggleLedBar,
   onToggleRtaOverlay,
   onToggleRtaExpand,
@@ -86,7 +90,6 @@ export const MixerView: React.FC<MixerViewProps> = ({
   // View mode: 'STANDARD' or 'CONSOLE_VU'
   const [viewMode, setViewMode] = useState<'CONSOLE_VU' | 'STANDARD'>('CONSOLE_VU');
   const [selectedChannelId, setSelectedChannelId] = useState<string>('graphic');
-  const [headroomMode, setHeadroomMode] = useState<boolean>(false);
   const [vuFastMode, setVuFastMode] = useState<boolean>(true);
 
   // Channels state matching the hardware console (with EQ 5, EQ 10, EQ 15, EQ 31, EQ 45, PARAM, XOVER, LOW, MID, HIGH, BASS, SUBSONIC, SUB BASS)
@@ -152,7 +155,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0B0D10] overflow-hidden p-2 gap-2">
+    <div className="flex flex-col flex-1 min-h-[340px] h-full w-full bg-[#0B0D10] p-2 gap-2">
       {/* Sub-toolbar */}
       <div className="flex items-center justify-between px-2 py-1.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-2 shrink-0 overflow-x-auto scrollbar-none">
         <div className="flex items-center gap-2 shrink-0">
@@ -219,7 +222,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setHeadroomMode(!headroomMode)}
+            onClick={onToggleHeadroom}
             className={`px-2 py-0.5 text-[9px] font-mono-console font-bold rounded flex items-center gap-1 border whitespace-nowrap shrink-0 ${
               headroomMode
                 ? 'bg-[#15231D] text-emerald-400 border-emerald-800'
@@ -386,8 +389,8 @@ export const MixerView: React.FC<MixerViewProps> = ({
         )}
 
         {/* Multi-Channel Vertical Fader Bank */}
-        <div className="flex-1 min-h-0 bg-[#0A0D12] border border-[#2A2F3A] rounded-md p-2 overflow-x-auto overflow-y-hidden shadow-inner">
-          <div className="flex items-stretch gap-1.5 h-full min-w-max pb-1">
+        <div className="flex-1 min-h-0 bg-[#0A0D12] border border-[#2A2F3A] rounded-md p-2 overflow-x-auto overflow-y-auto shadow-inner">
+          <div className="flex items-stretch gap-1.5 h-full min-h-[205px] min-w-max">
             {channels.map((ch, idx) => {
               const baseLevel = (levels.leftVuNeedle + levels.rightVuNeedle) / 2;
               const fftBin = fftData && fftData.length > 0
@@ -425,7 +428,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
                   ledEnabled={ledBarEnabled}
                   selected={ch.id === selectedChannelId}
                   active={ch.active}
-                  height={viewMode === 'CONSOLE_VU' ? 140 : 200}
+                  fillHeight={true}
                   onSelect={() => setSelectedChannelId(ch.id)}
                   onToggleActive={() => handleToggleChannelMute(ch.id)}
                   onChange={(val) => handleChannelValueChange(ch.id, val)}

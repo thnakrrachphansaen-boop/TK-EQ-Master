@@ -148,6 +148,52 @@ export interface TranslationDictionary {
     pressAndHold: string;
     holdToUnlock: string;
   };
+  diagnostics: {
+    panelTitle: string;
+    runCheck: string;
+    checking: string;
+    resumeAudio: string;
+    statusOptimal: string;
+    statusStandby: string;
+    statusAttention: string;
+    audioContext: string;
+    sampleRate: string;
+    latency: string;
+    channels: string;
+    activeSource: string;
+    dspChain: string;
+    limiterActivity: string;
+    headroom: string;
+    stateRunning: string;
+    stateSuspended: string;
+    stateUninitialized: string;
+    stateClosed: string;
+    stateInterrupted: string;
+    sourceNone: string;
+    sourceFile: string;
+    sourceTestBeat: string;
+    sourceMic: string;
+    chainConnected: (nodes: number) => string;
+    chainBypassed: string;
+    chainNotReady: string;
+    limiterClean: string;
+    limiterReducing: (db: string) => string;
+    limiterClip: string;
+    limiterOff: string;
+    lastChecked: string;
+    issues: Record<
+      | 'context_uninitialized'
+      | 'context_suspended'
+      | 'context_interrupted'
+      | 'context_closed'
+      | 'mic_permission_denied'
+      | 'playback_error'
+      | 'limiter_active'
+      | 'clipping_detected'
+      | 'dsp_bypassed',
+      string
+    >;
+  };
   presetCatalog: Record<string, PresetTranslation>;
 }
 
@@ -293,6 +339,51 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       unlocking: (pct) => `กำลังปลดล็อก... ${pct}%`,
       pressAndHold: 'กดปุ่มค้างไว้เพื่อปลดล็อก',
       holdToUnlock: 'กดค้างเพื่อปลดล็อก'
+    },
+    diagnostics: {
+      panelTitle: 'ตรวจสุขภาพระบบเสียง & DSP แบบเรียลไทม์',
+      runCheck: 'ตรวจเช็ก & ปลุกระบบเสียง',
+      checking: 'กำลังตรวจสอบ...',
+      resumeAudio: 'ปลุกระบบเสียง',
+      statusOptimal: 'ระบบเสียงพร้อมใช้งานสูงสุด',
+      statusStandby: 'สแตนด์บาย • รอเริ่มเล่นเสียง',
+      statusAttention: 'ต้องตรวจสอบ / กดปลุกระบบเสียง',
+      audioContext: 'สถานะ AudioContext',
+      sampleRate: 'ความถี่สุ่มตัวอย่าง',
+      latency: 'ความหน่วงระบบเสียง',
+      channels: 'ช่องสัญญาณออก',
+      activeSource: 'แหล่งสัญญาณปัจจุบัน',
+      dspChain: 'เส้นทางโหนด DSP',
+      limiterActivity: 'ลิมิตเตอร์ / พีค',
+      headroom: 'เฮดรูมคงเหลือ',
+      stateRunning: 'ทำงานอยู่ (RUNNING)',
+      stateSuspended: 'พักชั่วคราว (SUSPENDED)',
+      stateUninitialized: 'ยังไม่เริ่ม (STANDBY)',
+      stateClosed: 'ถูกปิด (CLOSED)',
+      stateInterrupted: 'ถูกขัดจังหวะ (INTERRUPTED)',
+      sourceNone: 'ไม่ได้เล่น (Idle)',
+      sourceFile: 'ไฟล์เพลง MP3/WAV',
+      sourceTestBeat: 'บีททดสอบ DSP',
+      sourceMic: 'ไมโครโฟนสด',
+      chainConnected: (nodes) => `เชื่อมต่อครบ (${nodes} โหนด)`,
+      chainBypassed: 'บายพาสเสียงตรง (Bypass)',
+      chainNotReady: 'รอการเริ่มต้นระบบเสียง',
+      limiterClean: 'ปกติ • ไม่ขลิบสัญญาณ',
+      limiterReducing: (db) => `กำลังคุมพีค (${db} dB)`,
+      limiterClip: 'เตือนระดับสัญญาณใกล้ 0 dBFS',
+      limiterOff: 'ปิดลิมิตเตอร์',
+      lastChecked: 'ตรวจล่าสุด',
+      issues: {
+        context_uninitialized: 'เอนจินเสียงอยู่ในโหมดสแตนด์บาย กด "ตรวจเช็ก & ปลุกระบบเสียง" หรือเล่นเพลงเพื่อเริ่มทำงาน',
+        context_suspended: 'ระบบเสียงถูกพักชั่วคราวโดยเบราว์เซอร์/ระบบ กรุณากดปลุกระบบเสียง',
+        context_interrupted: 'สัญญาณเสียงถูกขัดจังหวะชั่วคราว กำลังพยายามกู้คืนอัตโนมัติ',
+        context_closed: 'AudioContext ถูกปิดลง กดตรวจเช็กเพื่อสร้างการเชื่อมต่อ DSP ใหม่',
+        mic_permission_denied: 'ไม่ได้รับสิทธิ์เข้าถึงไมโครโฟน กรุณาอนุญาตสิทธิ์ไมค์ในการตั้งค่าเบราว์เซอร์',
+        playback_error: 'ไม่สามารถเล่นไฟล์เสียงได้ กรุณาตรวจสอบรูปแบบไฟล์หรือการอนุญาตเล่นเสียง',
+        limiter_active: 'ลิมิตเตอร์กำลังลดยอดพีคอัตโนมัติเพื่อป้องกันเสียงแตก',
+        clipping_detected: 'ตรวจพบสัญญาณเข้าใกล้ขีดจำกัด 0 dBFS แนะนำลดเกน EQ หรือเปิด HEAD',
+        dsp_bypassed: 'DSP หลักหรือโหมดเทียบเสียง B (BYPASS) กำลังส่งเสียงตรงไม่ผ่านอีควอไลเซอร์'
+      }
     },
     presetCatalog: {
       'factory-flat': {
@@ -479,6 +570,51 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       pressAndHold: 'Press & Hold to Unlock',
       holdToUnlock: 'HOLD TO UNLOCK'
     },
+    diagnostics: {
+      panelTitle: 'AUDIO SYSTEM & DSP HEALTH DIAGNOSTICS',
+      runCheck: 'Run Health Check & Resume',
+      checking: 'Checking...',
+      resumeAudio: 'Resume Audio',
+      statusOptimal: 'DSP ENGINE OPTIMAL',
+      statusStandby: 'STANDBY • READY TO PLAY',
+      statusAttention: 'ATTENTION / RESUME NEEDED',
+      audioContext: 'AudioContext State',
+      sampleRate: 'Sample Rate',
+      latency: 'Output Latency',
+      channels: 'Output Channels',
+      activeSource: 'Active Source',
+      dspChain: 'DSP Graph Chain',
+      limiterActivity: 'Limiter / Peak',
+      headroom: 'Peak Headroom',
+      stateRunning: 'RUNNING',
+      stateSuspended: 'SUSPENDED',
+      stateUninitialized: 'STANDBY',
+      stateClosed: 'CLOSED',
+      stateInterrupted: 'INTERRUPTED',
+      sourceNone: 'Idle (No Source)',
+      sourceFile: 'Audio File (MP3/WAV)',
+      sourceTestBeat: 'Internal Test Beat',
+      sourceMic: 'Live Microphone',
+      chainConnected: (nodes) => `CONNECTED (${nodes} NODES)`,
+      chainBypassed: 'DIRECT BYPASS ACTIVE',
+      chainNotReady: 'AWAITING AUDIO INIT',
+      limiterClean: 'CLEAN • NO CLIP',
+      limiterReducing: (db) => `LIMITING (${db} dB)`,
+      limiterClip: 'PEAK NEAR 0 dBFS',
+      limiterOff: 'LIMITER OFF',
+      lastChecked: 'Checked',
+      issues: {
+        context_uninitialized: 'Audio engine is standing by. Tap "Run Health Check & Resume" or play audio to initialize.',
+        context_suspended: 'AudioContext is suspended by OS/browser power policy. Tap Resume to reactivate.',
+        context_interrupted: 'Audio output was interrupted by another app or screen lock; attempting auto-recovery.',
+        context_closed: 'AudioContext closed. Run health check to rebuild the DSP graph.',
+        mic_permission_denied: 'Microphone permission denied or unavailable. Allow mic access in browser settings.',
+        playback_error: 'Audio playback failed. Check audio file format or output device.',
+        limiter_active: 'Transparent peak limiter is actively protecting output from distortion.',
+        clipping_detected: 'Output peak approached 0 dBFS. Consider lowering EQ boost or enabling HEAD.',
+        dsp_bypassed: 'Master DSP is off or A/B Compare is set to B (Direct Bypass).'
+      }
+    },
     presetCatalog: {
       'factory-flat': {
         name: 'Flat Reference',
@@ -663,6 +799,51 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       unlocking: (pct) => `ກຳລັງປົດລັອກ... ${pct}%`,
       pressAndHold: 'ກົດປຸ່ມຄ້າງໄວ້ເພື່ອປົດລັອກ',
       holdToUnlock: 'ກົດຄ້າງເພື່ອປົດລັອກ'
+    },
+    diagnostics: {
+      panelTitle: 'ກວດສອບສຸຂະພາບລະບົບສຽງ & DSP',
+      runCheck: 'ກວດເຊັກ & ປຸກລະບົບສຽງ',
+      checking: 'ກຳລັງກວດສອບ...',
+      resumeAudio: 'ປຸກລະບົບສຽງ',
+      statusOptimal: 'ລະບົບສຽງພ້ອມໃຊ້ງານສູງສຸດ',
+      statusStandby: 'ສະແຕນບາຍ • ລໍຖ້າຫຼິ້ນສຽງ',
+      statusAttention: 'ຕ້ອງກວດສອບ / ກົດປຸກລະບົບສຽງ',
+      audioContext: 'ສະຖານະ AudioContext',
+      sampleRate: 'ຄວາມຖີ່ Sample Rate',
+      latency: 'ຄວາມໜ່ວງລະບົບສຽງ',
+      channels: 'ຊ່ອງສັນຍານອອກ',
+      activeSource: 'ແຫຼ່ງສັນຍານປັດຈຸບັນ',
+      dspChain: 'ເສັ້ນທາງໂໜດ DSP',
+      limiterActivity: 'ລິມິດເຕີ / ພີກ',
+      headroom: 'ເຮດຣູມຄົງເຫຼືອ',
+      stateRunning: 'ເຮັດວຽກຢູ່ (RUNNING)',
+      stateSuspended: 'ພັກຊົ່ວຄາວ (SUSPENDED)',
+      stateUninitialized: 'ຍັງບໍ່ເລີ່ມ (STANDBY)',
+      stateClosed: 'ຖືກປິດ (CLOSED)',
+      stateInterrupted: 'ຖືກຂັດຈັງຫວະ (INTERRUPTED)',
+      sourceNone: 'ບໍ່ໄດ້ຫຼິ້ນ (Idle)',
+      sourceFile: 'ໄຟລ໌ເພງ MP3/WAV',
+      sourceTestBeat: 'ບີດທົດສອບ DSP',
+      sourceMic: 'ໄມໂຄຣໂຟນສົດ',
+      chainConnected: (nodes) => `ເຊື່ອມຕໍ່ຄົບ (${nodes} ໂໜດ)`,
+      chainBypassed: 'ບາຍພາສສຽງກົງ (Bypass)',
+      chainNotReady: 'ລໍຖ້າການເລີ່ມຕົ້ນລະບົບສຽງ',
+      limiterClean: 'ປົກກະຕິ • ບໍ່ແຕກ',
+      limiterReducing: (db) => `ກຳລັງຄຸມພີກ (${db} dB)`,
+      limiterClip: 'ເຕືອນສັນຍານໃກ້ 0 dBFS',
+      limiterOff: 'ປິດລິມິດເຕີ',
+      lastChecked: 'ກວດລ່າສຸດ',
+      issues: {
+        context_uninitialized: 'ລະບົບສຽງຢູ່ໃນໂໝດສະແຕນບາຍ ກົດ "ກວດເຊັກ & ປຸກລະບົບສຽງ" ຫຼື ຫຼິ້ນເພງເພື່ອເລີ່ມ',
+        context_suspended: 'ລະບົບສຽງຖືກພັກຊົ່ວຄາວໂດຍລະບົບ ກະລຸນາກົດປຸກລະບົບສຽງ',
+        context_interrupted: 'ສັນຍານສຽງຖືກຂັດຈັງຫວະຊົ່ວຄາວ ກຳລັງພະຍາຍາມກູ້ຄືນອັດຕະໂນມັດ',
+        context_closed: 'AudioContext ຖືກປິດລົງ ກົດກວດເຊັກເພື່ອສ້າງການເຊື່ອມຕໍ່ DSP ໃໝ່',
+        mic_permission_denied: 'ບໍ່ໄດ້ຮັບສິດເຂົ້າເຖິງໄມໂຄຣໂຟນ ກະລຸນາອະນຸຍາດສິດໃນການຕັ້ງຄ່າ',
+        playback_error: 'ບໍ່ສາມາດຫຼິ້ນໄຟລ໌ສຽງໄດ້ ກະລຸນາກວດສອບຮູບແບບໄຟລ໌',
+        limiter_active: 'ລິມິດເຕີກຳລັງຫຼຸດຍອດພີກອັດຕະໂນມັດເພື່ອປ້ອງກັນສຽງແຕກ',
+        clipping_detected: 'ກວດພົບສັນຍານໃກ້ຂີດຈຳກັດ 0 dBFS ແນະນຳຫຼຸດເກນ EQ ຫຼື ເປີດ HEAD',
+        dsp_bypassed: 'DSP ຫຼັກ ຫຼື ໂໝດທຽບສຽງ B (BYPASS) ກຳລັງສົ່ງສຽງກົງ'
+      }
     },
     presetCatalog: {
       'factory-flat': {

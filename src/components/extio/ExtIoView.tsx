@@ -16,7 +16,7 @@ export const ExtIoView: React.FC<ExtIoViewProps> = ({
   const [bufferSize, setBufferSize] = useState<'128' | '256' | '512'>('256');
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0D0F14] overflow-hidden p-2 gap-2">
+    <div className="flex flex-col min-h-full w-full bg-[#0D0F14] p-2 pb-4 gap-2">
       {/* Top Header */}
       <div className="flex items-center justify-between px-3 py-1.5 bg-[#141720] border border-[#232938] rounded-md shrink-0">
         <div className="flex items-center gap-2">
@@ -33,7 +33,7 @@ export const ExtIoView: React.FC<ExtIoViewProps> = ({
       </div>
 
       {/* Main Grid: Routing Matrix & Driver Telemetry */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-3 gap-3 items-stretch">
+      <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-3 items-stretch">
         {/* Panel 1: Output Destination Matrix */}
         <div className="flex flex-col justify-between p-3.5 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
           <div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ConsoleTab, AbCompareMode } from '../../types/dsp';
+import { ConsoleTab, AbCompareMode, AudioHealthOverallStatus } from '../../types/dsp';
 import {
   LANGUAGE_OPTIONS,
   LanguageCode,
@@ -40,6 +40,7 @@ interface ConsoleHeaderProps {
   isTouchLocked: boolean;
   ledBarEnabled: boolean;
   rtaOverlayEnabled: boolean;
+  audioHealthStatus: AudioHealthOverallStatus;
   onSelectTab: (tab: ConsoleTab) => void;
   onChangeLanguage: (lang: LanguageCode) => void;
   onToggleMasterDsp: () => void;
@@ -50,9 +51,10 @@ interface ConsoleHeaderProps {
   onToggleLedBar: () => void;
   onToggleRtaOverlay: () => void;
   onOpenQrShare: () => void;
+  onOpenDiagnostics: () => void;
 }
 
-export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
+export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
   activeTab,
   language,
   t,
@@ -65,6 +67,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
   isTouchLocked,
   ledBarEnabled,
   rtaOverlayEnabled,
+  audioHealthStatus,
   onSelectTab,
   onChangeLanguage,
   onToggleMasterDsp,
@@ -74,7 +77,8 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
   onToggleTouchLock,
   onToggleLedBar,
   onToggleRtaOverlay,
-  onOpenQrShare
+  onOpenQrShare,
+  onOpenDiagnostics
 }) => {
   // Navigation tabs with icons (all directly accessible)
   const tabs: { id: ConsoleTab; label: string; icon: React.ReactNode }[] = [
@@ -110,13 +114,13 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
   return (
     <header className="w-full bg-[#12151B] border-b border-[#2A2F3A] shadow-lg flex flex-col select-none shrink-0 z-30">
       {/* Top persistent rack bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 gap-2">
+      <div className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 gap-2 min-w-0">
         {/* Left: App Icon, Title and Mini Spectrum */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 min-w-0">
           <button
             type="button"
             onClick={() => onSelectTab('MIXER')}
-            className="w-10 h-10 rounded-[10px] overflow-hidden shrink-0 cursor-pointer focus:outline-none hover:brightness-110 transition-all"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] overflow-hidden shrink-0 cursor-pointer focus:outline-none hover:brightness-110 transition-all"
             title="TK EQ Master"
           >
             <img
@@ -126,19 +130,19 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
             />
           </button>
 
-          <div className="flex flex-col">
+          <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-[13px] font-display-console font-bold tracking-wider text-slate-100 uppercase whitespace-nowrap">
+              <span className="text-[12px] sm:text-[13px] font-display-console font-bold tracking-wider text-slate-100 uppercase whitespace-nowrap">
                 TK EQ Master
               </span>
             </div>
-            <span className="text-[9px] font-ui-i18n text-slate-400 tracking-tight whitespace-nowrap">
+            <span className="hidden sm:block text-[9px] font-ui-i18n text-slate-400 tracking-tight whitespace-nowrap truncate max-w-[160px]">
               {t.appSubtitle}
             </span>
           </div>
 
           {/* Mini Spectrum Visualizer Bars */}
-          <div className="flex items-end gap-[2px] h-4 px-1.5 py-0.5 bg-[#090A0D] rounded border border-[#1E2430]">
+          <div className="hidden md:flex items-end gap-[2px] h-4 px-1.5 py-0.5 bg-[#090A0D] rounded border border-[#1E2430] shrink-0">
             {miniBarHeights.map((h, i) => (
               <div
                 key={i}
@@ -159,10 +163,23 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
           </div>
         </div>
 
-        {/* Center: Live DSP Status Ticker LCD */}
-        <div className="hidden xl:flex items-center px-3 py-1 bg-[#0B0D10] rounded border border-[#242B38] shadow-inner max-w-md overflow-hidden">
+        {/* Center: Live DSP & Audio Health Status Ticker LCD */}
+        <button
+          type="button"
+          onClick={onOpenDiagnostics}
+          className="hidden xl:flex items-center px-3 py-1 bg-[#0B0D10] hover:bg-[#10141C] rounded border border-[#242B38] shadow-inner max-w-md overflow-hidden cursor-pointer transition-colors"
+          title={t.diagnostics.panelTitle}
+        >
           <div className="flex items-center gap-2 text-[10px] font-mono-console text-[#E58C28] tracking-tight whitespace-nowrap">
-            <span className="w-2 h-2 rounded-full bg-amber-500 led-glow-amber animate-pulse shrink-0" />
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                audioHealthStatus === 'optimal'
+                  ? 'bg-emerald-400 led-glow-green'
+                  : audioHealthStatus === 'attention'
+                  ? 'bg-red-500 led-glow-red animate-pulse'
+                  : 'bg-amber-500 led-glow-amber animate-pulse'
+              }`}
+            />
             <span className="font-ui-i18n">
               {masterDspOn
                 ? abCompareMode === 'A'
@@ -171,154 +188,156 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
                 : t.headerStatus.dspOffBypass}
             </span>
           </div>
-        </div>
+        </button>
 
-        {/* Right Hardware Control Rack: Language, A/B, Undo/Redo, RTA 60, LED BAR, Lock, DSP ON */}
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-          {/* Language Selector Dropdown */}
-          <div className="relative flex items-center bg-[#090C10] border border-[#2A3242] rounded px-1.5 py-0.5 shrink-0">
-            <Globe className="w-3 h-3 text-cyan-400 mr-1 shrink-0" />
-            <select
-              aria-label={t.headerStatus.languageLabel}
-              value={language}
-              onChange={(e) => onChangeLanguage(e.target.value as LanguageCode)}
-              className="bg-transparent text-slate-100 text-[10px] font-ui-i18n font-medium focus:outline-none cursor-pointer pr-1 py-0.5"
-            >
-              {LANGUAGE_OPTIONS.map((opt) => (
-                <option key={opt.code} value={opt.code} className="bg-[#12151B] text-slate-100">
-                  {opt.flag} {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+        {/* Right Hardware Control Rack: Scrollable controls + Pinned Master DSP ON */}
+        <div className="flex items-center gap-1.5 min-w-0 justify-end">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0">
+            {/* Single Top-Bar Language Selector Dropdown */}
+            <div className="relative flex items-center bg-[#090C10] border border-[#2A3242] rounded px-1.5 py-0.5 shrink-0">
+              <Globe className="w-3 h-3 text-cyan-400 mr-1 shrink-0" />
+              <select
+                aria-label={t.headerStatus.languageLabel}
+                value={language}
+                onChange={(e) => onChangeLanguage(e.target.value as LanguageCode)}
+                className="bg-transparent text-slate-100 text-[10px] font-ui-i18n font-medium focus:outline-none cursor-pointer pr-1 py-0.5"
+              >
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code} className="bg-[#12151B] text-slate-100">
+                    {opt.flag} {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {/* 1. A/B Bypass Compare Rocker */}
-          <button
-            type="button"
-            onClick={onToggleAbCompare}
-            className={`px-2 py-1 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
-              abCompareMode === 'A'
-                ? 'bg-[#13241C] border-[#00E676]/80 text-emerald-300 shadow-[0_0_8px_rgba(0,230,118,0.22)]'
-                : 'bg-[#291F11] border-[#FF9800]/80 text-amber-300 shadow-[0_0_8px_rgba(255,152,0,0.22)]'
-            }`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
+            {/* 1. A/B Bypass Compare Rocker */}
+            <button
+              type="button"
+              onClick={onToggleAbCompare}
+              className={`px-2 py-1 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
                 abCompareMode === 'A'
-                  ? 'bg-emerald-400 led-glow-green'
-                  : 'bg-amber-400 led-glow-amber'
+                  ? 'bg-[#13241C] border-[#00E676]/80 text-emerald-300 shadow-[0_0_8px_rgba(0,230,118,0.22)]'
+                  : 'bg-[#291F11] border-[#FF9800]/80 text-amber-300 shadow-[0_0_8px_rgba(255,152,0,0.22)]'
               }`}
-            />
-            <span>A/B:</span>
-            <span className={abCompareMode === 'A' ? 'text-emerald-300' : 'text-amber-300'}>
-              {abCompareMode === 'A' ? t.headerStatus.tunedA : t.headerStatus.bypassB}
-            </span>
-          </button>
-
-          {/* 2. Undo / Redo History Buttons */}
-          <div className="flex items-center bg-[#090C10] p-0.5 rounded border border-[#1E2533] shrink-0">
-            <button
-              type="button"
-              onClick={onUndo}
-              disabled={!canUndo}
-              className={`p-1 rounded text-slate-300 transition-colors ${
-                canUndo
-                  ? 'hover:bg-[#1E2536] hover:text-white cursor-pointer'
-                  : 'opacity-35 cursor-not-allowed'
-              }`}
-              title="Undo"
             >
-              <Undo2 className="w-3.5 h-3.5" />
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  abCompareMode === 'A'
+                    ? 'bg-emerald-400 led-glow-green'
+                    : 'bg-amber-400 led-glow-amber'
+                }`}
+              />
+              <span>A/B:</span>
+              <span className={abCompareMode === 'A' ? 'text-emerald-300' : 'text-amber-300'}>
+                {abCompareMode === 'A' ? t.headerStatus.tunedA : t.headerStatus.bypassB}
+              </span>
             </button>
-            <div className="w-[1px] h-3 bg-[#1E2533] mx-0.5" />
+
+            {/* 2. Undo / Redo History Buttons */}
+            <div className="flex items-center bg-[#090C10] p-0.5 rounded border border-[#1E2533] shrink-0">
+              <button
+                type="button"
+                onClick={onUndo}
+                disabled={!canUndo}
+                className={`p-1 rounded text-slate-300 transition-colors ${
+                  canUndo
+                    ? 'hover:bg-[#1E2536] hover:text-white cursor-pointer'
+                    : 'opacity-35 cursor-not-allowed'
+                }`}
+                title="Undo"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <div className="w-[1px] h-3 bg-[#1E2533] mx-0.5" />
+              <button
+                type="button"
+                onClick={onRedo}
+                disabled={!canRedo}
+                className={`p-1 rounded text-slate-300 transition-colors ${
+                  canRedo
+                    ? 'hover:bg-[#1E2536] hover:text-white cursor-pointer'
+                    : 'opacity-35 cursor-not-allowed'
+                }`}
+                title="Redo"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* 3. RTA 60 Master Overlay Toggle */}
             <button
               type="button"
-              onClick={onRedo}
-              disabled={!canRedo}
-              className={`p-1 rounded text-slate-300 transition-colors ${
-                canRedo
-                  ? 'hover:bg-[#1E2536] hover:text-white cursor-pointer'
-                  : 'opacity-35 cursor-not-allowed'
+              onClick={onToggleRtaOverlay}
+              className={`px-2 py-1 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
+                rtaOverlayEnabled
+                  ? 'bg-[#102029] border-cyan-500/70 text-cyan-300 shadow-[0_0_6px_rgba(56,189,248,0.22)]'
+                  : 'bg-[#141822] border-[#2A3447] text-slate-400 hover:text-slate-200'
               }`}
-              title="Redo"
             >
-              <Redo2 className="w-3.5 h-3.5" />
+              <BarChart3 className="w-3 h-3" />
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  rtaOverlayEnabled ? 'bg-cyan-400 shadow-[0_0_6px_#38BDF8]' : 'bg-slate-600'
+                }`}
+              />
+              <span className="hidden sm:inline">RTA 60</span>
+            </button>
+
+            {/* 4. LED BAR Toggle Button */}
+            <button
+              type="button"
+              onClick={onToggleLedBar}
+              className={`px-2 py-1 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
+                ledBarEnabled
+                  ? 'bg-[#15231D] border-[#00E676]/70 text-emerald-300 shadow-[0_0_6px_rgba(0,230,118,0.2)]'
+                  : 'bg-[#141822] border-[#2A3447] text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Activity className="w-3 h-3" />
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  ledBarEnabled ? 'bg-emerald-400 led-glow-green' : 'bg-slate-600'
+                }`}
+              />
+              <span className="hidden sm:inline">LED BAR</span>
+            </button>
+
+            {/* 4.5 Quick QR Share Modal Trigger */}
+            <button
+              type="button"
+              onClick={onOpenQrShare}
+              className="px-2 py-1 rounded border bg-[#102029] hover:bg-[#162C38] border-cyan-500/70 text-cyan-200 text-[9px] font-ui-i18n font-bold flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 cursor-pointer"
+              title={t.presets.qrShareBtn}
+            >
+              <QrCode className="w-3 h-3 text-cyan-400 shrink-0" />
+              <span className="hidden sm:inline">{t.headerStatus.qrShareShort}</span>
+            </button>
+
+            {/* 5. Quick Lock Touch Toggle Button */}
+            <button
+              type="button"
+              onClick={onToggleTouchLock}
+              className={`px-2 py-1 rounded border text-[9px] font-ui-i18n font-bold flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
+                isTouchLocked
+                  ? 'bg-[#2B1414] border-red-500 text-red-300 shadow-[0_0_8px_rgba(239,68,68,0.3)]'
+                  : 'bg-[#141822] border-[#2A3447] text-slate-300 hover:text-white'
+              }`}
+            >
+              {isTouchLocked ? (
+                <Lock className="w-3 h-3 text-red-400" />
+              ) : (
+                <Unlock className="w-3 h-3 text-slate-400" />
+              )}
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isTouchLocked ? 'bg-red-400 led-glow-red animate-pulse' : 'bg-slate-600'
+                }`}
+              />
+              <span className="hidden sm:inline">{isTouchLocked ? t.headerStatus.locked : t.headerStatus.lock}</span>
             </button>
           </div>
 
-          {/* 3. RTA 60 Master Overlay Toggle */}
-          <button
-            type="button"
-            onClick={onToggleRtaOverlay}
-            className={`px-2 py-1 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
-              rtaOverlayEnabled
-                ? 'bg-[#102029] border-cyan-500/70 text-cyan-300 shadow-[0_0_6px_rgba(56,189,248,0.22)]'
-                : 'bg-[#141822] border-[#2A3447] text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <BarChart3 className="w-3 h-3" />
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                rtaOverlayEnabled ? 'bg-cyan-400 shadow-[0_0_6px_#38BDF8]' : 'bg-slate-600'
-              }`}
-            />
-            <span className="hidden sm:inline">RTA 60</span>
-          </button>
-
-          {/* 4. LED BAR Toggle Button */}
-          <button
-            type="button"
-            onClick={onToggleLedBar}
-            className={`px-2 py-1 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
-              ledBarEnabled
-                ? 'bg-[#15231D] border-[#00E676]/70 text-emerald-300 shadow-[0_0_6px_rgba(0,230,118,0.2)]'
-                : 'bg-[#141822] border-[#2A3447] text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Activity className="w-3 h-3" />
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                ledBarEnabled ? 'bg-emerald-400 led-glow-green' : 'bg-slate-600'
-              }`}
-            />
-            <span className="hidden sm:inline">LED BAR</span>
-          </button>
-
-          {/* 4.5 Quick QR Share Modal Trigger */}
-          <button
-            type="button"
-            onClick={onOpenQrShare}
-            className="px-2 py-1 rounded border bg-[#102029] hover:bg-[#162C38] border-cyan-500/70 text-cyan-200 text-[9px] font-ui-i18n font-bold flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 cursor-pointer"
-            title={t.presets.qrShareBtn}
-          >
-            <QrCode className="w-3 h-3 text-cyan-400 shrink-0" />
-            <span>{t.headerStatus.qrShareShort}</span>
-          </button>
-
-          {/* 5. Quick Lock Touch Toggle Button */}
-          <button
-            type="button"
-            onClick={onToggleTouchLock}
-            className={`px-2 py-1 rounded border text-[9px] font-ui-i18n font-bold flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
-              isTouchLocked
-                ? 'bg-[#2B1414] border-red-500 text-red-300 shadow-[0_0_8px_rgba(239,68,68,0.3)]'
-                : 'bg-[#141822] border-[#2A3447] text-slate-300 hover:text-white'
-            }`}
-          >
-            {isTouchLocked ? (
-              <Lock className="w-3 h-3 text-red-400" />
-            ) : (
-              <Unlock className="w-3 h-3 text-slate-400" />
-            )}
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                isTouchLocked ? 'bg-red-400 led-glow-red animate-pulse' : 'bg-slate-600'
-              }`}
-            />
-            <span>{isTouchLocked ? t.headerStatus.locked : t.headerStatus.lock}</span>
-          </button>
-
-          {/* 6. Master DSP ON Switch */}
+          {/* 6. Master DSP ON Switch - Always pinned visibly at far right */}
           <button
             type="button"
             onClick={onToggleMasterDsp}
@@ -357,6 +376,9 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
               {isActive && (
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-400 led-glow-amber shrink-0" />
               )}
+              {!isActive && tab.id === 'VU / SIGNAL' && audioHealthStatus === 'attention' && (
+                <span className="w-1.5 h-1.5 rounded-full bg-red-500 led-glow-red animate-pulse shrink-0" />
+              )}
               {tab.icon}
               <span>{tab.label}</span>
             </button>
@@ -365,4 +387,6 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
       </nav>
     </header>
   );
-};
+});
+
+ConsoleHeader.displayName = 'ConsoleHeader';

@@ -137,7 +137,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0B0D10] overflow-hidden p-2 gap-2">
+    <div className="flex flex-col flex-1 min-h-[360px] h-full w-full bg-[#0B0D10] p-2 gap-2">
       {/* Console Monitor Deck Sub-toolbar */}
       <div className="flex flex-wrap items-center justify-between px-2.5 py-1.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -304,7 +304,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
             </span>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden">
+          <div className="flex-1 min-h-[205px] overflow-x-auto overflow-y-hidden">
             <div className="flex items-stretch gap-1.5 h-full min-w-max pb-1">
               {channels.map((ch, idx) => {
                 const baseLevel = (levels.leftVuNeedle + levels.rightVuNeedle) / 2;

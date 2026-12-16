@@ -1,5 +1,6 @@
 import React from 'react';
 import { LedStripMeter } from './LedStripMeter';
+import { HardwareVerticalSlider } from './HardwareVerticalSlider';
 
 interface VerticalFaderProps {
   id: string;
@@ -18,6 +19,7 @@ interface VerticalFaderProps {
   selected?: boolean;
   active?: boolean;
   height?: number; // in pixels
+  fillHeight?: boolean;
   compact?: boolean;
   onSelect?: () => void;
   onToggleActive?: () => void;
@@ -40,21 +42,12 @@ export const VerticalFader: React.FC<VerticalFaderProps> = ({
   selected = false,
   active = true,
   height = 160,
+  fillHeight = false,
   compact = false,
   onSelect,
   onToggleActive,
   onChange
 }) => {
-  const pct = Math.max(0, Math.min(1, (value - min) / (max - min)));
-
-  const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    onChange(parseFloat(e.target.value));
-  };
-
-  const handleDoubleClick = () => {
-    onChange(defaultValue);
-  };
-
   // Format readout text
   const formattedVal = displayValue
     ? displayValue
@@ -67,14 +60,16 @@ export const VerticalFader: React.FC<VerticalFaderProps> = ({
   return (
     <div
       onClick={onSelect}
-      className={`flex flex-col items-center select-none rounded p-1 transition-all ${
+      className={`flex flex-col items-center select-none rounded p-1 transition-all shrink-0 ${
+        fillHeight ? 'h-full min-h-0 ' : ''
+      }${
         selected
           ? 'bg-[#1E2430] border border-[#FF9800]/50 shadow-md'
           : 'bg-[#12151B] border border-[#1E232E] hover:border-[#2C3545]'
-      } ${compact ? 'w-[52px]' : 'w-[64px]'}`}
+      } ${compact ? 'w-[58px]' : 'w-[72px]'}`}
     >
       {/* Top Selector (SEL) / ON Buttons */}
-      <div className="flex flex-col items-center w-full gap-0.5 mb-1.5">
+      <div className="flex flex-col items-center w-full gap-0.5 mb-1 shrink-0">
         <button
           type="button"
           onClick={(e) => {
@@ -116,28 +111,30 @@ export const VerticalFader: React.FC<VerticalFaderProps> = ({
       </div>
 
       {/* Channel Label */}
-      <div className="text-center w-full px-0.5 mb-1">
-        <div className="text-[10px] font-bold tracking-tight text-slate-200 truncate leading-snug" title={label}>
+      <div className="text-center w-full px-0.5 mb-1 shrink-0">
+        <div className="text-[9.5px] font-bold tracking-tight text-slate-200 truncate leading-tight" title={label}>
           {label}
         </div>
         {subLabel && (
-          <div className="text-[8px] text-slate-500 truncate leading-snug" title={subLabel}>
+          <div className="text-[7.5px] text-slate-400 truncate leading-tight" title={subLabel}>
             {subLabel}
           </div>
         )}
       </div>
 
-      {/* Fader Track and Tick Scale Section */}
+      {/* Fader Track, dB Scale & LED Section */}
       <div
-        className="relative flex items-center justify-center w-full px-1"
-        style={{ height }}
+        className={`relative flex items-stretch justify-between w-full px-0.5 gap-0.5 ${
+          fillHeight ? 'flex-1 min-h-[96px]' : ''
+        }`}
+        style={fillHeight ? undefined : { height }}
       >
         {/* dB Tick Marks (Left side) */}
         {!compact && (
-          <div className="absolute left-1 top-0 bottom-0 flex flex-col justify-between py-1 text-[7px] font-mono-console text-slate-400 pointer-events-none select-none">
+          <div className="w-[15px] shrink-0 py-[7px] flex flex-col items-end justify-between text-[6.5px] font-mono-console leading-none text-slate-400 pointer-events-none select-none tabular-nums">
             <span>+12</span>
             <span>+6</span>
-            <span className="text-slate-300 font-bold">0</span>
+            <span className="text-amber-300 font-bold">0</span>
             <span>-6</span>
             <span>-12</span>
             <span>-24</span>
@@ -145,34 +142,26 @@ export const VerticalFader: React.FC<VerticalFaderProps> = ({
           </div>
         )}
 
-        {/* Vertical Fader Track Slot */}
-        <div className="relative h-full flex items-center justify-center">
-          {/* Hardware track groove */}
-          <div className="w-1.5 h-full bg-[#08090C] rounded-full border border-[#1A1F29] shadow-inner" />
-
-          {/* 0 dB Center reference mark */}
-          <div className="absolute left-[-6px] right-[-6px] top-1/2 h-[1px] bg-amber-500/40 pointer-events-none" />
-
-          {/* Native / styled vertical range slider */}
-          <input
-            type="range"
+        {/* Center Hardware Fader Slot & Cap */}
+        <div className="flex-1 h-full flex items-center justify-center min-w-0">
+          <HardwareVerticalSlider
+            value={value}
             min={min}
             max={max}
             step={step}
-            value={value}
-            onChange={handleSliderChange}
-            onDoubleClick={handleDoubleClick}
-            className="fader-vert absolute cursor-pointer"
-            style={{
-              height: height - 12,
-              width: compact ? 30 : 36
-            }}
+            defaultValue={defaultValue}
+            capWidth={compact ? 22 : 26}
+            capHeight={20}
+            trackWidth={5}
+            referenceValue={unit === 'dB' ? 0 : undefined}
             title={`${label}: ${formattedVal} (Double click to reset)`}
+            ariaLabel={label}
+            onChange={onChange}
           />
         </div>
 
         {/* Segmented Digital Mixer LED Strip (Right side) */}
-        <div className="absolute right-1 top-1.5 bottom-1.5 flex items-stretch pointer-events-none">
+        <div className="w-[7px] shrink-0 py-1 flex items-stretch justify-center pointer-events-none">
           <LedStripMeter
             level={active ? meterLevel : 0}
             peak={active ? peakLevel : 0}
@@ -185,8 +174,8 @@ export const VerticalFader: React.FC<VerticalFaderProps> = ({
       </div>
 
       {/* Bottom Readout Badge */}
-      <div className="w-full mt-2 py-0.5 px-1 rounded bg-[#090B0E] border border-[#1D232E] text-center shadow-inner">
-        <span className="text-[10px] font-mono-console font-bold text-amber-400 truncate block">
+      <div className="w-full mt-1.5 py-0.5 px-1 rounded bg-[#090B0E] border border-[#1D232E] text-center shadow-inner shrink-0">
+        <span className="text-[9.5px] font-mono-console font-bold text-amber-400 tabular-nums whitespace-nowrap block">
           {formattedVal}
         </span>
       </div>

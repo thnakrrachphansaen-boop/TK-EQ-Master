@@ -4,6 +4,8 @@ import { RotaryKnob } from '../common/RotaryKnob';
 interface CrossoverViewProps {
   crossoverFreq: number;
   subsonicFreq: number;
+  crossoverActive: boolean;
+  onToggleCrossover: () => void;
   onUpdateCrossover: (freq: number) => void;
   onUpdateSubsonic: (freq: number) => void;
 }
@@ -11,16 +13,17 @@ interface CrossoverViewProps {
 export const CrossoverView: React.FC<CrossoverViewProps> = ({
   crossoverFreq,
   subsonicFreq,
+  crossoverActive,
+  onToggleCrossover,
   onUpdateCrossover,
   onUpdateSubsonic
 }) => {
   const [slope, setSlope] = useState<'12dB' | '24dB'>('24dB');
   const [phaseInvert, setPhaseInvert] = useState<boolean>(false);
   const [subGain, setSubGain] = useState<number>(3.5);
-  const [crossoverEnabled, setCrossoverEnabled] = useState<boolean>(true);
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0D0F14] overflow-hidden p-2 gap-2">
+    <div className="flex flex-col min-h-full w-full bg-[#0D0F14] p-2 pb-4 gap-2">
       {/* Top Header */}
       <div className="flex items-center justify-between px-3 py-1.5 bg-[#141720] border border-[#232938] rounded-md shrink-0">
         <span className="text-[11px] font-mono-console font-bold text-slate-200">
@@ -28,24 +31,24 @@ export const CrossoverView: React.FC<CrossoverViewProps> = ({
         </span>
         <button
           type="button"
-          onClick={() => setCrossoverEnabled(!crossoverEnabled)}
+          onClick={onToggleCrossover}
           className={`px-3 py-0.5 text-[9px] font-mono-console font-bold rounded flex items-center gap-1.5 border transition-all ${
-            crossoverEnabled
+            crossoverActive
               ? 'bg-[#15231D] text-emerald-400 border-emerald-700 shadow-[0_0_8px_rgba(16,185,129,0.3)]'
               : 'bg-[#181C26] text-slate-400 border-[#283142]'
           }`}
         >
           <span
             className={`w-1.5 h-1.5 rounded-full ${
-              crossoverEnabled ? 'bg-emerald-400 led-glow-green' : 'bg-slate-700'
+              crossoverActive ? 'bg-emerald-400 led-glow-green' : 'bg-slate-700'
             }`}
           />
-          XOVER {crossoverEnabled ? 'ACTIVE' : 'BYPASS'}
+          XOVER {crossoverActive ? 'ACTIVE' : 'BYPASS'}
         </button>
       </div>
 
       {/* Main Rack: Controls & Response Curve Diagram */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-3 gap-3 items-stretch">
+      <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-3 items-stretch">
         {/* Panel 1: Subsonic Filter */}
         <div className="flex flex-col justify-between p-3.5 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
           <div>
