@@ -268,7 +268,9 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
           </div>
 
           {/* Real post-DSP 25–80 Hz stereo SUB VU pair */}
-          <div className="flex items-center gap-1.5 rounded-md border border-[#5A4528] bg-[#0B0D11] px-1.5 py-1 shadow-inner">
+          <div className="flex flex-col items-center gap-0.5 rounded-md border border-[#5A4528] bg-[#0B0D11] px-1.5 py-1 shadow-inner">
+            <span className="text-[8px] font-mono-console font-bold tracking-[0.16em] text-amber-400">SUB VU • 25–80 Hz</span>
+            <div className="flex items-center gap-1.5">
             <div className="flex flex-col items-center">
               <span className="mb-0.5 text-[8px] font-mono-console font-bold tracking-wider text-amber-400">SUB L</span>
               <AnalogVuMeter channel="L" title="SUB VU" needlePosition={subBassLevels.leftNeedle} dbValue={subBassLevels.leftRmsDb} peakDb={subBassLevels.leftPeakDb} width={104} height={78} />
@@ -278,6 +280,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
               <span className="mb-0.5 text-[8px] font-mono-console font-bold tracking-wider text-amber-400">SUB R</span>
               <AnalogVuMeter channel="R" title="SUB VU" needlePosition={subBassLevels.rightNeedle} dbValue={subBassLevels.rightRmsDb} peakDb={subBassLevels.rightPeakDb} width={104} height={78} />
               <span className={subBassLevels.rightPeakLed ? 'text-[8px] font-mono-console font-bold text-red-400 led-glow-red' : 'text-[8px] font-mono-console text-slate-600'}>PEAK</span>
+            </div>
             </div>
           </div>
 
