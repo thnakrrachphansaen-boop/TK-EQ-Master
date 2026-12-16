@@ -131,9 +131,6 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
               <span className="text-[13px] font-display-console font-bold tracking-wider text-slate-100 uppercase whitespace-nowrap">
                 TK EQ Master
               </span>
-              <span className="hidden sm:inline-flex px-1.5 py-0.5 text-[9px] font-bold font-ui-i18n bg-amber-500/20 text-amber-300 border border-amber-500/50 rounded items-center gap-1 shadow-sm whitespace-nowrap">
-                <Sparkles className="w-2.5 h-2.5 shrink-0" /> {t.studioBadge}
-              </span>
             </div>
             <span className="text-[9px] font-ui-i18n text-slate-400 tracking-tight whitespace-nowrap">
               {t.appSubtitle}
