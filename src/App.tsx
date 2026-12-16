@@ -296,11 +296,13 @@ export default function App() {
   const [highTrimDb, setHighTrimDb] = useState<number>(() => savedInit.highTrimDb ?? 0);
   const [stereoWidth, setStereoWidth] = useState<number>(() => savedInit.stereoWidth ?? 100);
   const [inputTrimDb, setInputTrimDb] = useState<number>(() => savedInit.inputTrimDb ?? 0);
+  const [inputTrimEnabled, setInputTrimEnabled] = useState<boolean>(true);
   const [parametricMixPct, setParametricMixPct] = useState<number>(() => savedInit.parametricMixPct ?? 100);
 
   useEffect(() => {
     engine.setInputTrim(inputTrimDb);
-  }, [engine, inputTrimDb]);
+    engine.setInputTrimEnabled(inputTrimEnabled);
+  }, [engine, inputTrimDb, inputTrimEnabled]);
 
   useEffect(() => {
     engine.setParametricMix(parametricMixPct);
@@ -1774,7 +1776,10 @@ export default function App() {
   };
 
   const handleConsoleChannelToggle = (channelId: string, enabled: boolean) => {
-    if (channelId === 'param') {
+    if (channelId === 'input') {
+      setInputTrimEnabled(enabled);
+      engine.setInputTrimEnabled(enabled);
+    } else if (channelId === 'param') {
       setParametricEnabled(enabled);
       engine.setParametricEnabled(enabled);
     } else if (channelId === 'xover') {
@@ -2031,6 +2036,7 @@ export default function App() {
               subsonicFreq,
               subBassDb,
               inputTrimDb,
+              inputTrimEnabled,
               parametricMixPct,
               crossoverActive,
               crossoverFreq,
