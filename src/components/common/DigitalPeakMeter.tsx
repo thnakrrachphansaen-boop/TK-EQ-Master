@@ -66,7 +66,7 @@ export const DigitalPeakMeter: React.FC<DigitalPeakMeterProps> = React.memo(({
 
   return (
     <div
-      className="flex flex-col gap-1 p-2 bg-[#101319] border border-[#232A38] rounded-md shadow-inner"
+      className="console-meter-face flex flex-col gap-1 p-2 bg-[#101319] border border-[#232A38] rounded-md shadow-inner"
       style={{ width }}
     >
       {/* Legend Scale */}
