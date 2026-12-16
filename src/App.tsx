@@ -1081,12 +1081,14 @@ export default function App() {
   };
 
   const handleToggleAutoMakeup = () => {
+    setSelectedPresetId('custom');
     const nextVal = !autoMakeupEnabled;
     setAutoMakeupEnabled(nextVal);
     engine.setAutoMakeupEnabled(nextVal);
   };
 
   const handleToggleHeadroom = () => {
+    setSelectedPresetId('custom');
     const nextVal = !headroomMode;
     setHeadroomMode(nextVal);
     engine.setHeadroomTrim(nextVal ? -2.0 : 0);
@@ -1187,16 +1189,19 @@ export default function App() {
   }, [engine, fxEnabled, virtualizerEnabled, fxPreset, reverbTime, echoDelay, echoFeedback, fxMix]);
 
   const handleToggleFx = () => {
+    setSelectedPresetId('custom');
     void engine.initContext();
     setFxEnabled((prev) => !prev);
   };
 
   const handleToggleVirtualizer = () => {
+    setSelectedPresetId('custom');
     void engine.initContext();
     setVirtualizerEnabled((prev) => !prev);
   };
 
   const handleSelectFxPreset = (preset: 'STUDIO' | 'CLUB_DELAY' | 'STADIUM_REVERB' | 'VOCAL_AIR') => {
+    setSelectedPresetId('custom');
     void engine.initContext();
     setFxPreset(preset);
     setFxEnabled(true);
@@ -1351,6 +1356,7 @@ export default function App() {
   const [longThrowMode, setLongThrowMode] = useState<'OFF' | 'NEAR' | 'MID' | 'FAR'>('OFF');
 
   const handleUpdateLongThrow = useCallback((mode: 'OFF' | 'NEAR' | 'MID' | 'FAR') => {
+    setSelectedPresetId('custom');
     setLongThrowMode(mode);
     const boost = mode === 'FAR' ? 4.5 : mode === 'MID' ? 3.0 : mode === 'NEAR' ? 1.5 : 0.0;
     setBandsL((prev) => {
@@ -1388,6 +1394,7 @@ export default function App() {
 
 
   const handleResetBands = () => {
+    setSelectedPresetId('custom');
     const zeroBands = new Array(30).fill(0);
     setBandsL(zeroBands);
     setBandsR(zeroBands);
@@ -1745,6 +1752,7 @@ export default function App() {
   };
 
   const handleFaderChange = (channelId: string, val: number) => {
+    if (channelId !== 'input') setSelectedPresetId('custom');
     if (channelId === 'input') {
       setInputTrimDb(val);
       engine.setInputTrim(val);
@@ -1777,6 +1785,7 @@ export default function App() {
   };
 
   const handleConsoleChannelToggle = (channelId: string, enabled: boolean) => {
+    if (channelId !== 'input') setSelectedPresetId('custom');
     if (channelId === 'input') {
       setInputTrimEnabled(enabled);
       engine.setInputTrimEnabled(enabled);
