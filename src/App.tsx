@@ -29,7 +29,7 @@ import { PresetQrModal } from './components/presets/PresetQrModal';
 import { SignalVuView } from './components/signal/SignalVuView';
 import { CrossoverView } from './components/xover/CrossoverView';
 import { SubLabView } from './components/sublab/SubLabView';
-import { ExtIoView } from './components/extio/ExtIoView';
+import { RoutingView } from './components/routing/RoutingView';
 import { RtaSpeed } from './utils/rtaAnalyzer';
 import { getTranslation, LanguageCode } from './i18n/translations';
 import { DecodedDspConfig, decodeSharedDspInput } from './utils/presetShareCodec';
@@ -89,7 +89,7 @@ interface PersistedAppState {
 
 const VALID_TABS: ConsoleTab[] = [
   'MIXER', 'EQ 30', 'PARAM', 'CONSOLE', 'PRESETS', 'FX / DSP',
-  'DYNAMICS', 'SPATIAL', 'VU / SIGNAL', 'XOVER', 'SUB LAB', 'EXT / IO'
+  'DYNAMICS', 'SPATIAL', 'VU / SIGNAL', 'XOVER', 'SUB LAB', 'ROUTING'
 ];
 
 const VALID_BAND_MODES: BandMode[] = ['EQ 5', 'EQ 10', 'EQ 15', 'EQ 30', 'EQ 31', 'EQ 45'];
@@ -112,7 +112,7 @@ function loadPersistedAppState(): Partial<PersistedAppState> {
         : undefined;
 
     return {
-      activeTab: VALID_TABS.includes(parsed.activeTab) ? parsed.activeTab : undefined,
+      activeTab: parsed.activeTab === 'EXT / IO' ? 'ROUTING' : VALID_TABS.includes(parsed.activeTab) ? parsed.activeTab : undefined,
       masterDspOn: typeof parsed.masterDspOn === 'boolean' ? parsed.masterDspOn : undefined,
       abCompareMode: parsed.abCompareMode === 'A' || parsed.abCompareMode === 'B' ? parsed.abCompareMode : undefined,
       linkLR: typeof parsed.linkLR === 'boolean' ? parsed.linkLR : undefined,
@@ -2204,11 +2204,13 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'EXT / IO' && (
-          <ExtIoView
-            sampleRate={nowPlaying.sampleRate}
-            bitDepth={nowPlaying.bitDepth}
-            channels={nowPlaying.channels}
+        {activeTab === 'ROUTING' && (
+          <RoutingView
+            language={language}
+            diagnostics={diagnostics}
+            masterDspOn={masterDspOn}
+            abCompareMode={abCompareMode}
+            isLineInActive={engine.isLineInActive()}
           />
         )}
       </main>
