@@ -37,6 +37,7 @@ export class AudioDspEngine {
   private masterGainNode: GainNode | null = null;
   private inputTrimGainNode: GainNode | null = null;
   private storedInputTrimDb = 0;
+  private inputTrimEnabled = true;
   private lVolGainNode: GainNode | null = null;
   private rVolGainNode: GainNode | null = null;
 
@@ -252,7 +253,7 @@ export class AudioDspEngine {
 
     // Shared input trim stage: every source enters this node before the DSP chain.
     this.inputTrimGainNode = this.ctx.createGain();
-    this.inputTrimGainNode.gain.value = Math.pow(10, this.storedInputTrimDb / 20);
+    this.inputTrimGainNode.gain.value = this.inputTrimEnabled ? Math.pow(10, this.storedInputTrimDb / 20) : 0;
 
     // 2. Channel Splitter & Merger for Dual 30-Band Graphic EQ
     this.splitter = this.ctx.createChannelSplitter(2);
@@ -1105,10 +1106,18 @@ export class AudioDspEngine {
   }
 
 
+  public setInputTrimEnabled(enabled: boolean): void {
+    this.inputTrimEnabled = enabled;
+    if (this.inputTrimGainNode && this.ctx) {
+      const gain = enabled ? Math.pow(10, this.storedInputTrimDb / 20) : 0;
+      this.inputTrimGainNode.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.015);
+    }
+  }
+
   public setInputTrim(gainDb: number): void {
     this.storedInputTrimDb = Math.max(-24, Math.min(12, gainDb));
     if (this.inputTrimGainNode && this.ctx) {
-      this.inputTrimGainNode.gain.setTargetAtTime(Math.pow(10, this.storedInputTrimDb / 20), this.ctx.currentTime, 0.015);
+      this.inputTrimGainNode.gain.setTargetAtTime(this.inputTrimEnabled ? Math.pow(10, this.storedInputTrimDb / 20) : 0, this.ctx.currentTime, 0.015);
     }
   }
 
