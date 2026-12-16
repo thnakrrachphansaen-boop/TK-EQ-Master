@@ -1273,15 +1273,8 @@ export default function App() {
       });
     }
 
-    // 8. Resume AudioContext and trigger instant audition if not currently playing
-    void engine.initContext().then(() => {
-      if (!engine.isAudioPlaying()) {
-        const auditionType = preset.category === 'Outdoor' || preset.id === 'factory-dance-edm' ? 'edm' : 'groove';
-        void engine.playAuditionTrack(auditionType).then(() => {
-          setIsAudioPlaying(true);
-        }).catch(() => {});
-      }
-    });
+    // 8. Preset selection is DSP-only: never resume AudioContext or start/unpause
+    // any demo, audition, test track, or preview. Existing playback is left untouched.
 
     // 9. Record immediate snapshot in undo history
     recordSnapshot(
