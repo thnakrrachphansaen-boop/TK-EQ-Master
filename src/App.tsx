@@ -279,6 +279,7 @@ export default function App() {
   const [compAttackMs, setCompAttackMs] = useState<number>(() => savedInit.compAttackMs ?? 30);
   const [crossoverActive, setCrossoverActive] = useState<boolean>(() => savedInit.crossoverActive ?? false);
   const [crossoverFreq, setCrossoverFreq] = useState<number>(() => savedInit.crossoverFreq ?? 120);
+  const [parametricEnabled, setParametricEnabled] = useState<boolean>(true);
   const [subsonicFreq, setSubsonicFreq] = useState<number>(() => savedInit.subsonicFreq ?? 20);
   const [bassBoostEnabled, setBassBoostEnabled] = useState<boolean>(
     () => savedInit.bassBoostEnabled ?? ((savedInit.bassBoostGain ?? 0) > 0)
@@ -1745,6 +1746,23 @@ export default function App() {
     }
   };
 
+  const handleConsoleChannelToggle = (channelId: string, enabled: boolean) => {
+    if (channelId === 'param') {
+      setParametricEnabled(enabled);
+      engine.setParametricEnabled(enabled);
+    } else if (channelId === 'xover') {
+      setCrossoverActive(enabled);
+      engine.setCrossover(crossoverFreq, enabled ? 'LOWPASS' : 'BYPASS');
+      recordSnapshot({ ...getCurrentStateSnapshot(), crossoverActive: enabled }, true);
+    } else if (channelId === 'low' || channelId === 'mid' || channelId === 'high' || channelId === 'subbass') {
+      engine.setMixerToneEnabled(channelId, enabled);
+    } else if (channelId === 'bass') {
+      handleUpdateBassBoost(bassBoostFreq, bassBoostGain, enabled);
+    } else if (channelId === 'subsonic') {
+      engine.setSubsonic(enabled ? subsonicFreq : 0);
+    }
+  };
+
   // Notification Media Listener Request
   const handleRequestNotificationListener = async () => {
     const res = await AudioDspPlugin.requestNotificationListener();
@@ -1984,7 +2002,9 @@ export default function App() {
               bassBoostEnabled,
               bassBoostGain,
               subsonicFreq,
-              subBassDb
+              subBassDb,
+              crossoverActive,
+              parametricEnabled
             }}
             masterDspOn={masterDspOn && abCompareMode === 'A'}
             ledBarEnabled={ledBarEnabled}
@@ -2001,6 +2021,7 @@ export default function App() {
             onUploadAudioFile={handleUploadAudioFile}
             onChangeRtaSpeed={handleChangeRtaSpeed}
             onFaderChange={handleFaderChange}
+            onToggleChannelActive={handleConsoleChannelToggle}
           />
         )}
 
