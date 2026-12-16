@@ -157,7 +157,12 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
         setSystemCaptureStatus('error');
       }
     }).then((handle) => { if (disposed) void handle.remove(); else handles.push(handle); }).catch(() => {});
-    return () => { disposed = true; handles.forEach((handle) => { void handle.remove(); }); };
+    return () => {
+      disposed = true;
+      handles.forEach((handle) => { void handle.remove(); });
+      void SystemAudioCapture.stopSystemAudioCapture().catch(() => {});
+      engine.stopSystemAudio();
+    };
   }, [c.systemCapturing, engine]);
 
   const refresh = useCallback(async () => {
