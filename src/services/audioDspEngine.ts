@@ -1476,12 +1476,18 @@ export class AudioDspEngine {
       clearInterval(this.synthInterval);
       this.synthInterval = null;
     }
-    for (const osc of this.synthOscillators) {
+    for (const node of this.synthOscillators) {
+      // A scheduled source may already have ended; always attempt disconnect
+      // even when stop() throws because it is no longer running.
       try {
-        osc.stop();
-        osc.disconnect();
+        node.stop();
       } catch {
-        // Ignored
+        // Already stopped or naturally ended.
+      }
+      try {
+        node.disconnect();
+      } catch {
+        // Already disconnected.
       }
     }
     this.synthOscillators = [];
