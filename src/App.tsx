@@ -1966,6 +1966,11 @@ export default function App() {
         {activeTab === 'CONSOLE' && (
           <ConsoleView
             t={t}
+            bandMode={eqBandMode}
+            onChangeBandMode={(mode) => {
+              setEqBandMode(mode);
+              recordSnapshot({ ...getCurrentStateSnapshot(), eqBandMode: mode }, true);
+            }}
             levels={levels}
             subBassLevels={subBassLevels}
             fftData={fftData}
