@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface HardwareVerticalSliderProps {
   value: number;
@@ -33,6 +33,22 @@ export const HardwareVerticalSlider: React.FC<HardwareVerticalSliderProps> = Rea
 }) => {
   const trackRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const pendingValueRef = useRef<number | null>(null);
+  const animationFrameRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (animationFrameRef.current !== null) cancelAnimationFrame(animationFrameRef.current);
+  }, []);
+
+  const flushPendingValue = () => {
+    if (animationFrameRef.current !== null) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+    const pending = pendingValueRef.current;
+    pendingValueRef.current = null;
+    if (pending !== null) onChange(pending);
+  };
 
   const range = max - min || 1;
   const clampedVal = Math.max(min, Math.min(max, value));
@@ -44,12 +60,28 @@ export const HardwareVerticalSlider: React.FC<HardwareVerticalSliderProps> = Rea
     ? Math.max(0, Math.min(1, (referenceValue! - min) / range))
     : 0.5;
 
-  const snapAndEmit = (rawVal: number) => {
+  const snapAndEmit = (rawVal: number, deferToFrame = false) => {
     const clamped = Math.max(min, Math.min(max, rawVal));
     const snapped = Math.round((clamped - min) / step) * step + min;
-    const bounded = Math.max(min, Math.min(max, snapped));
-    const decimals = step < 1 ? (step.toString().split('.')[1]?.length ?? 1) : 0;
-    onChange(Number(bounded.toFixed(decimals)));
+    const bounded = Number(Math.max(min, Math.min(max, snapped)).toFixed(step < 1 ? (step.toString().split('.')[1]?.length ?? 1) : 0));
+    if (!deferToFrame) {
+      pendingValueRef.current = null;
+      if (animationFrameRef.current !== null) {
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
+      onChange(bounded);
+      return;
+    }
+    pendingValueRef.current = bounded;
+    if (animationFrameRef.current === null) {
+      animationFrameRef.current = requestAnimationFrame(() => {
+        animationFrameRef.current = null;
+        const pending = pendingValueRef.current;
+        pendingValueRef.current = null;
+        if (pending !== null) onChange(pending);
+      });
+    }
   };
 
   const updateFromClientY = (clientY: number) => {
@@ -59,7 +91,7 @@ export const HardwareVerticalSlider: React.FC<HardwareVerticalSliderProps> = Rea
     const usableHeight = Math.max(1, rect.height - capHeight);
     const distFromBottom = rect.bottom - capHeight / 2 - clientY;
     const nextPct = Math.max(0, Math.min(1, distFromBottom / usableHeight));
-    snapAndEmit(min + nextPct * range);
+    snapAndEmit(min + nextPct * range, true);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -81,6 +113,7 @@ export const HardwareVerticalSlider: React.FC<HardwareVerticalSliderProps> = Rea
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDragging) return;
+    flushPendingValue();
     setIsDragging(false);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
