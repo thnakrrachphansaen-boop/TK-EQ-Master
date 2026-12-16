@@ -1994,9 +1994,6 @@ export default function App() {
             activePresetId={selectedPresetId}
             onChangeLongThrow={handleUpdateLongThrow}
             onSelectEnvironment={handleSelectEnvironment}
-            engine={engine}
-            isLineInActive={engine.isLineInActive()}
-            onShowToast={showAppToast}
           />
         )}
 
@@ -2211,6 +2208,11 @@ export default function App() {
             masterDspOn={masterDspOn}
             abCompareMode={abCompareMode}
             isLineInActive={engine.isLineInActive()}
+            engine={engine}
+            isAudioPlaying={isAudioPlaying}
+            onTogglePlayDemo={handleTogglePlayDemo}
+            onUploadAudioFile={handleUploadAudioFile}
+            onShowToast={showAppToast}
           />
         )}
       </main>
