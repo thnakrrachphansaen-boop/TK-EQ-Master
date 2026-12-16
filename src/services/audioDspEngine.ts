@@ -171,7 +171,10 @@ export class AudioDspEngine {
       const AudioCtxClass =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtxClass({ latencyHint: 'interactive' });
+      // This app is primarily a music playback processor. Prefer the browser's
+      // playback-oriented buffering to reduce underruns on Android WebView.
+      // Control changes remain smoothed by AudioParam automation.
+      this.ctx = new AudioCtxClass({ latencyHint: 'playback' });
       this.ctx.onstatechange = () => {
         this.notifyStateChange();
       };
