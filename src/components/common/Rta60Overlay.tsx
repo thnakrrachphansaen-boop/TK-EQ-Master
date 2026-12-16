@@ -42,7 +42,7 @@ function pctToDb(pct: number): number {
   return -84 + (pct / 100) * 84;
 }
 
-export const Rta60Overlay: React.FC<Rta60OverlayProps> = ({
+export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
   fftData,
   sampleRate,
   levels,
@@ -620,4 +620,6 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = ({
       </div>
     </div>
   );
-};
+});
+
+Rta60Overlay.displayName = 'Rta60Overlay';
