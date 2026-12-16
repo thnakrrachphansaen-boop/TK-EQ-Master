@@ -298,6 +298,14 @@ export default function App() {
   const [inputTrimDb, setInputTrimDb] = useState<number>(() => savedInit.inputTrimDb ?? 0);
   const [parametricMixPct, setParametricMixPct] = useState<number>(() => savedInit.parametricMixPct ?? 100);
 
+  useEffect(() => {
+    engine.setInputTrim(inputTrimDb);
+  }, [engine, inputTrimDb]);
+
+  useEffect(() => {
+    engine.setParametricMix(parametricMixPct);
+  }, [engine, parametricMixPct]);
+
   // Real-Time Digital FX Bus State (persists across tabs, synced live to Web Audio FX bus)
   const [fxEnabled, setFxEnabled] = useState<boolean>(() => savedInit.fxEnabled ?? false);
   const [virtualizerEnabled, setVirtualizerEnabled] = useState<boolean>(() => savedInit.virtualizerEnabled ?? true);
