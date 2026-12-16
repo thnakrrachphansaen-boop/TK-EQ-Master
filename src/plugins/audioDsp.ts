@@ -1,6 +1,20 @@
 import { registerPlugin } from '@capacitor/core';
 import { AudioDspEngine } from '../services/audioDspEngine';
 
+export interface AudioRoutingDevice {
+  name: string;
+  kind: string;
+}
+
+export interface AudioRoutingStatus {
+  bluetoothConnected: boolean;
+  wiredUsbConnected: boolean;
+  inputDevices: AudioRoutingDevice[];
+  outputDevices: AudioRoutingDevice[];
+  outputRoute: string;
+  native: boolean;
+}
+
 export interface AudioDspPluginInterface {
   setMasterDsp(options: { enabled: boolean }): Promise<{ success: boolean }>;
   setBandGain(options: { channel: string; bandIndex: number; gainDb: number }): Promise<{ success: boolean }>;
@@ -19,6 +33,8 @@ export interface AudioDspPluginInterface {
   setVirtualizer(options: { enabled: boolean; strength: number }): Promise<{ success: boolean }>;
   requestAudioPermission(): Promise<{ granted: boolean }>;
   requestNotificationListener(): Promise<{ enabled: boolean }>;
+  getAudioRoutingStatus(): Promise<AudioRoutingStatus>;
+  openPermissionSettings(): Promise<{ opened: boolean }>;
   getNowPlayingMetadata(): Promise<{
     title: string;
     artist: string;
@@ -99,6 +115,41 @@ class AudioDspWebFallback implements AudioDspPluginInterface {
 
   async requestNotificationListener(): Promise<{ enabled: boolean }> {
     return { enabled: true };
+  }
+
+  async getAudioRoutingStatus(): Promise<AudioRoutingStatus> {
+    try {
+      const devices = navigator.mediaDevices?.enumerateDevices
+        ? await navigator.mediaDevices.enumerateDevices()
+        : [];
+      return {
+        bluetoothConnected: false,
+        wiredUsbConnected: false,
+        inputDevices: devices.filter((d) => d.kind === 'audioinput').map((d) => ({
+          name: d.label || '',
+          kind: 'Audio input'
+        })),
+        outputDevices: devices.filter((d) => d.kind === 'audiooutput').map((d) => ({
+          name: d.label || '',
+          kind: 'Audio output'
+        })),
+        outputRoute: 'Browser-managed audio output (exact route unavailable)',
+        native: false
+      };
+    } catch {
+      return {
+        bluetoothConnected: false,
+        wiredUsbConnected: false,
+        inputDevices: [],
+        outputDevices: [],
+        outputRoute: 'Browser-managed audio output (exact route unavailable)',
+        native: false
+      };
+    }
+  }
+
+  async openPermissionSettings(): Promise<{ opened: boolean }> {
+    return { opened: false };
   }
 
   async getNowPlayingMetadata(): Promise<{
