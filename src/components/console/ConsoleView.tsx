@@ -44,6 +44,7 @@ interface ConsoleViewProps {
     inputTrimEnabled?: boolean;
     parametricMixPct?: number;
     parametricEnabled?: boolean;
+    toneEnabled?: { low: boolean; mid: boolean; high: boolean; subbass: boolean };
   };
   masterDspOn: boolean;
   bandMode: BandMode;
@@ -100,23 +101,23 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     { id: 'input', label: 'INPUT', subLabel: 'INPUT TRIM', value: mixerLevels.inputTrimDb ?? 0, min: -24, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.inputTrimEnabled ?? true },
     { id: 'param', label: 'PARAM', subLabel: 'FILTER MIX', value: mixerLevels.parametricMixPct ?? 100, min: 0, max: 100, step: 1, unit: '%', active: mixerLevels.parametricEnabled ?? true },
     { id: 'xover', label: 'XOVER', subLabel: 'CROSSOVER', value: mixerLevels.crossoverFreq ?? 120, min: 40, max: 250, step: 1, unit: 'Hz', active: mixerLevels.crossoverActive ?? false },
-    { id: 'low', label: 'LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'mid', label: 'MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'high', label: 'HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
+    { id: 'low', label: 'LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.toneEnabled?.low ?? true },
+    { id: 'mid', label: 'MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.toneEnabled?.mid ?? true },
+    { id: 'high', label: 'HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.toneEnabled?.high ?? true },
     { id: 'bass', label: 'BASS', subLabel: 'LOW BOOST', value: mixerLevels.bassBoostGain, min: 0, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0 },
     { id: 'subsonic', label: 'SUBSONIC', subLabel: 'HPF CUT', value: mixerLevels.subsonicFreq, min: 0, max: 50, step: 1, unit: 'Hz', active: mixerLevels.subsonicFreq > 0 },
-    { id: 'subbass', label: 'SUB BASS', subLabel: 'SUB GAIN', value: mixerLevels.subBassDb, min: 0, max: 15, step: 0.2, unit: 'dB', active: true }
+    { id: 'subbass', label: 'SUB BASS', subLabel: 'SUB GAIN', value: mixerLevels.subBassDb, min: 0, max: 15, step: 0.2, unit: 'dB', active: mixerLevels.toneEnabled?.subbass ?? true }
   ]);
 
   useEffect(() => {
     setChannels((prev) =>
       prev.map((ch) => {
-        if (ch.id === 'low') return { ...ch, value: mixerLevels.lowDb };
-        if (ch.id === 'mid') return { ...ch, value: mixerLevels.midDb };
-        if (ch.id === 'high') return { ...ch, value: mixerLevels.highDb };
+        if (ch.id === 'low') return { ...ch, value: mixerLevels.lowDb, active: mixerLevels.toneEnabled?.low ?? true };
+        if (ch.id === 'mid') return { ...ch, value: mixerLevels.midDb, active: mixerLevels.toneEnabled?.mid ?? true };
+        if (ch.id === 'high') return { ...ch, value: mixerLevels.highDb, active: mixerLevels.toneEnabled?.high ?? true };
         if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain, active: mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0 };
         if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq, active: mixerLevels.subsonicFreq > 0 };
-        if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb };
+        if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb, active: mixerLevels.toneEnabled?.subbass ?? true };
         if (ch.id === 'input') return { ...ch, value: mixerLevels.inputTrimDb ?? 0, active: mixerLevels.inputTrimEnabled ?? true };
         if (ch.id === 'param') return { ...ch, value: mixerLevels.parametricMixPct ?? 100, active: mixerLevels.parametricEnabled ?? true };
         if (ch.id === 'xover') return { ...ch, value: mixerLevels.crossoverFreq ?? 120, active: mixerLevels.crossoverActive ?? false };
@@ -135,6 +136,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     mixerLevels.inputTrimDb,
     mixerLevels.inputTrimEnabled,
     mixerLevels.parametricMixPct,
+    mixerLevels.toneEnabled,
     mixerLevels.crossoverActive,
     mixerLevels.crossoverFreq
   ]);
