@@ -275,7 +275,7 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       'VU / SIGNAL': 'VU / สัญญาณ',
       XOVER: 'XOVER',
       'SUB LAB': 'ทดสอบซับ',
-      'EXT / IO': 'เชื่อมต่อ'
+      ROUTING: 'เส้นทางเสียง'
     },
     audioQuick: {
       playDemo: 'เล่นบีททดสอบ',
@@ -586,7 +586,7 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       'VU / SIGNAL': 'VU / SIGNAL',
       XOVER: 'XOVER',
       'SUB LAB': 'SUB LAB',
-      'EXT / IO': 'EXT / IO'
+      ROUTING: 'Routing'
     },
     audioQuick: {
       playDemo: 'Play Test Beat',
@@ -897,7 +897,7 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       'VU / SIGNAL': 'VU / ສັນຍານ',
       XOVER: 'XOVER',
       'SUB LAB': 'ທົດສອບຊັບ',
-      'EXT / IO': 'ເຊື່ອມຕໍ່'
+      ROUTING: 'ເສັ້ນທາງສຽງ'
     },
     audioQuick: {
       playDemo: 'ຫຼິ້ນບີດທົດສອບ',
