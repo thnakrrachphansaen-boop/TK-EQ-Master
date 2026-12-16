@@ -1275,7 +1275,7 @@ export default function App() {
           { id: 6, freq: 16000, gain: nextBands[28] ?? 0, q: 0.8, type: 'BELL', enabled: true }
         ];
     setParamPoints(nextParamPoints);
-    nextParamPoints.forEach((p, idx) => engine.updateParamPoint(idx, p));
+    engine.setParamPoints(nextParamPoints);
 
     // 4. Apply preset-defined sub-bass tuning only; preserve independent LOW/MID/HIGH trims.
     setSubBassDb(preset.mixer.subBassDb);
