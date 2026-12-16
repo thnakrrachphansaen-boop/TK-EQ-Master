@@ -1,182 +1,96 @@
-import React, { useEffect, useState } from 'react';
-import { Activity, AudioWaveform, Check, Radio, SlidersHorizontal, Volume2 } from 'lucide-react';
-import { TranslationDictionary } from '../../i18n/translations';
+import React, { useEffect } from 'react';
 
 interface StudioSplashIntroProps {
-  t: TranslationDictionary;
+  t?: unknown;
   onComplete: () => void;
 }
 
-const bootStages = [
-  { at: 0, label: 'POWERING THE CONTROL SURFACE' },
-  { at: 34, label: 'LOADING AUDIO PROCESSING INTERFACE' },
-  { at: 72, label: 'PREPARING THE MASTERING CONSOLE' },
-  { at: 100, label: 'STUDIO INTERFACE READY' }
-];
-
+/**
+ * One branded launch signature for the web surface.
+ * Android's native launch screen remains a static hand-off; this is the
+ * only animated intro, and it never touches the audio engine or playback.
+ */
 export const StudioSplashIntro: React.FC<StudioSplashIntroProps> = ({ onComplete }) => {
-  const [progress, setProgress] = useState(0);
-
   useEffect(() => {
-    const startedAt = Date.now();
-    const duration = 2600;
-    let finishTimer: number | undefined;
-
-    const timer = window.setInterval(() => {
-      const next = Math.min(100, Math.round(((Date.now() - startedAt) / duration) * 100));
-      setProgress(next);
-
-      if (next >= 100) {
-        window.clearInterval(timer);
-        finishTimer = window.setTimeout(onComplete, 420);
-      }
-    }, 32);
-
-    return () => {
-      window.clearInterval(timer);
-      if (finishTimer) window.clearTimeout(finishTimer);
-    };
+    const finish = window.setTimeout(onComplete, 2550);
+    return () => window.clearTimeout(finish);
   }, [onComplete]);
 
-  const stage = [...bootStages].reverse().find(item => progress >= item.at) ?? bootStages[0];
-
   return (
-    <div className="fixed inset-0 z-[100] isolate flex min-h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#07090b] px-4 py-6 text-[#e9e5dc] select-none">
+    <div
+      className="tk-signature-splash fixed inset-0 z-[100] isolate flex min-h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#050608] select-none"
+      role="presentation"
+      aria-label="TK EQ-Master"
+    >
       <style>{`
-        @keyframes tk-spectrum-rise {
-          0% { transform: scaleY(.18); opacity: .48; }
-          100% { transform: scaleY(1); opacity: 1; }
+        @keyframes tk-signature-in {
+          0% { opacity: 1; }
+          78% { opacity: 1; }
+          100% { opacity: 0; visibility: hidden; }
         }
-        @keyframes tk-light-sweep {
-          0% { transform: translateX(-130%) skewX(-18deg); opacity: 0; }
-          20% { opacity: .55; }
-          65% { opacity: .22; }
-          100% { transform: translateX(250%) skewX(-18deg); opacity: 0; }
+        @keyframes tk-ring-form {
+          0% { opacity: 0; transform: scale(.72) rotate(-32deg); }
+          22% { opacity: .28; }
+          68% { opacity: .92; transform: scale(1) rotate(0deg); }
+          100% { opacity: .72; transform: scale(1.025) rotate(8deg); }
         }
-        @keyframes tk-orbit {
+        @keyframes tk-ring-orbit {
           from { transform: rotate(0deg); }
           to { transform: rotate(360deg); }
         }
-        @keyframes tk-led-breathe {
-          0%, 100% { opacity: .45; box-shadow: 0 0 4px rgba(190,145,75,.25); }
-          50% { opacity: 1; box-shadow: 0 0 12px rgba(218,170,95,.75); }
+        @keyframes tk-logo-reveal {
+          0% { opacity: 0; transform: scale(.92); filter: brightness(.55) blur(5px); }
+          36% { opacity: 1; transform: scale(1); filter: brightness(1.12) blur(0); }
+          70% { filter: brightness(1.22) drop-shadow(0 0 22px rgba(205,171,116,.22)); }
+          100% { opacity: 1; transform: scale(1.015); filter: brightness(1.04); }
         }
+        @keyframes tk-metal-sweep {
+          0%, 22% { transform: translateX(-180%) skewX(-18deg); opacity: 0; }
+          34% { opacity: .0; }
+          52% { opacity: .82; }
+          74% { opacity: .12; }
+          100% { transform: translateX(180%) skewX(-18deg); opacity: 0; }
+        }
+        @keyframes tk-core-glow {
+          0%, 100% { opacity: .28; transform: scale(.82); }
+          55% { opacity: .82; transform: scale(1.08); }
+        }
+        .tk-signature-splash { animation: tk-signature-in 2.55s cubic-bezier(.4,0,.2,1) both; }
+        .tk-signature-ring { animation: tk-ring-form 1.8s cubic-bezier(.16,.75,.25,1) both; }
+        .tk-signature-orbit { animation: tk-ring-orbit 18s linear infinite; }
+        .tk-signature-logo { animation: tk-logo-reveal 1.55s cubic-bezier(.16,.75,.25,1) .18s both; }
+        .tk-signature-shine { animation: tk-metal-sweep 1.65s ease-in-out .42s both; }
+        .tk-signature-glow { animation: tk-core-glow 1.9s ease-in-out infinite; }
         @media (prefers-reduced-motion: reduce) {
-          .tk-motion { animation: none !important; transition: none !important; }
+          .tk-signature-splash, .tk-signature-ring, .tk-signature-orbit,
+          .tk-signature-logo, .tk-signature-shine, .tk-signature-glow {
+            animation-duration: .01ms !important;
+            animation-iteration-count: 1 !important;
+          }
         }
       `}</style>
 
-      {/* Restrained architectural background: graphite grid, soft titanium light and instrument rings. */}
-      <div className="pointer-events-none absolute inset-0 opacity-[.16]" style={{ backgroundImage: 'linear-gradient(rgba(180,155,115,.13) 1px, transparent 1px), linear-gradient(90deg, rgba(180,155,115,.13) 1px, transparent 1px)', backgroundSize: '44px 44px' }} />
-      <div className="pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[480px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(173,126,61,.13)_0%,rgba(173,126,61,.035)_42%,transparent_70%)]" />
-      <div className="pointer-events-none absolute -bottom-52 -right-28 h-[420px] w-[420px] rounded-full bg-[radial-gradient(circle,rgba(105,125,126,.10)_0%,transparent_68%)]" />
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[min(86vw,560px)] w-[min(86vw,560px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#b18a52]/[.09]" />
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[min(70vw,450px)] w-[min(70vw,450px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-[#b18a52]/[.10] tk-motion" style={{ animation: 'tk-orbit 48s linear infinite' }} />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(111,100,79,.13)_0%,rgba(20,22,24,.07)_34%,transparent_68%)]" />
+      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[min(78vw,520px)] w-[min(78vw,520px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#b69a6d]/10" />
+      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[min(66vw,440px)] w-[min(66vw,440px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-[#b69a6d]/[.12] tk-signature-orbit" />
 
-      <main className="relative z-10 w-full max-w-[470px] overflow-hidden rounded-[26px] border border-[#4a4438]/80 bg-[linear-gradient(145deg,rgba(29,31,32,.98),rgba(13,15,17,.99)_58%,rgba(9,11,13,.99))] shadow-[0_32px_100px_rgba(0,0,0,.78),inset_0_1px_0_rgba(255,255,255,.07)]">
-        <div className="h-[3px] w-full bg-[linear-gradient(90deg,transparent,#927448_18%,#e0bd7d_50%,#927448_82%,transparent)]" />
+      <div className="relative flex aspect-square w-[min(72vw,390px)] items-center justify-center">
+        <div className="tk-signature-glow pointer-events-none absolute inset-[12%] rounded-full bg-[radial-gradient(circle,rgba(197,159,99,.24)_0%,rgba(125,113,89,.08)_42%,transparent_72%)] blur-2xl" />
+        <div className="tk-signature-ring absolute inset-0 rounded-full p-[1.5px]" style={{ background: 'conic-gradient(from 10deg, transparent 0deg, rgba(177,145,95,.12) 48deg, rgba(235,211,165,.95) 112deg, rgba(125,105,75,.18) 178deg, transparent 236deg, rgba(202,174,126,.72) 306deg, transparent 360deg)', maskImage: 'radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 0.5px))', WebkitMaskImage: 'radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 0.5px))' }} />
+        <div className="tk-signature-ring absolute inset-[7%] rounded-full border border-[#c4a777]/25" />
+        <div className="tk-signature-ring absolute inset-[14%] rounded-full border border-[#e4d0a8]/[.13]" />
 
-        <div className="px-6 pb-6 pt-6 sm:px-8 sm:pb-7 sm:pt-7">
-          {/* Hardware identity plate */}
-          <header className="flex items-center justify-between gap-3 border-b border-white/[.08] pb-5">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#a88a5a]/60 bg-[linear-gradient(145deg,#30302c,#111416)] shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_5px_18px_rgba(0,0,0,.55)]">
-                <img src="/assets/aistudio/1797365044439_e389abaa.jpg" alt="TK EQ-Master" className="h-full w-full object-cover scale-[1.45]" />
-                <div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-white/10" />
-              </div>
-              <div className="min-w-0">
-                <div className="truncate font-display-console text-[17px] font-bold tracking-[.13em] text-[#eee8db]">TK EQ-MASTER</div>
-                <div className="mt-1 text-[8px] font-semibold tracking-[.25em] text-[#a98d61]">PROFESSIONAL AUDIO SYSTEM</div>
-              </div>
-            </div>
-            <div className="shrink-0 rounded-md border border-[#8f754e]/40 bg-[#9a7842]/[.09] px-2.5 py-1.5 text-[8px] font-bold tracking-[.18em] text-[#c6a875]">REFERENCE</div>
-          </header>
-
-          {/* Main studio title */}
-          <section className="pt-7 text-center">
-            <div className="mb-3 flex items-center justify-center gap-2 text-[8px] font-semibold tracking-[.32em] text-[#8c8980]">
-              <span className="h-px w-8 bg-[#8f754e]/60" />
-              PRECISION AUDIO ENGINE
-              <span className="h-px w-8 bg-[#8f754e]/60" />
-            </div>
-            <h1 className="font-display-console text-[clamp(27px,7vw,36px)] font-semibold leading-none tracking-[.12em] text-transparent bg-clip-text bg-[linear-gradient(180deg,#fff4d9_0%,#cbb58c_48%,#88704d_100%)]">
-              MASTER YOUR SOUND
-            </h1>
-            <p className="mt-3 text-[10px] tracking-[.10em] text-[#858780]">A refined control environment for critical listening</p>
-          </section>
-
-          {/* Spectrum analyzer in a recessed instrument window */}
-          <section className="relative mt-7 overflow-hidden rounded-xl border border-[#45443d] bg-[linear-gradient(180deg,#090c0d,#101414)] px-4 pb-4 pt-3 shadow-[inset_0_3px_12px_rgba(0,0,0,.9),0_1px_0_rgba(255,255,255,.04)]">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-[8px] font-bold tracking-[.22em] text-[#aaa18e]">
-                <Activity className="h-3 w-3 text-[#c29a5d]" />
-                FREQUENCY RESPONSE
-              </div>
-              <div className="text-[8px] tracking-[.16em] text-[#6d776e]">LIVE VISUAL</div>
-            </div>
-            <div className="relative flex h-[76px] items-end gap-[3px] overflow-hidden border-b border-[#9a875e]/25 pb-1">
-              <div className="pointer-events-none absolute inset-0 flex flex-col justify-between opacity-40">
-                <span className="border-t border-dashed border-[#6d756a]/40" />
-                <span className="border-t border-dashed border-[#6d756a]/40" />
-                <span className="border-t border-dashed border-[#6d756a]/40" />
-              </div>
-              {Array.from({ length: 36 }).map((_, index) => {
-                const height = 18 + Math.round((Math.abs(Math.sin(index * 1.71) * Math.cos(index * .37)) * 58) + ((index % 5) * 3));
-                const tone = index > 29 ? '#b77b4d' : index > 23 ? '#c49a5d' : '#8d9b83';
-                return (
-                  <span
-                    key={index}
-                    className="tk-motion relative z-[1] min-w-0 flex-1 origin-bottom rounded-t-[2px]"
-                    style={{ height: `${Math.min(height, 94)}%`, background: `linear-gradient(180deg,${tone},${tone}55)`, boxShadow: `0 0 7px ${tone}35`, animation: `tk-spectrum-rise ${620 + (index % 7) * 95}ms ease-in-out ${(index % 9) * -110}ms infinite alternate` }}
-                  />
-                );
-              })}
-              <div className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-[#f1d9a0]/[.08] to-transparent tk-motion" style={{ animation: 'tk-light-sweep 3.4s ease-in-out infinite' }} />
-            </div>
-            <div className="mt-2 flex justify-between text-[7px] tracking-[.12em] text-[#777b72]">
-              <span>20 Hz</span><span>100 Hz</span><span>1 kHz</span><span>10 kHz</span><span>20 kHz</span>
-            </div>
-          </section>
-
-          {/* Calm instrument-style startup status */}
-          <section className="mt-6">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span className="h-2 w-2 shrink-0 rounded-full bg-[#d3aa69] tk-motion" style={{ animation: 'tk-led-breathe 1.5s ease-in-out infinite' }} />
-                <span className="truncate text-[9px] font-semibold tracking-[.12em] text-[#c8b99e]">{stage.label}</span>
-              </div>
-              <span className="shrink-0 font-mono-console text-[11px] font-bold tabular-nums text-[#d7b77e]">{progress.toString().padStart(3, '0')}%</span>
-            </div>
-            <div className="relative mt-3 h-[5px] overflow-hidden rounded-full border border-[#4b463b] bg-[#080a0b] p-[1px]">
-              <div className="h-full rounded-full bg-[linear-gradient(90deg,#82704e,#d8b77b,#f0d9a9)] shadow-[0_0_12px_rgba(211,170,105,.42)] transition-[width] duration-100 ease-linear" style={{ width: `${progress}%` }} />
-            </div>
-            <div className="mt-2 flex justify-between text-[7px] tracking-[.14em] text-[#666a65]">
-              <span>INITIALIZE</span><span>CONFIGURE</span><span>READY</span>
-            </div>
-          </section>
-
-          {/* Hardware feature markings */}
-          <footer className="mt-6 grid grid-cols-3 divide-x divide-white/[.08] border-t border-white/[.08] pt-4">
-            <div className="flex flex-col items-center gap-1.5 px-1">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-[#b79a6c]" />
-              <span className="text-[7px] font-semibold tracking-[.15em] text-[#aaa394]">EQUALIZER</span>
-            </div>
-            <div className="flex flex-col items-center gap-1.5 px-1">
-              <Radio className="h-3.5 w-3.5 text-[#b79a6c]" />
-              <span className="text-[7px] font-semibold tracking-[.15em] text-[#aaa394]">SIGNAL TOOLS</span>
-            </div>
-            <div className="flex flex-col items-center gap-1.5 px-1">
-              <Volume2 className="h-3.5 w-3.5 text-[#b79a6c]" />
-              <span className="text-[7px] font-semibold tracking-[.15em] text-[#aaa394]">MASTER CONTROL</span>
-            </div>
-          </footer>
-          <div className="mt-5 flex items-center justify-center gap-2 text-[7px] tracking-[.22em] text-[#66675f]">
-            <Check className="h-3 w-3 text-[#9b9b79]" />
-            DESIGNED FOR PRECISION LISTENING
-          </div>
+        <div className="tk-signature-logo relative z-10 flex h-[58%] w-[58%] items-center justify-center overflow-hidden rounded-[24%] border border-[#b69b70]/35 bg-[linear-gradient(145deg,#25282a,#090b0d_68%)] p-[5%] shadow-[0_18px_70px_rgba(0,0,0,.8),inset_0_1px_0_rgba(255,255,255,.16)]">
+          <img
+            src="/assets/aistudio/1797365044439_e389abaa.jpg"
+            alt="TK EQ-Master"
+            className="h-full w-full object-contain"
+            draggable={false}
+          />
+          <div className="tk-signature-shine pointer-events-none absolute inset-y-[-25%] left-0 w-[42%] bg-[linear-gradient(90deg,transparent,rgba(255,245,220,.72),transparent)] blur-[2px]" />
+          <div className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/10" />
         </div>
-        <div className="h-[2px] w-full bg-[linear-gradient(90deg,transparent,#766044_50%,transparent)]" />
-      </main>
+      </div>
     </div>
   );
 };
