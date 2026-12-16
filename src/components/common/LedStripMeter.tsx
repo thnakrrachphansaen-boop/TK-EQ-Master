@@ -36,7 +36,7 @@ export const LedStripMeter: React.FC<LedStripMeterProps> = React.memo(({
 
   return (
     <div
-      className={`flex flex-col-reverse justify-between bg-[#07090C] border border-[#1B212C] rounded-[2px] shadow-inner pointer-events-none select-none ${
+      className={`console-led-track flex flex-col-reverse justify-between bg-[#07090C] border border-[#1B212C] rounded-[2px] shadow-inner pointer-events-none select-none ${
         slim ? 'w-[4px] p-[1px] gap-[1px]' : 'w-[7px] p-[1.5px] gap-[1.5px]'
       }`}
       style={height === 'full' ? { height: '100%' } : { height }}
