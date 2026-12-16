@@ -51,6 +51,8 @@ interface PersistedAppState {
   selectedPresetId: string;
   lVol: number;
   rVol: number;
+  inputTrimDb: number;
+  parametricMixPct: number;
   bandsL: number[];
   bandsR: number[];
   paramPoints: ParametricPoint[];
@@ -116,6 +118,8 @@ function loadPersistedAppState(): Partial<PersistedAppState> {
       selectedPresetId: typeof parsed.selectedPresetId === 'string' ? parsed.selectedPresetId : undefined,
       lVol: typeof parsed.lVol === 'number' ? clampNum(parsed.lVol, -18, 6, 0) : undefined,
       rVol: typeof parsed.rVol === 'number' ? clampNum(parsed.rVol, -18, 6, 0) : undefined,
+      inputTrimDb: typeof parsed.inputTrimDb === 'number' ? clampNum(parsed.inputTrimDb, -24, 12, 0) : undefined,
+      parametricMixPct: typeof parsed.parametricMixPct === 'number' ? clampNum(parsed.parametricMixPct, 0, 100, 100) : undefined,
       bandsL: sanitizeBands(parsed.bandsL),
       bandsR: sanitizeBands(parsed.bandsR),
       paramPoints: Array.isArray(parsed.paramPoints) && parsed.paramPoints.length > 0 ? parsed.paramPoints : undefined,
@@ -291,6 +295,8 @@ export default function App() {
   const [midTrimDb, setMidTrimDb] = useState<number>(() => savedInit.midTrimDb ?? 0);
   const [highTrimDb, setHighTrimDb] = useState<number>(() => savedInit.highTrimDb ?? 0);
   const [stereoWidth, setStereoWidth] = useState<number>(() => savedInit.stereoWidth ?? 100);
+  const [inputTrimDb, setInputTrimDb] = useState<number>(() => savedInit.inputTrimDb ?? 0);
+  const [parametricMixPct, setParametricMixPct] = useState<number>(() => savedInit.parametricMixPct ?? 100);
 
   // Real-Time Digital FX Bus State (persists across tabs, synced live to Web Audio FX bus)
   const [fxEnabled, setFxEnabled] = useState<boolean>(() => savedInit.fxEnabled ?? false);
@@ -643,6 +649,8 @@ export default function App() {
     selectedPresetId,
     lVol,
     rVol,
+    inputTrimDb,
+    parametricMixPct,
     bandsL,
     bandsR,
     paramPoints,
@@ -698,6 +706,8 @@ export default function App() {
     selectedPresetId,
     lVol,
     rVol,
+    inputTrimDb,
+    parametricMixPct,
     bandsL,
     bandsR,
     paramPoints,
@@ -1724,7 +1734,13 @@ export default function App() {
   };
 
   const handleFaderChange = (channelId: string, val: number) => {
-    if (channelId === 'low') {
+    if (channelId === 'input') {
+      setInputTrimDb(val);
+      engine.setInputTrim(val);
+    } else if (channelId === 'param') {
+      setParametricMixPct(val);
+      engine.setParametricMix(val);
+    } else if (channelId === 'low') {
       setLowTrimDb(val);
       engine.setMixerTone('low', val);
       recordSnapshot({ ...getCurrentStateSnapshot(), lowTrimDb: val }, false);
@@ -2006,6 +2022,8 @@ export default function App() {
               bassBoostGain,
               subsonicFreq,
               subBassDb,
+              inputTrimDb,
+              parametricMixPct,
               crossoverActive,
               crossoverFreq,
               parametricEnabled
