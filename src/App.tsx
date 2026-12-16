@@ -176,6 +176,14 @@ export default function App() {
 
   // Navigation & EQ Mode State
   const [activeTab, setActiveTab] = useState<ConsoleTab>(() => savedInit.activeTab ?? 'MIXER');
+  const mainContentRef = useRef<HTMLElement | null>(null);
+
+  // Reset the tab canvas to its top whenever the user changes console sections.
+  // This keeps the Console monitor deck (including SUB VU) visible instead of
+  // inheriting the previous tab's scroll position.
+  useEffect(() => {
+    if (mainContentRef.current) mainContentRef.current.scrollTop = 0;
+  }, [activeTab]);
   const tabHistoryRef = useRef<ConsoleTab[]>(
     savedInit.activeTab && savedInit.activeTab !== 'MIXER' ? ['MIXER', savedInit.activeTab] : ['MIXER']
   );
@@ -1861,7 +1869,7 @@ export default function App() {
       />
 
       {/* Main Tab View Canvas */}
-      <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain flex flex-col relative">
+      <main ref={mainContentRef} className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain flex flex-col relative">
         {activeTab === 'MIXER' && (
           <MixerView
             t={t}
