@@ -144,7 +144,6 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
       const queued = engine.enqueueSystemAudioPcm(event.pcm16, event.sampleRate || 48000, event.channels || 2);
       if (queued && (event.rms || 0) > 0.0008) {
         setSystemCaptureStatus((previous) => previous === 'capturing' ? previous : 'capturing');
-        setSystemCaptureMessage(c.systemCapturing);
       }
     }).then((handle) => { if (disposed) void handle.remove(); else handles.push(handle); }).catch(() => {});
     void SystemAudioCapture.addCaptureListener('systemAudioState', (event) => {
@@ -163,7 +162,7 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
       void SystemAudioCapture.stopSystemAudioCapture().catch(() => {});
       engine.stopSystemAudio();
     };
-  }, [c.systemCapturing, engine]);
+  }, [engine]);
 
   const refresh = useCallback(async () => {
     setChecking(true);
