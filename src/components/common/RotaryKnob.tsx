@@ -25,7 +25,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   unit = '',
   size = 'md',
   decimals = 1,
-  showSteppers = false,
+  showSteppers = true,
   accentColor = '#FF9800',
   onChange
 }) => {
