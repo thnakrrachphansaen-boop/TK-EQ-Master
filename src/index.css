@@ -483,3 +483,17 @@ input[type="range"].fader-vert-eq:focus-visible::-webkit-slider-thumb {
     transition-duration: 0.01ms !important;
   }
 }
+
+.app-safe-shell.console-chassis > main {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(73,95,124,.11), transparent 62%),
+    linear-gradient(180deg, rgba(8,12,18,.35), rgba(5,8,12,.82));
+}
+.console-header-hardware {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.075), transparent 28%, rgba(0,0,0,.18)),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.022) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #252f3d 0%, #151d28 55%, #0c1119 100%) !important;
+  border-bottom-color: #46566c !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.13), 0 4px 12px rgba(0,0,0,.72) !important;
+}
