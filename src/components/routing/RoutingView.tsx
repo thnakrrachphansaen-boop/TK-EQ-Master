@@ -3,6 +3,9 @@ import { Bluetooth, CircleHelp, LockKeyhole, RefreshCw, Router, ShieldCheck, Usb
 import { AudioHealthDiagnostics, AudioSourceKind, AbCompareMode } from '../../types/dsp';
 import { AudioDspPlugin, AudioRoutingStatus } from '../../plugins/audioDsp';
 import { SystemAudioCapture } from '../../plugins/systemAudioCapture';
+import { AudioDspEngine } from '../../services/audioDspEngine';
+import { LineInPanel } from '../common/LineInPanel';
+import { getTranslation } from '../../i18n/translations';
 
 type Language = 'th' | 'en' | 'lo';
 type Panel = 'guide' | 'privacy' | null;
