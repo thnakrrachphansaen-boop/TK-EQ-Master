@@ -2,6 +2,8 @@ name: Build TK EQ Android APK
 
 on:
   push:
+    branches: [ "main", "design/**" ]
+  pull_request:
     branches: [ "main" ]
   workflow_dispatch:
     inputs:
