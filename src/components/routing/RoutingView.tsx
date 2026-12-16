@@ -114,6 +114,12 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
   const dspLabel = !dspEnabled ? c.dspOff : diagnostics.dspGraphConnected ? c.dspOn : c.dspWaiting;
   const outputNames = deviceStatus.outputDevices.map((d) => d.name || d.kind);
   const inputNames = deviceStatus.inputDevices.map((d) => d.name || d.kind);
+  const bluetoothNames = [...deviceStatus.outputDevices, ...deviceStatus.inputDevices]
+    .filter((d) => /bluetooth|ble/i.test(d.kind))
+    .map((d) => d.name || d.kind);
+  const wiredUsbNames = [...deviceStatus.outputDevices, ...deviceStatus.inputDevices]
+    .filter((d) => /usb|wired|headset|headphone|aux|line/i.test(d.kind))
+    .map((d) => d.name || d.kind);
 
   const openPermissions = async () => {
     try { await AudioDspPlugin.openPermissionSettings(); } catch { /* host settings may be unavailable on web */ }
@@ -174,8 +180,8 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <DeviceCard icon={<Bluetooth className="w-4 h-4 text-sky-400" />} title={c.bluetooth} connected={deviceStatus.bluetoothConnected} devices={outputNames.filter((n) => /bluetooth|ble|a2dp|sco/i.test(n)).concat(inputNames.filter((n) => /bluetooth|ble|sco/i.test(n)))} />
-        <DeviceCard icon={<Usb className="w-4 h-4 text-amber-400" />} title={c.wired} connected={deviceStatus.wiredUsbConnected} devices={outputNames.concat(inputNames).filter((n) => /usb|wired|headset|headphone|aux|line/i.test(n))} />
+        <DeviceCard icon={<Bluetooth className="w-4 h-4 text-sky-400" />} title={c.bluetooth} connected={deviceStatus.bluetoothConnected} devices={bluetoothNames} />
+        <DeviceCard icon={<Usb className="w-4 h-4 text-amber-400" />} title={c.wired} connected={deviceStatus.wiredUsbConnected} devices={wiredUsbNames} />
         <section className="rounded-lg border border-[#293243] bg-[#121722] p-3 min-w-0">
           <div className="flex items-center gap-2 text-slate-200 text-xs font-bold mb-2"><Router className="w-4 h-4 text-emerald-400" />{c.activeOutput}</div>
           <p className="text-[10px] text-slate-300">{deviceStatus.outputRoute || c.routeUnknown}</p>
