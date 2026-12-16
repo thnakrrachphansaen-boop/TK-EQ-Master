@@ -136,7 +136,10 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     mixerLevels.inputTrimDb,
     mixerLevels.inputTrimEnabled,
     mixerLevels.parametricMixPct,
-    mixerLevels.toneEnabled,
+    mixerLevels.toneEnabled?.low,
+    mixerLevels.toneEnabled?.mid,
+    mixerLevels.toneEnabled?.high,
+    mixerLevels.toneEnabled?.subbass,
     mixerLevels.crossoverActive,
     mixerLevels.crossoverFreq
   ]);
