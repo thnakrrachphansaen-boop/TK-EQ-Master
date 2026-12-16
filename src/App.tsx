@@ -915,7 +915,6 @@ export default function App() {
         {activeTab === 'MIXER' && (
           <MixerView
             t={t}
-            language={language}
             levels={levels}
             fftData={fftData}
             rtaFftData={rtaFftData}
@@ -937,7 +936,6 @@ export default function App() {
             isMicActive={isMicActive}
             isAudioPlaying={isAudioPlaying}
             idlePhase={idlePhase}
-            onChangeLanguage={handleChangeLanguage}
             onToggleLimiter={handleToggleLimiter}
             onToggleLedBar={handleToggleLedBar}
             onToggleRtaOverlay={handleToggleRtaOverlay}

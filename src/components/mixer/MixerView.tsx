@@ -7,12 +7,8 @@ import { RotaryKnob } from '../common/RotaryKnob';
 import { Rta60Overlay } from '../common/Rta60Overlay';
 import { RtaSpeed } from '../../utils/rtaAnalyzer';
 import { AudioLevels } from '../../types/dsp';
-import {
-  LANGUAGE_OPTIONS,
-  LanguageCode,
-  TranslationDictionary
-} from '../../i18n/translations';
-import { Play, Pause, Upload, Globe } from 'lucide-react';
+import { TranslationDictionary } from '../../i18n/translations';
+import { Play, Pause, Upload } from 'lucide-react';
 
 interface MixerChannelData {
   id: string;
@@ -28,7 +24,6 @@ interface MixerChannelData {
 
 interface MixerViewProps {
   t: TranslationDictionary;
-  language: LanguageCode;
   levels: AudioLevels;
   fftData: Uint8Array<ArrayBuffer> | null;
   rtaFftData: Uint8Array<ArrayBuffer> | null;
@@ -50,7 +45,6 @@ interface MixerViewProps {
   isMicActive: boolean;
   isAudioPlaying: boolean;
   idlePhase: number;
-  onChangeLanguage: (lang: LanguageCode) => void;
   onToggleLimiter: () => void;
   onToggleLedBar: () => void;
   onToggleRtaOverlay: () => void;
@@ -64,7 +58,6 @@ interface MixerViewProps {
 
 export const MixerView: React.FC<MixerViewProps> = ({
   t,
-  language,
   levels,
   fftData,
   rtaFftData,
@@ -79,7 +72,6 @@ export const MixerView: React.FC<MixerViewProps> = ({
   isMicActive,
   isAudioPlaying,
   idlePhase,
-  onChangeLanguage,
   onToggleLimiter,
   onToggleLedBar,
   onToggleRtaOverlay,
@@ -193,7 +185,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
           </div>
         </div>
 
-        {/* Console Action Switches: Audio Source, HEAD, LIMITER, VU, RTA 60, LED BAR, Language Selector */}
+        {/* Console Action Switches: Audio Source, HEAD, LIMITER, VU, RTA 60, LED BAR */}
         <div className="flex items-center gap-1.5 shrink-0">
           <input
             ref={fileInputRef}
@@ -309,23 +301,6 @@ export const MixerView: React.FC<MixerViewProps> = ({
             />
             LED BAR
           </button>
-
-          {/* Language Selector in MIXER Sub-bar */}
-          <div className="flex items-center bg-[#090C10] border border-[#2A3242] rounded px-1.5 py-0.5 shrink-0">
-            <Globe className="w-2.5 h-2.5 text-amber-400 mr-1 shrink-0" />
-            <select
-              aria-label={t.headerStatus.languageLabel}
-              value={language}
-              onChange={(e) => onChangeLanguage(e.target.value as LanguageCode)}
-              className="bg-transparent text-slate-100 text-[10px] font-ui-i18n font-medium focus:outline-none cursor-pointer py-0.5"
-            >
-              {LANGUAGE_OPTIONS.map((opt) => (
-                <option key={opt.code} value={opt.code} className="bg-[#12151B] text-slate-100">
-                  {opt.flag} {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
       </div>
 
