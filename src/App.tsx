@@ -827,8 +827,8 @@ export default function App() {
       }
 
       const audioActive = engine.isAudioPlaying() || engine.isMicActive() || engine.isLineInActive();
-      // Run the band-limited L/R RMS + peak tap on every RAF; React publishes at the normal UI cadence.
-      const currentSubBassLevels = engine.getSubBassLevels(audioActive);
+      // Keep audio-thread work independent from display refresh. The SUB VU analyser
+      // is sampled only when the UI meter frame is due (about 24 Hz during playback).
       if (audioActive) {
         settleFramesRef.current = 40;
       }
@@ -850,6 +850,7 @@ export default function App() {
           }
 
           const currentLevels = engine.getAudioLevels();
+          const currentSubBassLevels = engine.getSubBassLevels(audioActive);
           setLevels(currentLevels);
           setSubBassLevels(currentSubBassLevels);
           setIsAudioPlaying(engine.isAudioPlaying());
