@@ -53,6 +53,10 @@ export default function App() {
   const [masterDspOn, setMasterDspOn] = useState<boolean>(true);
   const [linkLR, setLinkLR] = useState<boolean>(true);
 
+  // Professional startup intro; stable callback prevents the meter loop from restarting its timer.
+  const [showSplash, setShowSplash] = useState<boolean>(true);
+  const handleSplashComplete = useCallback(() => setShowSplash(false), []);
+
   // Workflow & Safety Feature 1: A/B Bypass Compare
   const [abCompareMode, setAbCompareMode] = useState<AbCompareMode>('A');
 
@@ -854,6 +858,7 @@ export default function App() {
       onClick={() => engine.initContext()}
       className="flex flex-col h-[100dvh] min-h-[100dvh] w-[100vw] max-w-[100vw] m-0 p-0 bg-[#090b0f] text-slate-100 overflow-hidden font-mono-console select-none relative pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
     >
+      {showSplash && <StudioSplashIntro t={t} onComplete={handleSplashComplete} />}
       {/* Landscape Orientation Recommendation for Mobile Portrait */}
       {isPortrait && !dismissPortraitWarning && (
         <div className="bg-amber-500/20 border-b border-amber-500/60 px-3 py-1.5 flex items-center justify-between text-xs text-amber-300 z-50 font-ui-i18n">
