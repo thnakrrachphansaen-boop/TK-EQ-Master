@@ -37,7 +37,13 @@ const copy = {
     guideWarning: 'การแสดงว่าพบอุปกรณ์ไม่ได้รับประกันว่าแอปหรือ Android กำลังส่งเสียงไปยังอุปกรณ์นั้น ระบบนี้ไม่เปลี่ยนเส้นทางเสียงของ Android ให้อัตโนมัติ',
     privacyTitle: 'ข้อมูลและความเป็นส่วนตัว', privacyText: 'หน้านี้อ่านสถานะอุปกรณ์เสียงที่ Android เปิดเผย และสถานะ DSP ภายในแอปเท่านั้น การตั้งค่าแอปเก็บใน localStorage ตามระบบเดิม การเปิดอินพุตสดต้องใช้สิทธิ์ไมโครโฟน และเสียงจะเข้าสู่เส้นทางประมวลผลของแอปเมื่อผู้ใช้เปิดโหมดรับเสียงเอง',
     close: 'ปิด', native: 'Android Native', browser: 'Browser', checking: 'กำลังตรวจสอบ…', routeUnknown: 'ไม่สามารถยืนยันอุปกรณ์ปลายทางที่กำลังใช้งานได้',
-    graphConnected: 'DSP Graph เชื่อมต่อ', graphWaiting: 'DSP Graph ยังไม่พร้อม', status: 'สถานะ', inputDetected: 'อินพุตที่ตรวจพบ', outputDetected: 'เอาต์พุตที่ตรวจพบ'
+    graphConnected: 'DSP Graph เชื่อมต่อ', graphWaiting: 'DSP Graph ยังไม่พร้อม', status: 'สถานะ', inputDetected: 'อินพุตที่ตรวจพบ', outputDetected: 'เอาต์พุตที่ตรวจพบ',
+    systemAudio: 'เสียงจากแอปอื่น / ระบบ', systemStart: 'ขออนุญาตรับเสียงระบบ', systemStop: 'หยุดรับเสียงระบบ',
+    systemIdle: 'ยังไม่ได้เริ่มจับเสียง', systemRequesting: 'กำลังขออนุญาตจาก Android…',
+    systemWaiting: 'อนุญาตแล้ว • กำลังรอสัญญาณเสียงที่ระบบอนุญาตให้จับ', systemCapturing: 'รับสัญญาณเสียงจากระบบจริง',
+    systemUnsupported: 'ใช้ได้เฉพาะ APK บน Android 10 ขึ้นไป ไม่รองรับ Browser',
+    systemBlocked: 'ยังไม่พบสัญญาณเสียงที่จับได้ แอปต้นทางอาจปิดกั้นด้วย DRM/นโยบายแอป หรือยังไม่มีเสียงเล่น',
+    systemPermissionDenied: 'ไม่ได้รับอนุญาต MediaProjection จึงยังไม่เริ่มจับเสียง'
   },
   en: {
     title: 'Routing', subtitle: 'Live signal and hardware status reported by the runtime',
@@ -54,7 +60,13 @@ const copy = {
     guideWarning: 'Detecting a connected device does not guarantee that the app or Android is currently routing audio to it. This screen does not force Android system audio routing.',
     privacyTitle: 'Info & Privacy', privacyText: 'This screen reads only audio-device information exposed by Android and the app’s DSP runtime state. App preferences remain in localStorage as before. Live input requires microphone permission and enters the app processing chain only after the user explicitly starts the input mode.',
     close: 'Close', native: 'Android Native', browser: 'Browser', checking: 'Checking…', routeUnknown: 'The currently selected output device cannot be confirmed',
-    graphConnected: 'DSP graph connected', graphWaiting: 'DSP graph not ready', status: 'Status', inputDetected: 'Detected inputs', outputDetected: 'Detected outputs'
+    graphConnected: 'DSP graph connected', graphWaiting: 'DSP graph not ready', status: 'Status', inputDetected: 'Detected inputs', outputDetected: 'Detected outputs',
+    systemAudio: 'System / Other App Audio', systemStart: 'Request system audio access', systemStop: 'Stop system capture',
+    systemIdle: 'Capture not started', systemRequesting: 'Requesting Android consent…',
+    systemWaiting: 'Permission granted • waiting for audio the source app allows Android to capture', systemCapturing: 'Receiving live system audio',
+    systemUnsupported: 'Available only in the Android 10+ APK; not supported in a browser',
+    systemBlocked: 'No capturable signal detected. The source app may block capture due to DRM/app policy, or no media may be playing.',
+    systemPermissionDenied: 'MediaProjection permission was not granted; capture did not start.'
   },
   lo: {
     title: 'ເສັ້ນທາງສຽງ', subtitle: 'ສະຖານະສັນຍານ ແລະ ອຸປະກອນຈາກລະບົບຈິງ',
