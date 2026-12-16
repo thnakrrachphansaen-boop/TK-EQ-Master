@@ -52,6 +52,9 @@ interface PersistedAppState {
   lVol: number;
   rVol: number;
   inputTrimDb: number;
+  inputTrimEnabled: boolean;
+  parametricEnabled: boolean;
+  toneChannelEnabled: { low: boolean; mid: boolean; high: boolean; subbass: boolean };
   parametricMixPct: number;
   bandsL: number[];
   bandsR: number[];
@@ -119,6 +122,14 @@ function loadPersistedAppState(): Partial<PersistedAppState> {
       lVol: typeof parsed.lVol === 'number' ? clampNum(parsed.lVol, -18, 6, 0) : undefined,
       rVol: typeof parsed.rVol === 'number' ? clampNum(parsed.rVol, -18, 6, 0) : undefined,
       inputTrimDb: typeof parsed.inputTrimDb === 'number' ? clampNum(parsed.inputTrimDb, -24, 12, 0) : undefined,
+      inputTrimEnabled: typeof parsed.inputTrimEnabled === 'boolean' ? parsed.inputTrimEnabled : undefined,
+      parametricEnabled: typeof parsed.parametricEnabled === 'boolean' ? parsed.parametricEnabled : undefined,
+      toneChannelEnabled: parsed.toneChannelEnabled && typeof parsed.toneChannelEnabled === 'object' ? {
+        low: typeof parsed.toneChannelEnabled.low === 'boolean' ? parsed.toneChannelEnabled.low : true,
+        mid: typeof parsed.toneChannelEnabled.mid === 'boolean' ? parsed.toneChannelEnabled.mid : true,
+        high: typeof parsed.toneChannelEnabled.high === 'boolean' ? parsed.toneChannelEnabled.high : true,
+        subbass: typeof parsed.toneChannelEnabled.subbass === 'boolean' ? parsed.toneChannelEnabled.subbass : true
+      } : undefined,
       parametricMixPct: typeof parsed.parametricMixPct === 'number' ? clampNum(parsed.parametricMixPct, 0, 100, 100) : undefined,
       bandsL: sanitizeBands(parsed.bandsL),
       bandsR: sanitizeBands(parsed.bandsR),
@@ -283,8 +294,8 @@ export default function App() {
   const [compAttackMs, setCompAttackMs] = useState<number>(() => savedInit.compAttackMs ?? 30);
   const [crossoverActive, setCrossoverActive] = useState<boolean>(() => savedInit.crossoverActive ?? false);
   const [crossoverFreq, setCrossoverFreq] = useState<number>(() => savedInit.crossoverFreq ?? 120);
-  const [parametricEnabled, setParametricEnabled] = useState<boolean>(true);
-  const [toneChannelEnabled, setToneChannelEnabled] = useState({ low: true, mid: true, high: true, subbass: true });
+  const [parametricEnabled, setParametricEnabled] = useState<boolean>(() => savedInit.parametricEnabled ?? true);
+  const [toneChannelEnabled, setToneChannelEnabled] = useState(() => savedInit.toneChannelEnabled ?? { low: true, mid: true, high: true, subbass: true });
   const [subsonicFreq, setSubsonicFreq] = useState<number>(() => savedInit.subsonicFreq ?? 20);
   const [bassBoostEnabled, setBassBoostEnabled] = useState<boolean>(
     () => savedInit.bassBoostEnabled ?? ((savedInit.bassBoostGain ?? 0) > 0)
@@ -297,7 +308,7 @@ export default function App() {
   const [highTrimDb, setHighTrimDb] = useState<number>(() => savedInit.highTrimDb ?? 0);
   const [stereoWidth, setStereoWidth] = useState<number>(() => savedInit.stereoWidth ?? 100);
   const [inputTrimDb, setInputTrimDb] = useState<number>(() => savedInit.inputTrimDb ?? 0);
-  const [inputTrimEnabled, setInputTrimEnabled] = useState<boolean>(true);
+  const [inputTrimEnabled, setInputTrimEnabled] = useState<boolean>(() => savedInit.inputTrimEnabled ?? true);
   const [parametricMixPct, setParametricMixPct] = useState<number>(() => savedInit.parametricMixPct ?? 100);
 
   useEffect(() => {
@@ -661,6 +672,9 @@ export default function App() {
     lVol,
     rVol,
     inputTrimDb,
+    inputTrimEnabled,
+    parametricEnabled,
+    toneChannelEnabled,
     parametricMixPct,
     bandsL,
     bandsR,
@@ -718,6 +732,9 @@ export default function App() {
     lVol,
     rVol,
     inputTrimDb,
+    inputTrimEnabled,
+    parametricEnabled,
+    toneChannelEnabled,
     parametricMixPct,
     bandsL,
     bandsR,
