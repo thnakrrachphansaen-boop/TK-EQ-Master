@@ -1234,6 +1234,7 @@ export default function App() {
     echoFeedback?: number;
     fxMix?: number;
   }) => {
+    setSelectedPresetId('custom');
     void engine.initContext();
     setFxPreset('CUSTOM');
     if (typeof patch.reverbTime === 'number') setReverbTime(patch.reverbTime);
@@ -1752,7 +1753,7 @@ export default function App() {
   };
 
   const handleFaderChange = (channelId: string, val: number) => {
-    if (channelId !== 'input') setSelectedPresetId('custom');
+    setSelectedPresetId('custom');
     if (channelId === 'input') {
       setInputTrimDb(val);
       engine.setInputTrim(val);
@@ -1785,7 +1786,7 @@ export default function App() {
   };
 
   const handleConsoleChannelToggle = (channelId: string, enabled: boolean) => {
-    if (channelId !== 'input') setSelectedPresetId('custom');
+    setSelectedPresetId('custom');
     if (channelId === 'input') {
       setInputTrimEnabled(enabled);
       engine.setInputTrimEnabled(enabled);
