@@ -3,7 +3,9 @@ import React, { useEffect, useRef } from 'react';
 interface AnalogVuMeterProps {
   channel: 'L' | 'R';
   needlePosition: number; // 0 to 100%
-  dbValue: number; // -60 to +6 dB
+  dbValue: number; // displayed dBFS
+  title?: string;
+  peakDb?: number;
   width?: number;
   height?: number;
 }
@@ -12,6 +14,8 @@ export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = React.memo(({
   channel,
   needlePosition,
   dbValue,
+  title = 'VU',
+  peakDb,
   width = 170,
   height = 95
 }) => {
@@ -47,7 +51,7 @@ export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = React.memo(({
         shaftLineRef.current.setAttribute('stroke', pos > 79 ? '#FCA5A5' : '#E2E8F0');
       }
       if (overloadLedRef.current) {
-        overloadLedRef.current.setAttribute('fill-opacity', pos > 78 ? '0.95' : '0.18');
+        overloadLedRef.current.setAttribute('fill-opacity', peakDb !== undefined ? (peakDb >= 0 ? '0.98' : '0.12') : (pos > 78 ? '0.95' : '0.18'));
       }
     };
 
@@ -119,7 +123,7 @@ export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = React.memo(({
           {channel}
         </span>
         <span className="text-[9px] font-bold tracking-widest text-[#B39352] uppercase font-display-console">
-          VU
+          {title}
         </span>
         <span className="text-[9px] font-mono-console text-slate-400 tabular-nums">
           {dbValue > -55 ? `${dbValue.toFixed(1)} dB` : '-∞'}
@@ -174,7 +178,7 @@ export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = React.memo(({
           cy="18"
           r="2.4"
           fill="#EF4444"
-          fillOpacity={clampedTarget > 78 ? '0.95' : '0.18'}
+          fillOpacity={peakDb !== undefined ? (peakDb >= 0 ? '0.98' : '0.12') : (clampedTarget > 78 ? '0.95' : '0.18')}
         />
 
         {/* 100% Mark / 0 VU Line */}
