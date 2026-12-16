@@ -1755,7 +1755,7 @@ export default function App() {
       engine.setCrossover(crossoverFreq, enabled ? 'LOWPASS' : 'BYPASS');
       recordSnapshot({ ...getCurrentStateSnapshot(), crossoverActive: enabled }, true);
     } else if (channelId === 'low' || channelId === 'mid' || channelId === 'high' || channelId === 'subbass') {
-      engine.setMixerToneEnabled(channelId, enabled);
+      engine.setMixerToneEnabled(channelId as 'low' | 'mid' | 'high' | 'subbass', enabled);
     } else if (channelId === 'bass') {
       handleUpdateBassBoost(bassBoostFreq, bassBoostGain, enabled);
     } else if (channelId === 'subsonic') {
