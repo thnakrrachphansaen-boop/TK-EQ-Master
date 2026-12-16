@@ -423,7 +423,7 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = ({
 
   return (
     <div
-      className={`flex flex-col rounded-md border overflow-hidden select-none transition-colors ${containerSurfaceClass} ${
+      className={`console-spectrum-panel flex flex-col rounded-md border overflow-hidden select-none transition-colors ${containerSurfaceClass} ${
         isOverlay
           ? expanded
             ? 'absolute inset-2 z-20'
