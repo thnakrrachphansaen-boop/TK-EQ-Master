@@ -54,7 +54,9 @@ class AudioDspPlugin : Plugin() {
     override fun load() {
         super.load()
         Log.d(TAG, "AudioDspPlugin loaded into Capacitor bridge")
-        initAudioEffects()
+        // Do not attach Android AudioEffect instances to global session 0.
+        // Internal Player and captured USB/Line-In audio are processed by the single Web Audio DSP graph.
+        // Global session-0 effects would create a second, device-dependent DSP chain and double-process output.
     }
 
     private fun initAudioEffects() {
