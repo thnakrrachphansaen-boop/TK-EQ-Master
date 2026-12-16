@@ -1157,22 +1157,27 @@ export default function App() {
   };
 
   // Presets Application with full AudioPreset schema (30-band L/R + Parametric + Mixer + Dynamics + Spatial)
-  // Preserves user's current L VOL / R VOL sliders
+  // Presets Application with full AudioPreset schema (30-band L/R + Parametric + Mixer + Dynamics + Spatial + FX)
+  // Preserves user's current L VOL / R VOL sliders and engages DSP with real-time auditioning
   const handleApplyPreset = (preset: AudioPreset) => {
+    // 1. Ensure Master DSP is actively engaged and in tuned Mode A
+    setMasterDspOn(true);
+    engine.setMasterDsp(true);
+    setAbCompareMode('A');
+    engine.setAbCompareMode('A');
+
     setSelectedPresetId(preset.id);
     const nextBands = [...preset.eq30Bands];
     setBandsL(nextBands);
     setBandsR([...nextBands]);
     setLinkLR(preset.linkLR);
 
-    // Apply all 30 EQ bands (L & R) to Web Audio DSP and Native Android Capacitor plugin
-    nextBands.forEach((g, idx) => {
-      engine.setBandGain('BOTH', idx, g);
-    });
+    // 2. Apply all 30 EQ bands atomically to Web Audio filters and Native Android plugin
+    engine.setAllBands('BOTH', nextBands);
     AudioDspPlugin.setAllBands({ channel: 'L', gains: nextBands });
     AudioDspPlugin.setAllBands({ channel: 'R', gains: nextBands });
 
-    // Update Parametric EQ points & curves in real time
+    // 3. Update Parametric EQ points & curves in real time
     const nextParamPoints: ParametricPoint[] = preset.parametricPoints
       ? JSON.parse(JSON.stringify(preset.parametricPoints))
       : [
@@ -1186,7 +1191,7 @@ export default function App() {
     setParamPoints(nextParamPoints);
     nextParamPoints.forEach((p, idx) => engine.updateParamPoint(idx, p));
 
-    // Update Mixer levels in real time (keeping user L VOL / R VOL untouched)
+    // 4. Update Mixer tone levels in real time (keeping user L VOL / R VOL untouched)
     setLowTrimDb(preset.mixer.lowDb);
     setMidTrimDb(preset.mixer.midDb);
     setHighTrimDb(preset.mixer.highDb);
@@ -1216,7 +1221,7 @@ export default function App() {
     engine.setLimiterEnabled(preset.mixer.limiterEnabled);
     AudioDspPlugin.setLimiter({ enabled: preset.mixer.limiterEnabled });
 
-    // Dynamics parameters
+    // 5. Dynamics parameters
     setMbcEnabled(preset.dynamics.mbcEnabled);
     setCompThreshold(preset.dynamics.thresholdDb);
     setCompRatio(preset.dynamics.ratio);
@@ -1238,7 +1243,7 @@ export default function App() {
       release: 250
     });
 
-    // Spatial parameters
+    // 6. Spatial parameters
     const width = preset.spatial.enabled ? 100 + preset.spatial.widthPct : 100;
     setStereoWidth(width);
     engine.setStereoWidth(width);
@@ -1247,7 +1252,38 @@ export default function App() {
       strength: (width / 200) * 1000
     });
 
-    // Record immediate snapshot in undo history
+    // 7. FX bus parameters if defined in preset
+    if (preset.fx) {
+      const virt = typeof preset.fx.virtualizerEnabled === 'boolean' ? preset.fx.virtualizerEnabled : virtualizerEnabled;
+      setVirtualizerEnabled(virt);
+      setFxEnabled(preset.fx.enabled);
+      setFxPreset(preset.fx.preset);
+      setReverbTime(preset.fx.reverbTime);
+      setEchoDelay(preset.fx.echoDelayMs);
+      setEchoFeedback(preset.fx.echoFeedbackPct);
+      setFxMix(preset.fx.fxMixPct);
+      engine.setFxState({
+        enabled: preset.fx.enabled,
+        virtualizerEnabled: virt,
+        preset: preset.fx.preset,
+        reverbTime: preset.fx.reverbTime,
+        echoDelayMs: preset.fx.echoDelayMs,
+        echoFeedbackPct: preset.fx.echoFeedbackPct,
+        fxMixPct: preset.fx.fxMixPct
+      });
+    }
+
+    // 8. Resume AudioContext and trigger instant audition if not currently playing
+    void engine.initContext().then(() => {
+      if (!engine.isAudioPlaying()) {
+        const auditionType = preset.category === 'Outdoor' || preset.id === 'factory-dance-edm' ? 'edm' : 'groove';
+        void engine.playAuditionTrack(auditionType).then(() => {
+          setIsAudioPlaying(true);
+        }).catch(() => {});
+      }
+    });
+
+    // 9. Record immediate snapshot in undo history
     recordSnapshot(
       {
         bandsL: nextBands,
@@ -1272,6 +1308,45 @@ export default function App() {
       true
     );
   };
+
+  const [longThrowMode, setLongThrowMode] = useState<'OFF' | 'NEAR' | 'MID' | 'FAR'>('OFF');
+
+  const handleUpdateLongThrow = useCallback((mode: 'OFF' | 'NEAR' | 'MID' | 'FAR') => {
+    setLongThrowMode(mode);
+    const boost = mode === 'FAR' ? 4.5 : mode === 'MID' ? 3.0 : mode === 'NEAR' ? 1.5 : 0.0;
+    setBandsL((prev) => {
+      const next = [...prev];
+      for (let i = 26; i < 30; i++) {
+        next[i] = Math.min(12, 0 + boost);
+      }
+      return next;
+    });
+    setBandsR((prev) => {
+      const next = [...prev];
+      for (let i = 26; i < 30; i++) {
+        next[i] = Math.min(12, 0 + boost);
+      }
+      return next;
+    });
+    for (let i = 26; i < 30; i++) {
+      engine.setBandGain('BOTH', i, boost);
+    }
+    recordSnapshot({ ...getCurrentStateSnapshot() }, false);
+  }, [engine, getCurrentStateSnapshot]);
+
+
+
+  const handleToggleAudition = async () => {
+    await engine.initContext();
+    if (engine.isAudioPlaying()) {
+      engine.stopAudio();
+      setIsAudioPlaying(false);
+    } else {
+      await engine.playAuditionTrack('groove');
+      setIsAudioPlaying(true);
+    }
+  };
+
 
   const handleResetBands = () => {
     const zeroBands = new Array(30).fill(0);
@@ -1327,6 +1402,15 @@ export default function App() {
       setSharedLoadToast((prev) => (prev === msg ? null : prev));
     }, durationMs);
   }, []);
+
+  const handleSelectEnvironment = useCallback((presetId: string) => {
+    const found = presets.find((p) => p.id === presetId);
+    if (found) {
+      setSelectedPresetId(found.id);
+      handleApplyPreset(found);
+      showAppToast(t.presets.toastApplied(found.name), 3000);
+    }
+  }, [presets, handleApplyPreset, showAppToast, t.presets]);
 
   const handleApplyDecodedConfig = useCallback((decoded: DecodedDspConfig) => {
     handleApplyPreset(decoded.preset);
@@ -1811,6 +1895,11 @@ export default function App() {
             onToggleBassBoost={handleToggleBassBoost}
             onUpdateBassBoost={handleUpdateBassBoost}
             onUpdateSubsonic={handleUpdateSubsonic}
+            longThrowMode={longThrowMode}
+            limiterReductionDb={diagnostics.limiterReductionDb}
+            activePresetId={selectedPresetId}
+            onChangeLongThrow={handleUpdateLongThrow}
+            onSelectEnvironment={handleSelectEnvironment}
           />
         )}
 
@@ -1934,6 +2023,8 @@ export default function App() {
             t={t}
             presets={presets}
             activePresetId={selectedPresetId}
+            isAudioPlaying={isAudioPlaying}
+            onToggleAudition={handleToggleAudition}
             qrModalOpen={presetsQrOpen}
             importDialogOpen={presetsImportOpen}
             onSetQrModalOpen={setPresetsQrOpen}

@@ -240,9 +240,9 @@ export const Eq30View: React.FC<Eq30ViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-[320px] h-full w-full bg-[#0B0D10] p-2 gap-2">
+    <div className="flex flex-col flex-1 min-h-0 h-full w-full bg-[#0B0D10] p-1.5 sm:p-2 landscape:p-1 gap-1.5 landscape:gap-1">
       {/* Sub-toolbar */}
-      <div className="flex flex-wrap items-center justify-between px-3 py-1.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-2 shrink-0">
+      <div className="flex flex-wrap items-center justify-between px-2.5 sm:px-3 py-1 landscape:py-0.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-1.5 shrink-0">
         {/* Left: Band Mode Selectors */}
         <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
           <span className="text-[10px] font-bold text-slate-300 tracking-wider mr-1 font-display-console whitespace-nowrap shrink-0">
@@ -317,7 +317,7 @@ export const Eq30View: React.FC<Eq30ViewProps> = ({
       </div>
 
       {/* Main Equalizer Rack: L VOL on left, 30-band matrix in center, R VOL on right */}
-      <div className="flex-1 min-h-0 flex items-stretch gap-2 overflow-hidden">
+      <div className="flex-1 min-h-0 flex items-stretch gap-1.5 sm:gap-2 overflow-hidden">
         {/* Left Master Fader: L VOL */}
         <div className="shrink-0 flex items-stretch h-full">
           <VerticalFader
@@ -339,7 +339,7 @@ export const Eq30View: React.FC<Eq30ViewProps> = ({
         </div>
 
         {/* Center: Scrollable Matrix containing Row 1 (L) and Row 2 (R) */}
-        <div className="flex-1 min-w-0 h-full flex flex-col gap-1.5 bg-[#090B0E] border border-[#2A2F3A] rounded-md p-2 overflow-x-auto overflow-y-hidden shadow-inner">
+        <div className="flex-1 min-w-0 h-full flex flex-col gap-1 bg-[#090B0E] border border-[#2A2F3A] rounded-md p-1.5 landscape:p-1 overflow-x-auto overflow-y-hidden shadow-inner">
           {renderChannelRow('L')}
           {renderChannelRow('R')}
         </div>

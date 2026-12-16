@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { AudioPreset, BUILTIN_PRESETS, ParametricPoint, PresetCategory } from '../../types/dsp';
 import { FrequencyGraph } from '../common/FrequencyGraph';
 import { TranslationDictionary } from '../../i18n/translations';
-import { Check, Download, Trash2, RotateCcw, Share2, Upload, QrCode } from 'lucide-react';
+import { Check, Download, Trash2, RotateCcw, Share2, Upload, QrCode, Play, Square, Volume2 } from 'lucide-react';
 import { PresetQrModal } from './PresetQrModal';
 import {
   DecodedDspConfig,
@@ -14,6 +14,8 @@ interface PresetsViewProps {
   t: TranslationDictionary;
   presets: AudioPreset[];
   activePresetId?: string;
+  isAudioPlaying?: boolean;
+  onToggleAudition?: () => void;
   qrModalOpen?: boolean;
   importDialogOpen?: boolean;
   onSetQrModalOpen?: (open: boolean) => void;
@@ -59,6 +61,8 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
   t,
   presets,
   activePresetId,
+  isAudioPlaying = false,
+  onToggleAudition,
   qrModalOpen: controlledQrOpen,
   importDialogOpen: controlledImportOpen,
   onSetQrModalOpen,
@@ -454,15 +458,46 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
               </div>
             )}
 
-            {/* Apply Button */}
-            <button
-              type="button"
-              onClick={handleApply}
-              className="w-full py-2 px-3 bg-gradient-to-r from-cyan-900 to-cyan-700 hover:from-cyan-800 hover:to-cyan-600 text-cyan-50 border border-cyan-500 font-ui-i18n font-bold text-xs rounded shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99]"
-            >
-              <Check className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.presets.applyPreset}</span>
-            </button>
+            {/* Action Row: Apply Preset + Instant Audition */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mb-1">
+              <button
+                type="button"
+                onClick={handleApply}
+                className="py-2 px-3 bg-gradient-to-r from-cyan-900 to-cyan-700 hover:from-cyan-800 hover:to-cyan-600 text-cyan-50 border border-cyan-500 font-ui-i18n font-bold text-xs rounded shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99]"
+              >
+                <Check className="w-3.5 h-3.5 shrink-0 text-cyan-300" />
+                <span>{t.presets.applyPreset}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (onToggleAudition) {
+                    onToggleAudition();
+                  } else {
+                    handleApply();
+                  }
+                }}
+                className={`py-2 px-3 border font-ui-i18n font-bold text-xs rounded shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] ${
+                  isAudioPlaying
+                    ? 'bg-gradient-to-r from-emerald-950 to-emerald-800 hover:from-emerald-900 hover:to-emerald-700 text-emerald-200 border-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.3)]'
+                    : 'bg-[#141C26] hover:bg-[#1A2533] text-amber-300 hover:text-amber-200 border-amber-600/70'
+                }`}
+              >
+                {isAudioPlaying ? (
+                  <>
+                    <Square className="w-3 h-3 fill-emerald-400 text-emerald-400 shrink-0" />
+                    <span>{t.presets.auditionStop}</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
+                    <span>{t.presets.auditionPreset}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
           </div>
 
           {/* Bottom Sub-buttons */}

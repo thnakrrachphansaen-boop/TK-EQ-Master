@@ -127,6 +127,10 @@ export interface TranslationDictionary {
     toastInvalidJson: string;
     defaultCustomDesc: string;
     defaultImportedDesc: string;
+    auditionPreset: string;
+    auditionPlaying: string;
+    auditionStop: string;
+    toastAuditionStarted: (name: string) => string;
     qrShareBtn: string;
     qrModalTitle: string;
     qrModalSubtitle: string;
@@ -205,6 +209,19 @@ export interface TranslationDictionary {
     subsonicFilter: string;
     subsonicOff: string;
     peakProtected: string;
+  };
+  outdoorPro: {
+    panelTitle: string;
+    subtitle: string;
+    longThrow: string;
+    off: string;
+    near: string;
+    mid: string;
+    far: string;
+    subsonicHpf: string;
+    limiter: string;
+    gainReduction: string;
+    envSwitcher: string;
   };
   navigation: {
     exitPrompt: string;
@@ -335,6 +352,10 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       toastInvalidJson: 'ไม่สามารถอ่านโค้ด JSON ได้ กรุณาตรวจสอบข้อมูลอีกครั้ง',
       defaultCustomDesc: 'พรีเซ็ตที่ผู้ใช้ปรับแต่งเอง',
       defaultImportedDesc: 'นำเข้าจากโค้ดสูตรเสียง',
+      auditionPreset: 'ฟังเสียงตัวอย่าง',
+      auditionPlaying: 'กำลังฟังตัวอย่าง...',
+      auditionStop: 'หยุดเสียงตัวอย่าง',
+      toastAuditionStarted: (name) => `กำลังเล่นเสียงทดสอบพร้อมพรีเซ็ต "${name}"`,
       qrShareBtn: 'แชร์ QR โค้ด',
       qrModalTitle: 'QR โค้ดสำหรับแชร์ EQ 30 แบนด์ & DSP ปัจจุบัน',
       qrModalSubtitle: 'สแกนด้วยกล้องมือถือหรือแอปสแกน QR เพื่อโหลดค่า EQ 30 แบนด์, Parametric, Mixer, Dynamics และ Spatial ปัจจุบัน',
@@ -454,6 +475,30 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       'factory-dance-edm': {
         name: 'แดนซ์ EDM (Dance / Club EDM)',
         description: 'จูน V-Shape สไตล์ผับ/แดนซ์ ซับเบสลงลึก กระเดื่องพุ่ง กลางโปร่ง ปลายแหลมระยิบ'
+      },
+      'outdoor-balanced-pa': {
+        name: 'กลางแจ้งมาตรฐาน (Outdoor Balanced PA)',
+        description: 'เสียงพุ่งไกล เบสกระชับแน่น (50-100Hz) ตัดย่านขุ่น (250-400Hz) และแหลมคมชัดพุ่งไกล'
+      },
+      'outdoor-parade-heavy-bass': {
+        name: 'รถแห่ / อัดเบสกลางแจ้ง (Outdoor Parade / Heavy Bass)',
+        description: 'ซับเบสสะใจ หัวกระเดื่องกระแทกอก (63-125Hz) พร้อมคัทซับโซนิกเซฟดอกลำโพงและลิมิตเตอร์กันแตก'
+      },
+      'outdoor-speech-mc': {
+        name: 'งานพิธี / เสียงพูดชัดกลางแจ้ง (Outdoor Speech & MC)',
+        description: 'ตัดเสียงลม/รบกวนความถี่ต่ำ (HPF 80Hz) ลดเสียงก้องขุ่น และบูสความชัดเจนเสียงพูด (2-5kHz)'
+      },
+      'bluetooth-headphones': {
+        name: 'หูฟังบลูทูธ (Bluetooth Headphones / Earbuds)',
+        description: 'เสียงกว้างเป็นธรรมชาติ เบสอิ่มนุ่มลึก (31.5-63Hz +3.5dB) ผ่อนคลายย่านหูล้า (2-4kHz -1.5dB) และประกายแหลมโปร่ง'
+      },
+      'diy-bluetooth-speaker': {
+        name: 'เครื่องเสียงบลูทูธ DIY (DIY Bluetooth Speaker)',
+        description: 'จูนพิเศษสำหรับตู้ลำโพงประกอบเอง / พาสซีฟเรดิเอเตอร์: ตัดซับโซนิกเซฟดอกเล็ก (45Hz) บูสเบสหนา (63-125Hz +4.5dB) และแหลมใสชัด'
+      },
+      'indoor-room-listening': {
+        name: 'ฟังในห้อง (Indoor / Room Listening)',
+        description: 'ปรับสมดุลแก้ปัญหาเสียงบวมสะท้อนในห้อง (125-315Hz -2.5dB) คงเสียงร้องอบอุ่นธรรมชาติ และเพิ่มรายละเอียดอ่อนๆ'
       }
     },
     bassBoost: {
@@ -466,6 +511,19 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       subsonicFilter: 'กรองซับโซนิก',
       subsonicOff: 'ปิด',
       peakProtected: 'ป้องกันเสียงแตกแล้ว'
+    },
+    outdoorPro: {
+      panelTitle: 'โหมดกลางแจ้ง & ป้องกันลำโพง PRO',
+      subtitle: 'ชดเชยระยะไกล, ซับโซนิกเซฟดอกลำโพง และลิมิตเตอร์กันแตก',
+      longThrow: 'ชดเชยระยะไกล (สู้ลม)',
+      off: 'ปิด',
+      near: 'ใกล้',
+      mid: 'กลาง',
+      far: 'ไกล',
+      subsonicHpf: 'กรองซับโซนิก (เซฟดอก)',
+      limiter: 'ลิมิตเตอร์กันแตก',
+      gainReduction: 'ลดพีค',
+      envSwitcher: 'โหมดด่วน'
     },
     navigation: {
       exitPrompt: 'กดย้อนกลับอีกครั้งเพื่อออกจากแอป',
@@ -593,6 +651,10 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       toastInvalidJson: 'Could not parse JSON formula string',
       defaultCustomDesc: 'Custom user audio profile',
       defaultImportedDesc: 'Imported from JSON formula',
+      auditionPreset: 'Audition Preset',
+      auditionPlaying: 'Auditioning...',
+      auditionStop: 'Stop Audition',
+      toastAuditionStarted: (name) => `Auditioning preset "${name}" with full-spectrum test track`,
       qrShareBtn: 'Share QR Code',
       qrModalTitle: 'SHARE CURRENT 30-BAND EQ & DSP QR CODE',
       qrModalSubtitle: 'Scan with a camera or QR reader to transfer your live 30-band EQ, Parametric, Mixer, Dynamics, and Spatial configuration.',
@@ -712,6 +774,30 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       'factory-dance-edm': {
         name: 'Dance / Club EDM',
         description: 'Energetic V-shape club tuning with deep sub drop, punchy kick, and bright highs'
+      },
+      'outdoor-balanced-pa': {
+        name: 'Outdoor Balanced PA',
+        description: 'Punchy low-end throw, clean lower-mids, and crisp long-range high presence'
+      },
+      'outdoor-parade-heavy-bass': {
+        name: 'Outdoor Parade / Heavy Bass',
+        description: 'Deep subsonic protection, chest-thumping kick bass, clear vocals, and sparkling highs with limiter'
+      },
+      'outdoor-speech-mc': {
+        name: 'Outdoor Speech & MC',
+        description: '80Hz rumble HPF, reduced mud, and enhanced voice intelligibility for PA/speeches'
+      },
+      'bluetooth-headphones': {
+        name: 'Bluetooth Headphones / Earbuds',
+        description: 'Warm immersive low-end, relaxed upper-mids to prevent ear fatigue, airy treble, and spatial width'
+      },
+      'diy-bluetooth-speaker': {
+        name: 'DIY Bluetooth Speaker',
+        description: 'Protective 45Hz subsonic HPF, punchy upper-bass boost, clear vocal presence, and limiter protection'
+      },
+      'indoor-room-listening': {
+        name: 'Indoor / Room Listening',
+        description: 'Balanced acoustic room tuning tames boundary boominess and wall reflections with warm natural vocals'
       }
     },
     bassBoost: {
@@ -724,6 +810,19 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       subsonicFilter: 'Subsonic HPF',
       subsonicOff: 'OFF',
       peakProtected: 'PEAK PROTECTED'
+    },
+    outdoorPro: {
+      panelTitle: 'OUTDOOR PA & SPEAKER PRO CONTROLS',
+      subtitle: 'Long-throw air compensation, subsonic driver protection & peak limiter',
+      longThrow: 'Long-Throw Air Comp',
+      off: 'OFF',
+      near: 'NEAR',
+      mid: 'MID',
+      far: 'FAR',
+      subsonicHpf: 'Speaker Protect Subsonic HPF',
+      limiter: 'Peak Limiter',
+      gainReduction: 'Peak GR',
+      envSwitcher: 'Quick Environment'
     },
     navigation: {
       exitPrompt: 'Press Back again to exit',
@@ -851,6 +950,10 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       toastInvalidJson: 'ບໍ່ສາມາດອ່ານລະຫັດ JSON ໄດ້ ກະລຸນາກວດສອບຄືນ',
       defaultCustomDesc: 'ພຣີເຊັດທີ່ຜູ້ໃຊ້ປັບແຕ່ງເອງ',
       defaultImportedDesc: 'ນຳເຂົ້າຈາກລະຫັດສູດສຽງ',
+      auditionPreset: 'ຟັງສຽງຕົວຢ່າງ',
+      auditionPlaying: 'ກຳລັງຟັງຕົວຢ່າງ...',
+      auditionStop: 'ຢຸດສຽງຕົວຢ່າງ',
+      toastAuditionStarted: (name) => `ກຳລັງຫຼິ້ນສຽງຕົວຢ່າງພ້ອມພຣີເຊັດ "${name}"`,
       qrShareBtn: 'ແຊຣ໌ QR ໂຄດ',
       qrModalTitle: 'QR ໂຄດແຊຣ໌ຄ່າ EQ 30 ແບນ & DSP ປັດຈຸບັນ',
       qrModalSubtitle: 'ສະແກນດ້ວຍກ້ອງມືຖືເພື່ອໂຫຼດຄ່າ EQ 30 ແບນ, Parametric, Mixer, Dynamics ແລະ Spatial ປັດຈຸບັນ',
@@ -970,6 +1073,30 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       'factory-dance-edm': {
         name: 'ແດນຊ໌ EDM (Dance / Club EDM)',
         description: 'ຈູນ V-Shape ສະໄຕລ໌ຄລັບ/ແດນຊ໌ ຊັບເບສລົງເລິກ ກະເດື່ອງພຸ່ງ ປາຍແຫຼມໃສ'
+      },
+      'outdoor-balanced-pa': {
+        name: 'ກາງແຈ້ງມາດຕະຖານ (Outdoor Balanced PA)',
+        description: 'ສຽງພຸ້ງໄກ ເບສກະຊັບແໜ້ນ (50-100Hz) ຕັດຍ່ານຂຸ່ນ (250-400Hz) ແລະ ແຫຼມຄົມຊັດພຸ້ງໄກ'
+      },
+      'outdoor-parade-heavy-bass': {
+        name: 'ລົດແຫ່ / ອັດເບສກາງແຈ້ງ (Outdoor Parade / Heavy Bass)',
+        description: 'ຊັບເບສສະໃຈ ຫົວກະເດື່ອງກະທຳກ (63-125Hz) ພ້ອມຄັດຊັບໂຊນິກເຊຟດອກລຳໂພງ ແລະ ລິມິເຕີກັນແຕກ'
+      },
+      'outdoor-speech-mc': {
+        name: 'ງານພິທີ / ສຽງເວົ້າຊັດກາງແຈ້ງ (Outdoor Speech & MC)',
+        description: 'ຕັດສຽງລົມ/ລົບກວນຄວາມຖີ່ຕ່ຳ (HPF 80Hz) ຫຼຸດສຽງກ້ອງຂຸ່ນ ແລະ ບູສຄວາມຊັດເຈນສຽງເວົ້າ (2-5kHz)'
+      },
+      'bluetooth-headphones': {
+        name: 'ຫູຟັງບລູທູດ (Bluetooth Headphones / Earbuds)',
+        description: 'ສຽງກວ້າງເປັນທຳມະຊາດ ເບສອິ່ມນຸ່ມລຶກ (31.5-63Hz +3.5dB) ຜ່ອນຄາຍຍ່ານເມື່ອຍລ້າ (2-4kHz -1.5dB) ແລະ ປະກາຍແຫຼມໂປ່ງ'
+      },
+      'diy-bluetooth-speaker': {
+        name: 'ເຄື່ອງສຽງບລູທູດ DIY (DIY Bluetooth Speaker)',
+        description: 'ຈູນພິເສດສຳລັບຕູ້ລຳໂພງປະກອບເອງ / ພັສຊີຟຣາຊິເອບເຕີ: ຕັດຊັບໂຊນິກເຊຟດອກເລັກ (45Hz) ບູສເບສໜາ (63-125Hz +4.5dB) ແລະ ແຫຼມໃສຊັດ'
+      },
+      'indoor-room-listening': {
+        name: 'ຟັງໃນຫ້ອງ (Indoor / Room Listening)',
+        description: 'ປັບສົມດຸນແກ້ໄຂບັນຫາສຽງບວມສະທ້ອນໃນຫ້ອງ (125-315Hz -2.5dB) ຄົງສຽງຮ້ອງອຸ່ນທຳມະຊາດ ແລະ ເພີ່ມລາຍລະອຽດອ່ອນໆ'
       }
     },
     bassBoost: {
@@ -982,6 +1109,19 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       subsonicFilter: 'ກອງຊັບໂຊນິກ',
       subsonicOff: 'ປິດ',
       peakProtected: 'ປ້ອງກັນສຽງແຕກແລ້ວ'
+    },
+    outdoorPro: {
+      panelTitle: 'ໂໝດກາງແຈ້ງ & ປ້ອງກັນລຳໂພງ PRO',
+      subtitle: 'ຊົດເຊີຍໄລຍະໄກ, ຊັບໂຊນິກເຊຟດອກລຳໂພງ ແລະ ລິມິເຕີກັນແຕກ',
+      longThrow: 'ຊົດເຊີຍໄລຍະໄກ (ສູ້ລົມ)',
+      off: 'ປິດ',
+      near: 'ໃກ້',
+      mid: 'ກາງ',
+      far: 'ໄກ',
+      subsonicHpf: 'ກອງຊັບໂຊນິກ (ເຊຟດອກ)',
+      limiter: 'ລິມິເຕີກັນແຕກ',
+      gainReduction: 'ຫຼຸດພີກ',
+      envSwitcher: 'ໂໝດດ່ວນ'
     },
     navigation: {
       exitPrompt: 'ກົດກັບຄືນອີກຄັ້ງເພື່ອອອກຈາກແອັບ',

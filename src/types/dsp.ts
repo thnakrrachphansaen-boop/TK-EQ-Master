@@ -159,6 +159,15 @@ export interface AudioPreset {
     enabled: boolean;
     widthPct: number;
   };
+  fx?: {
+    enabled: boolean;
+    virtualizerEnabled?: boolean;
+    preset: 'STUDIO' | 'CLUB_DELAY' | 'STADIUM_REVERB' | 'VOCAL_AIR' | 'CUSTOM';
+    reverbTime: number;
+    echoDelayMs: number;
+    echoFeedbackPct: number;
+    fxMixPct: number;
+  };
 }
 
 export const EQ_30_FREQUENCIES = [
@@ -181,7 +190,7 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     id: 'factory-flat',
     name: 'ค่ามาตรฐาน (Flat)',
     category: 'General',
-    description: 'เสียงต้นฉบับไม่ปรุงแต่ง',
+    description: 'เสียงต้นฉบับไม่ปรุงแต่ง เหมาะสำหรับเช็กเสียงเริ่มต้น',
     isFactory: true,
     linkLR: true,
     eq30Bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -212,6 +221,14 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     spatial: {
       enabled: false,
       widthPct: 0
+    },
+    fx: {
+      enabled: false,
+      preset: 'STUDIO',
+      reverbTime: 1.0,
+      echoDelayMs: 100,
+      echoFeedbackPct: 15,
+      fxMixPct: 0
     }
   },
   {
@@ -221,34 +238,42 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     description: 'ตัดย่านเสียงก้องและเสียงหอน เพิ่มความคมชัดพุ่งไกลสำหรับงานกลางแจ้ง',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [-3, -2, -1, 0, 1.5, 2, 1.5, 0, -1, -1.5, -1.5, -1, 0, 1, 1.5, 2, 2.5, 3, 3, 2, 1.5, 1, 2, 2.5, 3, 2.5, 1.5, 0, -1, -2],
+    eq30Bands: [-4.0, -2.0, 0.0, 1.5, 3.5, 4.0, 3.0, 1.5, -0.5, -1.5, -2.5, -2.0, -1.0, 0.5, 1.0, 2.0, 2.5, 3.5, 4.0, 3.5, 2.5, 1.5, -0.5, 1.5, 3.0, 4.0, 3.5, 2.0, 0.0, -2.5],
     parametricPoints: [
-      { id: 1, freq: 30, gain: 0, q: 0.7, type: 'HPF', enabled: true },
-      { id: 2, freq: 220, gain: -1.5, q: 1.5, type: 'BELL', enabled: true },
-      { id: 3, freq: 1250, gain: 1.5, q: 1.2, type: 'BELL', enabled: true },
-      { id: 4, freq: 3150, gain: -1.0, q: 2.0, type: 'BELL', enabled: true },
-      { id: 5, freq: 6300, gain: 1.5, q: 1.1, type: 'HIGH SHELF', enabled: true },
-      { id: 6, freq: 18000, gain: -1.0, q: 0.8, type: 'LPF', enabled: false }
+      { id: 1, freq: 35, gain: 0, q: 0.7, type: 'HPF', enabled: true },
+      { id: 2, freq: 80, gain: 3.5, q: 1.1, type: 'BELL', enabled: true },
+      { id: 3, freq: 250, gain: -2.5, q: 1.4, type: 'BELL', enabled: true },
+      { id: 4, freq: 2000, gain: 3.5, q: 1.2, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 3.0, q: 1.1, type: 'HIGH SHELF', enabled: true },
+      { id: 6, freq: 18000, gain: -2.0, q: 0.8, type: 'LPF', enabled: false }
     ],
     mixer: {
-      lowDb: 1.0,
-      midDb: 1.5,
-      highDb: 1.5,
-      bassBoostPct: 10,
+      lowDb: 1.5,
+      midDb: 2.0,
+      highDb: 2.5,
+      bassBoostPct: 15,
       subsonicHz: 30,
-      subBassDb: 0.5,
+      subBassDb: 1.5,
       limiterEnabled: true
     },
     dynamics: {
       mbcEnabled: true,
-      thresholdDb: -10,
+      thresholdDb: -12,
       ratio: 2.4,
       kneeDb: 5.0,
-      attackMs: 15
+      attackMs: 14
     },
     spatial: {
-      enabled: false,
-      widthPct: 0
+      enabled: true,
+      widthPct: 15
+    },
+    fx: {
+      enabled: true,
+      preset: 'STADIUM_REVERB',
+      reverbTime: 1.8,
+      echoDelayMs: 140,
+      echoFeedbackPct: 22,
+      fxMixPct: 18
     }
   },
   {
@@ -258,22 +283,22 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     description: 'เสียงใสเป็นธรรมชาติ เก็บรายละเอียดเครื่องดนตรีสดและเสียงร้องได้ครบถ้วน',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [-1, 0, 0.5, 1, 1.5, 1.5, 1, 0, 0, -0.5, -0.5, 0, 0, 0.5, 1, 1.5, 1.5, 2, 2, 1.5, 1.5, 2, 2.5, 3, 3, 2.5, 2, 1.5, 1, 0],
+    eq30Bands: [-1.0, 0.0, 1.0, 1.5, 2.0, 1.5, 1.0, 0.5, 0.0, -0.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.0, 1.5, 1.5, 2.0, 2.0, 2.5, 3.0, 3.0, 2.5, 3.0, 3.5, 3.5, 3.0, 2.0, 1.0],
     parametricPoints: [
-      { id: 1, freq: 65, gain: 1.0, q: 0.9, type: 'BELL', enabled: true },
-      { id: 2, freq: 220, gain: -0.8, q: 1.3, type: 'BELL', enabled: true },
-      { id: 3, freq: 1250, gain: 1.2, q: 1.1, type: 'BELL', enabled: true },
-      { id: 4, freq: 4000, gain: 1.5, q: 1.1, type: 'BELL', enabled: true },
-      { id: 5, freq: 6300, gain: 1.5, q: 1.0, type: 'BELL', enabled: true },
-      { id: 6, freq: 12500, gain: 1.0, q: 0.8, type: 'BELL', enabled: true }
+      { id: 1, freq: 63, gain: 1.5, q: 0.9, type: 'BELL', enabled: true },
+      { id: 2, freq: 250, gain: -1.0, q: 1.3, type: 'BELL', enabled: true },
+      { id: 3, freq: 1000, gain: 1.2, q: 1.1, type: 'BELL', enabled: true },
+      { id: 4, freq: 3150, gain: 2.5, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 3.0, q: 1.0, type: 'BELL', enabled: true },
+      { id: 6, freq: 16000, gain: 2.0, q: 0.8, type: 'HIGH SHELF', enabled: true }
     ],
     mixer: {
       lowDb: 0.8,
       midDb: 1.0,
-      highDb: 1.5,
-      bassBoostPct: 8,
+      highDb: 1.8,
+      bassBoostPct: 10,
       subsonicHz: 22,
-      subBassDb: 0.5,
+      subBassDb: 0.8,
       limiterEnabled: true
     },
     dynamics: {
@@ -285,7 +310,15 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     },
     spatial: {
       enabled: true,
-      widthPct: 18
+      widthPct: 20
+    },
+    fx: {
+      enabled: true,
+      preset: 'STUDIO',
+      reverbTime: 1.1,
+      echoDelayMs: 90,
+      echoFeedbackPct: 15,
+      fxMixPct: 15
     }
   },
   {
@@ -295,34 +328,42 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     description: 'ลดเสียงเบสกลบ ดันย่านเสียงกลางและปลายเสียงพูด/ร้องให้ชัดเจน',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [-3, -2.5, -2, -1.5, -1, -0.5, 0, 0, 0.5, 1, 1.5, 2, 2.5, 3, 3, 2.5, 2.5, 3, 3, 2.5, 2, 1.5, 1.5, 1, 1, 0.5, 0, -0.5, -1, -1.5],
+    eq30Bands: [-5.0, -4.5, -4.0, -3.0, -2.0, -1.5, -1.0, -1.5, -1.5, -1.0, 0.0, 1.0, 1.5, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.0, 4.5, 4.0, 3.5, 3.0, 2.0, 1.5, 1.0, 0.0, -1.5, -3.0],
     parametricPoints: [
-      { id: 1, freq: 55, gain: 0, q: 0.7, type: 'HPF', enabled: true },
-      { id: 2, freq: 500, gain: 2.0, q: 1.0, type: 'BELL', enabled: true },
-      { id: 3, freq: 1250, gain: 2.0, q: 1.1, type: 'BELL', enabled: true },
-      { id: 4, freq: 2500, gain: 1.5, q: 1.2, type: 'BELL', enabled: true },
-      { id: 5, freq: 6300, gain: 0.5, q: 1.3, type: 'HIGH SHELF', enabled: true },
-      { id: 6, freq: 16000, gain: -0.5, q: 0.8, type: 'BELL', enabled: true }
+      { id: 1, freq: 65, gain: 0, q: 0.7, type: 'HPF', enabled: true },
+      { id: 2, freq: 200, gain: -1.5, q: 1.2, type: 'BELL', enabled: true },
+      { id: 3, freq: 800, gain: 3.0, q: 1.0, type: 'BELL', enabled: true },
+      { id: 4, freq: 2000, gain: 4.5, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 3500, gain: 4.0, q: 1.2, type: 'BELL', enabled: true },
+      { id: 6, freq: 12000, gain: 0.5, q: 0.8, type: 'BELL', enabled: true }
     ],
     mixer: {
-      lowDb: -0.5,
-      midDb: 2.0,
+      lowDb: -1.5,
+      midDb: 3.5,
       highDb: 1.0,
       bassBoostPct: 0,
-      subsonicHz: 35,
-      subBassDb: 0,
+      subsonicHz: 38,
+      subBassDb: -2.0,
       limiterEnabled: true
     },
     dynamics: {
       mbcEnabled: true,
-      thresholdDb: -12,
-      ratio: 2.2,
+      thresholdDb: -13,
+      ratio: 2.5,
       kneeDb: 5.0,
-      attackMs: 14
+      attackMs: 12
     },
     spatial: {
       enabled: false,
-      widthPct: 5
+      widthPct: 8
+    },
+    fx: {
+      enabled: true,
+      preset: 'VOCAL_AIR',
+      reverbTime: 1.5,
+      echoDelayMs: 160,
+      echoFeedbackPct: 24,
+      fxMixPct: 22
     }
   },
   {
@@ -332,22 +373,22 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     description: 'ยกย่านเบสและเสียงแหลมให้ฟังสนุกมีมิติแม้เปิดเสียงเบา (V-Shape นุ่มนวล)',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [2.5, 3, 3.5, 3, 2.5, 2, 1.5, 0.5, 0, -0.5, -1, -1, -1, -0.5, -0.5, 0, 0, 0.5, 1, 1.5, 1.5, 2, 2.5, 3, 3, 3, 2.5, 2, 1.5, 1],
+    eq30Bands: [3.5, 4.5, 5.0, 4.5, 4.0, 3.0, 2.0, 1.0, 0.0, -1.0, -1.5, -2.0, -2.0, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.5, 3.5, 4.0, 4.5, 5.0, 5.0, 4.5, 3.5, 2.0],
     parametricPoints: [
-      { id: 1, freq: 45, gain: 2.0, q: 0.8, type: 'BELL', enabled: true },
-      { id: 2, freq: 315, gain: -1.0, q: 1.1, type: 'BELL', enabled: true },
-      { id: 3, freq: 1000, gain: 0.5, q: 1.0, type: 'BELL', enabled: true },
-      { id: 4, freq: 4000, gain: 1.5, q: 1.1, type: 'BELL', enabled: true },
-      { id: 5, freq: 8000, gain: 2.0, q: 0.9, type: 'BELL', enabled: true },
-      { id: 6, freq: 16000, gain: 1.0, q: 0.8, type: 'BELL', enabled: true }
+      { id: 1, freq: 45, gain: 4.5, q: 0.8, type: 'LOW SHELF', enabled: true },
+      { id: 2, freq: 400, gain: -2.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 3, freq: 1000, gain: -0.5, q: 1.0, type: 'BELL', enabled: true },
+      { id: 4, freq: 4000, gain: 3.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 4.5, q: 0.9, type: 'HIGH SHELF', enabled: true },
+      { id: 6, freq: 16000, gain: 3.0, q: 0.8, type: 'BELL', enabled: true }
     ],
     mixer: {
-      lowDb: 1.5,
-      midDb: 0.0,
-      highDb: 2.0,
-      bassBoostPct: 15,
-      subsonicHz: 24,
-      subBassDb: 1.5,
+      lowDb: 2.5,
+      midDb: -0.5,
+      highDb: 2.5,
+      bassBoostPct: 25,
+      subsonicHz: 22,
+      subBassDb: 2.5,
       limiterEnabled: true
     },
     dynamics: {
@@ -359,7 +400,15 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     },
     spatial: {
       enabled: true,
-      widthPct: 22
+      widthPct: 26
+    },
+    fx: {
+      enabled: true,
+      preset: 'STUDIO',
+      reverbTime: 1.2,
+      echoDelayMs: 110,
+      echoFeedbackPct: 18,
+      fxMixPct: 16
     }
   },
   {
@@ -369,34 +418,42 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     description: 'เน้นย่านความถี่ต่ำลึก (25Hz - 80Hz) สำหรับตู้ซับวูฟเฟอร์โดยเฉพาะ',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [4, 5, 5.5, 5, 4, 3, 2, 1, 0, -0.5, -0.5, 0, 0, 0, 0, 0, 0.5, 0.5, 1, 1, 1, 1.5, 1.5, 1.5, 1, 1, 0.5, 0, 0, 0],
+    eq30Bands: [5.0, 6.5, 7.5, 7.5, 6.5, 5.0, 3.5, 1.5, 0.0, -1.5, -2.0, -2.0, -1.0, 0.0, 0.0, 0.5, 0.5, 1.0, 1.0, 1.5, 1.5, 2.0, 2.0, 2.0, 2.0, 2.0, 1.5, 1.0, 0.0, 0.0],
     parametricPoints: [
-      { id: 1, freq: 42, gain: 2.5, q: 0.9, type: 'BELL', enabled: true },
-      { id: 2, freq: 80, gain: 1.5, q: 1.0, type: 'BELL', enabled: true },
-      { id: 3, freq: 200, gain: -1.0, q: 1.3, type: 'BELL', enabled: true },
-      { id: 4, freq: 2500, gain: 1.0, q: 1.1, type: 'BELL', enabled: true },
-      { id: 5, freq: 5000, gain: 1.2, q: 1.0, type: 'BELL', enabled: true },
-      { id: 6, freq: 16000, gain: 0.0, q: 0.8, type: 'BELL', enabled: true }
+      { id: 1, freq: 40, gain: 6.0, q: 0.9, type: 'BELL', enabled: true },
+      { id: 2, freq: 80, gain: 4.0, q: 1.0, type: 'BELL', enabled: true },
+      { id: 3, freq: 250, gain: -2.0, q: 1.3, type: 'BELL', enabled: true },
+      { id: 4, freq: 2500, gain: 1.5, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 6300, gain: 2.0, q: 1.0, type: 'BELL', enabled: true },
+      { id: 6, freq: 16000, gain: 0.5, q: 0.8, type: 'BELL', enabled: true }
     ],
     mixer: {
-      lowDb: 1.5,
+      lowDb: 3.0,
       midDb: 0.5,
       highDb: 1.0,
-      bassBoostPct: 25,
+      bassBoostPct: 40,
       subsonicHz: 22,
-      subBassDb: 2.5,
+      subBassDb: 4.0,
       limiterEnabled: true
     },
     dynamics: {
       mbcEnabled: true,
-      thresholdDb: -10,
-      ratio: 2.5,
+      thresholdDb: -9,
+      ratio: 2.6,
       kneeDb: 6.0,
-      attackMs: 20
+      attackMs: 18
     },
     spatial: {
       enabled: false,
-      widthPct: 10
+      widthPct: 12
+    },
+    fx: {
+      enabled: false,
+      preset: 'STUDIO',
+      reverbTime: 1.0,
+      echoDelayMs: 100,
+      echoFeedbackPct: 15,
+      fxMixPct: 0
     }
   },
   {
@@ -406,22 +463,22 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     description: 'เบสกระชับเป็นลูก จังหวะกลองเด่น และปลายแหลมใสพุ่ง',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [2.5, 3, 4, 4, 3, 2.5, 1.5, 0, -1, -1, -0.5, 0, 0, 0.5, 1, 1.5, 1.5, 1.5, 2, 2, 2.5, 3, 3.5, 3.5, 3, 2.5, 1.5, 1, 0.5, 0],
+    eq30Bands: [3.0, 4.5, 5.5, 6.0, 5.5, 4.5, 3.0, 1.0, -0.5, -1.5, -2.5, -2.5, -2.0, -1.0, 0.0, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.0, 5.5, 5.5, 4.5, 3.5, 2.0],
     parametricPoints: [
-      { id: 1, freq: 50, gain: 2.0, q: 0.9, type: 'BELL', enabled: true },
-      { id: 2, freq: 180, gain: -1.0, q: 1.3, type: 'BELL', enabled: true },
-      { id: 3, freq: 1000, gain: 1.0, q: 1.1, type: 'BELL', enabled: true },
-      { id: 4, freq: 4000, gain: 2.0, q: 1.1, type: 'BELL', enabled: true },
-      { id: 5, freq: 8000, gain: 1.5, q: 1.0, type: 'BELL', enabled: true },
-      { id: 6, freq: 16000, gain: 0.5, q: 0.8, type: 'BELL', enabled: true }
+      { id: 1, freq: 50, gain: 5.0, q: 0.9, type: 'BELL', enabled: true },
+      { id: 2, freq: 250, gain: -2.5, q: 1.3, type: 'BELL', enabled: true },
+      { id: 3, freq: 1000, gain: 1.5, q: 1.1, type: 'BELL', enabled: true },
+      { id: 4, freq: 4000, gain: 4.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 5.0, q: 1.0, type: 'HIGH SHELF', enabled: true },
+      { id: 6, freq: 16000, gain: 3.0, q: 0.8, type: 'BELL', enabled: true }
     ],
     mixer: {
-      lowDb: 1.5,
-      midDb: 0.8,
-      highDb: 2.0,
-      bassBoostPct: 20,
-      subsonicHz: 26,
-      subBassDb: 2.0,
+      lowDb: 2.0,
+      midDb: 1.0,
+      highDb: 2.5,
+      bassBoostPct: 32,
+      subsonicHz: 25,
+      subBassDb: 3.0,
       limiterEnabled: true
     },
     dynamics: {
@@ -433,7 +490,15 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     },
     spatial: {
       enabled: true,
-      widthPct: 25
+      widthPct: 30
+    },
+    fx: {
+      enabled: true,
+      preset: 'CLUB_DELAY',
+      reverbTime: 1.4,
+      echoDelayMs: 130,
+      echoFeedbackPct: 28,
+      fxMixPct: 24
     }
   },
   {
@@ -443,34 +508,42 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     description: 'เน้นเสียงเบส 808 ลึกและย่านเสียงแร็ปที่ชัดเจน',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [3, 4.5, 5, 4.5, 3.5, 2.5, 1.5, 0, -0.5, -1, -1, -0.5, 0, 1, 1.5, 1.5, 2, 2, 1.5, 1, 1, 1.5, 2, 2.5, 2.5, 2, 1.5, 1, 0, 0],
+    eq30Bands: [4.5, 6.5, 7.5, 7.0, 5.5, 4.0, 2.5, 0.5, -1.0, -2.0, -2.5, -2.0, -1.0, 0.0, 1.0, 1.5, 2.0, 2.5, 3.0, 3.0, 3.5, 4.0, 4.0, 4.0, 4.5, 5.0, 4.5, 3.5, 2.0, 1.0],
     parametricPoints: [
-      { id: 1, freq: 40, gain: 2.5, q: 0.9, type: 'BELL', enabled: true },
-      { id: 2, freq: 220, gain: -1.0, q: 1.3, type: 'BELL', enabled: true },
-      { id: 3, freq: 1000, gain: 1.5, q: 1.1, type: 'BELL', enabled: true },
-      { id: 4, freq: 3150, gain: 1.5, q: 1.2, type: 'BELL', enabled: true },
-      { id: 5, freq: 6300, gain: 2.0, q: 1.0, type: 'BELL', enabled: true },
-      { id: 6, freq: 14000, gain: 0.5, q: 0.8, type: 'BELL', enabled: true }
+      { id: 1, freq: 40, gain: 6.5, q: 0.9, type: 'BELL', enabled: true },
+      { id: 2, freq: 250, gain: -2.5, q: 1.3, type: 'BELL', enabled: true },
+      { id: 3, freq: 1000, gain: 2.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 4, freq: 3150, gain: 3.5, q: 1.2, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 4.5, q: 1.0, type: 'HIGH SHELF', enabled: true },
+      { id: 6, freq: 14000, gain: 2.0, q: 0.8, type: 'BELL', enabled: true }
     ],
     mixer: {
-      lowDb: 1.5,
-      midDb: 1.0,
-      highDb: 1.5,
-      bassBoostPct: 22,
+      lowDb: 2.5,
+      midDb: 1.2,
+      highDb: 2.0,
+      bassBoostPct: 38,
       subsonicHz: 24,
-      subBassDb: 2.5,
+      subBassDb: 3.5,
       limiterEnabled: true
     },
     dynamics: {
       mbcEnabled: true,
-      thresholdDb: -11,
-      ratio: 2.4,
+      thresholdDb: -10,
+      ratio: 2.6,
       kneeDb: 5.0,
       attackMs: 16
     },
     spatial: {
       enabled: true,
-      widthPct: 20
+      widthPct: 22
+    },
+    fx: {
+      enabled: false,
+      preset: 'STUDIO',
+      reverbTime: 1.1,
+      echoDelayMs: 110,
+      echoFeedbackPct: 18,
+      fxMixPct: 10
     }
   },
   {
@@ -480,34 +553,42 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     description: 'ดันเสียงกระเดื่องกลองและกีตาร์ไฟฟ้าให้ดุดัน ตัดย่านเสียงบวม',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [2, 2.5, 3, 2.5, 2, 1.5, 0.5, -0.5, -1, -1.5, -1.5, -1, -0.5, 0.5, 1, 1.5, 2, 2.5, 2.5, 2, 2, 2.5, 3, 3, 2.5, 2, 1.5, 1, 0, 0],
+    eq30Bands: [2.0, 3.5, 4.5, 5.0, 5.0, 4.0, 2.0, 0.0, -1.0, -2.0, -3.0, -3.0, -2.5, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 3.5, 4.5, 5.0, 5.0, 4.5, 4.5, 4.0, 3.5, 3.0, 1.5, 0.0],
     parametricPoints: [
-      { id: 1, freq: 45, gain: 2.0, q: 0.9, type: 'BELL', enabled: true },
-      { id: 2, freq: 220, gain: -1.5, q: 1.3, type: 'BELL', enabled: true },
-      { id: 3, freq: 1250, gain: 1.8, q: 1.1, type: 'BELL', enabled: true },
-      { id: 4, freq: 4000, gain: 2.2, q: 1.1, type: 'BELL', enabled: true },
-      { id: 5, freq: 8000, gain: 1.5, q: 1.0, type: 'BELL', enabled: true },
-      { id: 6, freq: 16000, gain: 0.0, q: 0.8, type: 'BELL', enabled: true }
+      { id: 1, freq: 55, gain: 4.5, q: 0.9, type: 'BELL', enabled: true },
+      { id: 2, freq: 315, gain: -3.0, q: 1.3, type: 'BELL', enabled: true },
+      { id: 3, freq: 1250, gain: 2.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 4, freq: 3500, gain: 4.5, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 3.5, q: 1.0, type: 'BELL', enabled: true },
+      { id: 6, freq: 16000, gain: 1.0, q: 0.8, type: 'HIGH SHELF', enabled: true }
     ],
     mixer: {
-      lowDb: 1.2,
+      lowDb: 1.8,
       midDb: 1.5,
-      highDb: 1.8,
-      bassBoostPct: 12,
+      highDb: 2.5,
+      bassBoostPct: 20,
       subsonicHz: 28,
-      subBassDb: 1.5,
+      subBassDb: 2.0,
       limiterEnabled: true
     },
     dynamics: {
       mbcEnabled: true,
       thresholdDb: -11,
-      ratio: 2.3,
+      ratio: 2.4,
       kneeDb: 5.0,
       attackMs: 14
     },
     spatial: {
       enabled: true,
-      widthPct: 15
+      widthPct: 18
+    },
+    fx: {
+      enabled: true,
+      preset: 'STADIUM_REVERB',
+      reverbTime: 1.6,
+      echoDelayMs: 120,
+      echoFeedbackPct: 20,
+      fxMixPct: 18
     }
   },
   {
@@ -517,22 +598,22 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     description: 'โทนเสียงอบอุ่น นุ่มนวล ฟังสบาย เน้นเสียงเครื่องเป่าและดับเบิลเบส',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [0.5, 1.5, 2, 2, 1.5, 1, 0.5, 0.5, 0, 0, -0.5, -0.5, 0, 0.5, 1, 1.5, 1.5, 1, 1, 1.5, 1.5, 2, 2, 1.5, 1.5, 2, 2, 1.5, 0.5, 0],
+    eq30Bands: [0.0, 1.0, 2.0, 3.0, 3.5, 3.0, 2.0, 1.5, 1.0, 0.5, 0.0, 0.0, 0.5, 1.0, 1.5, 1.5, 1.5, 2.0, 2.0, 2.0, 2.5, 2.5, 2.5, 2.5, 2.5, 3.0, 2.5, 2.0, 1.0, 0.0],
     parametricPoints: [
-      { id: 1, freq: 50, gain: 1.2, q: 0.8, type: 'BELL', enabled: true },
-      { id: 2, freq: 250, gain: -0.5, q: 1.2, type: 'BELL', enabled: true },
-      { id: 3, freq: 800, gain: 1.0, q: 1.0, type: 'BELL', enabled: true },
-      { id: 4, freq: 3150, gain: 1.5, q: 1.1, type: 'BELL', enabled: true },
-      { id: 5, freq: 8000, gain: 1.5, q: 0.9, type: 'BELL', enabled: true },
-      { id: 6, freq: 16000, gain: 0.8, q: 0.8, type: 'BELL', enabled: true }
+      { id: 1, freq: 63, gain: 3.0, q: 0.8, type: 'BELL', enabled: true },
+      { id: 2, freq: 250, gain: 0.0, q: 1.2, type: 'BELL', enabled: true },
+      { id: 3, freq: 800, gain: 1.5, q: 1.0, type: 'BELL', enabled: true },
+      { id: 4, freq: 3150, gain: 2.2, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 2.5, q: 0.9, type: 'BELL', enabled: true },
+      { id: 6, freq: 16000, gain: 1.0, q: 0.8, type: 'HIGH SHELF', enabled: true }
     ],
     mixer: {
-      lowDb: 1.0,
-      midDb: 0.8,
-      highDb: 1.2,
-      bassBoostPct: 8,
+      lowDb: 1.2,
+      midDb: 1.0,
+      highDb: 1.5,
+      bassBoostPct: 12,
       subsonicHz: 24,
-      subBassDb: 1.0,
+      subBassDb: 1.2,
       limiterEnabled: true
     },
     dynamics: {
@@ -544,7 +625,15 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     },
     spatial: {
       enabled: true,
-      widthPct: 20
+      widthPct: 22
+    },
+    fx: {
+      enabled: true,
+      preset: 'STUDIO',
+      reverbTime: 1.2,
+      echoDelayMs: 95,
+      echoFeedbackPct: 16,
+      fxMixPct: 16
     }
   },
   {
@@ -554,34 +643,42 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     description: 'เบสแน่นกระชับ ลดเสียงก้องในห้องโดยสาร เสียงร้องและปลายแหลมคมชัด',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [1.5, 3, 4, 4.5, 4, 3.5, 2.5, 1.5, 0, -0.5, -1.5, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2, 2.5, 2.5, 3, 3, 3, 2.5, 2, 1.5, 1, 0.5],
+    eq30Bands: [2.5, 4.0, 5.5, 6.0, 5.5, 4.5, 3.0, 1.0, -0.5, -1.5, -2.5, -2.5, -1.5, -0.5, 0.0, 1.0, 1.5, 2.0, 2.5, 3.0, 3.0, 3.5, 3.5, 3.0, 3.5, 4.0, 4.5, 5.0, 4.0, 2.5],
     parametricPoints: [
-      { id: 1, freq: 50, gain: 2.0, q: 0.9, type: 'BELL', enabled: true },
-      { id: 2, freq: 250, gain: -1.5, q: 1.3, type: 'BELL', enabled: true },
-      { id: 3, freq: 1250, gain: 1.0, q: 1.1, type: 'BELL', enabled: true },
-      { id: 4, freq: 4000, gain: 2.0, q: 1.1, type: 'BELL', enabled: true },
-      { id: 5, freq: 8000, gain: 2.0, q: 0.9, type: 'BELL', enabled: true },
-      { id: 6, freq: 16000, gain: 1.0, q: 0.8, type: 'BELL', enabled: true }
+      { id: 1, freq: 50, gain: 5.5, q: 0.9, type: 'BELL', enabled: true },
+      { id: 2, freq: 220, gain: -2.5, q: 1.3, type: 'BELL', enabled: true },
+      { id: 3, freq: 1250, gain: 2.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 4, freq: 3500, gain: 3.5, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 4.5, q: 0.9, type: 'HIGH SHELF', enabled: true },
+      { id: 6, freq: 16000, gain: 2.5, q: 0.8, type: 'BELL', enabled: true }
     ],
     mixer: {
-      lowDb: 1.0,
-      midDb: 0.5,
-      highDb: 1.5,
-      bassBoostPct: 25,
+      lowDb: 1.5,
+      midDb: 1.0,
+      highDb: 2.2,
+      bassBoostPct: 35,
       subsonicHz: 25,
-      subBassDb: 2.0,
+      subBassDb: 3.0,
       limiterEnabled: true
     },
     dynamics: {
       mbcEnabled: true,
       thresholdDb: -11,
-      ratio: 2.4,
+      ratio: 2.5,
       kneeDb: 5.5,
-      attackMs: 16
+      attackMs: 15
     },
     spatial: {
       enabled: true,
-      widthPct: 18
+      widthPct: 22
+    },
+    fx: {
+      enabled: true,
+      preset: 'STUDIO',
+      reverbTime: 1.0,
+      echoDelayMs: 100,
+      echoFeedbackPct: 18,
+      fxMixPct: 15
     }
   },
   {
@@ -591,20 +688,65 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     description: 'พลังซับเบสลึกและหัวกระเดื่องหนักแน่น พร้อมคัทซับโซนิกและคุมพีคอัตโนมัติ',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [4.5, 6, 6.5, 6, 5, 4, 2.5, 1, -0.5, -1, -1.5, -1, -0.5, 0.5, 1, 1.5, 2, 2, 2.5, 2, 2, 2.5, 3, 3.5, 3.5, 3, 2, 1.5, 1, 0],
+    eq30Bands: [2.0, 7.5, 8.5, 8.0, 7.0, 5.5, 3.5, 1.5, 0.0, -1.0, -2.0, -2.5, -2.0, -1.0, 0.0, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 5.5, 5.0, 4.5, 3.5, 2.0],
     parametricPoints: [
-      { id: 1, freq: 45, gain: 2.5, q: 0.95, type: 'BELL', enabled: true },
-      { id: 2, freq: 80, gain: 2.0, q: 1.0, type: 'BELL', enabled: true },
-      { id: 3, freq: 250, gain: -1.5, q: 1.3, type: 'BELL', enabled: true },
-      { id: 4, freq: 3150, gain: 2.0, q: 1.1, type: 'BELL', enabled: true },
-      { id: 5, freq: 8000, gain: 2.5, q: 1.0, type: 'BELL', enabled: true },
-      { id: 6, freq: 16000, gain: 1.0, q: 0.8, type: 'BELL', enabled: true }
+      { id: 1, freq: 42, gain: 8.0, q: 0.95, type: 'BELL', enabled: true },
+      { id: 2, freq: 80, gain: 5.5, q: 1.0, type: 'BELL', enabled: true },
+      { id: 3, freq: 250, gain: -2.5, q: 1.3, type: 'BELL', enabled: true },
+      { id: 4, freq: 3150, gain: 4.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 5.0, q: 1.0, type: 'HIGH SHELF', enabled: true },
+      { id: 6, freq: 16000, gain: 2.5, q: 0.8, type: 'BELL', enabled: true }
     ],
     mixer: {
-      lowDb: 2.0,
+      lowDb: 2.5,
+      midDb: 1.0,
+      highDb: 2.5,
+      bassBoostPct: 55,
+      subsonicHz: 25,
+      subBassDb: 4.5,
+      limiterEnabled: true
+    },
+    dynamics: {
+      mbcEnabled: true,
+      thresholdDb: -8,
+      ratio: 3.0,
+      kneeDb: 5.0,
+      attackMs: 14
+    },
+    spatial: {
+      enabled: true,
+      widthPct: 20
+    },
+    fx: {
+      enabled: false,
+      preset: 'STUDIO',
+      reverbTime: 1.0,
+      echoDelayMs: 100,
+      echoFeedbackPct: 15,
+      fxMixPct: 0
+    }
+  },
+  {
+    id: 'factory-dance-edm',
+    name: 'แดนซ์ EDM (Dance / Club EDM)',
+    category: 'Outdoor',
+    description: 'จูน V-Shape สไตล์ผับ/แดนซ์ ซับเบสลงลึก กระเดื่องพุ่ง กลางโปร่ง ปลายแหลมระยิบ',
+    isFactory: true,
+    linkLR: true,
+    eq30Bands: [4.0, 6.0, 7.5, 7.5, 6.5, 5.0, 3.0, 1.0, 0.0, -1.0, -2.5, -3.0, -3.0, -2.0, -1.0, 0.0, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.0, 5.5, 4.5, 3.5],
+    parametricPoints: [
+      { id: 1, freq: 45, gain: 7.0, q: 0.9, type: 'BELL', enabled: true },
+      { id: 2, freq: 250, gain: -3.0, q: 1.25, type: 'BELL', enabled: true },
+      { id: 3, freq: 1000, gain: 1.5, q: 1.0, type: 'BELL', enabled: true },
+      { id: 4, freq: 4000, gain: 4.5, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 6.0, q: 0.9, type: 'HIGH SHELF', enabled: true },
+      { id: 6, freq: 16000, gain: 4.0, q: 0.85, type: 'BELL', enabled: true }
+    ],
+    mixer: {
+      lowDb: 2.2,
       midDb: 0.5,
-      highDb: 1.5,
-      bassBoostPct: 45,
+      highDb: 2.8,
+      bassBoostPct: 42,
       subsonicHz: 25,
       subBassDb: 3.5,
       limiterEnabled: true
@@ -618,44 +760,136 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     },
     spatial: {
       enabled: true,
-      widthPct: 16
+      widthPct: 32
+    },
+    fx: {
+      enabled: true,
+      preset: 'CLUB_DELAY',
+      reverbTime: 1.5,
+      echoDelayMs: 135,
+      echoFeedbackPct: 30,
+      fxMixPct: 25
     }
   },
   {
-    id: 'factory-dance-edm',
-    name: 'แดนซ์ EDM (Dance / Club EDM)',
+    id: 'outdoor-balanced-pa',
+    name: 'กลางแจ้งมาตรฐาน (Outdoor Balanced PA)',
     category: 'Outdoor',
-    description: 'จูน V-Shape สไตล์ผับ/แดนซ์ ซับเบสลงลึก กระเดื่องพุ่ง กลางโปร่ง ปลายแหลมระยิบ',
+    description: 'เสียงพุ่งไกล เบสกระชับแน่น (50-100Hz) ตัดย่านขุ่น (250-400Hz) และแหลมคมชัดพุ่งไกล',
     isFactory: true,
     linkLR: true,
-    eq30Bands: [3.5, 4.5, 5.5, 5.5, 4.5, 3.5, 2.5, 0.5, -1, -1.5, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 1.5, 2, 2, 2.5, 3, 3, 3.5, 3.5, 3, 2.5, 2, 1.5, 1],
+    eq30Bands: [-2.0, -1.0, 1.0, 3.5, 4.0, 3.5, 2.0, 0.5, -1.5, -2.5, -3.0, -2.5, -1.5, 0.0, 1.0, 2.0, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 5.0, 4.5, 4.0, 3.5, 3.0, 2.0, 1.0, 0.0],
     parametricPoints: [
-      { id: 1, freq: 48, gain: 2.5, q: 0.9, type: 'BELL', enabled: true },
-      { id: 2, freq: 200, gain: -1.5, q: 1.25, type: 'BELL', enabled: true },
-      { id: 3, freq: 1000, gain: 0.5, q: 1.0, type: 'BELL', enabled: true },
-      { id: 4, freq: 4000, gain: 2.0, q: 1.1, type: 'BELL', enabled: true },
-      { id: 5, freq: 8000, gain: 2.5, q: 0.9, type: 'BELL', enabled: true },
-      { id: 6, freq: 14000, gain: 1.5, q: 0.85, type: 'BELL', enabled: true }
+      { id: 1, freq: 35, gain: 0, q: 0.7, type: 'HPF', enabled: true },
+      { id: 2, freq: 80, gain: 4.0, q: 1.0, type: 'BELL', enabled: true },
+      { id: 3, freq: 300, gain: -2.5, q: 1.2, type: 'BELL', enabled: true },
+      { id: 4, freq: 3500, gain: 4.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 10000, gain: 4.5, q: 0.9, type: 'HIGH SHELF', enabled: true },
+      { id: 6, freq: 18000, gain: 2.0, q: 0.8, type: 'BELL', enabled: true }
     ],
-    mixer: {
-      lowDb: 1.5,
-      midDb: 0.0,
-      highDb: 2.0,
-      bassBoostPct: 30,
-      subsonicHz: 25,
-      subBassDb: 2.5,
-      limiterEnabled: true
-    },
-    dynamics: {
-      mbcEnabled: true,
-      thresholdDb: -10,
-      ratio: 2.6,
-      kneeDb: 5.0,
-      attackMs: 14
-    },
-    spatial: {
-      enabled: true,
-      widthPct: 26
-    }
+    mixer: { lowDb: 1.5, midDb: 0.5, highDb: 2.5, bassBoostPct: 20, subsonicHz: 35, subBassDb: 2.0, limiterEnabled: true },
+    dynamics: { mbcEnabled: true, thresholdDb: -10, ratio: 2.5, kneeDb: 5.0, attackMs: 12 },
+    spatial: { enabled: true, widthPct: 15 },
+    fx: { enabled: true, preset: 'STADIUM_REVERB', reverbTime: 1.6, echoDelayMs: 140, echoFeedbackPct: 22, fxMixPct: 18 }
+  },
+  {
+    id: 'outdoor-parade-heavy-bass',
+    name: 'รถแห่ / อัดเบสกลางแจ้ง (Outdoor Parade / Heavy Bass)',
+    category: 'Outdoor',
+    description: 'ซับเบสสะใจ หัวกระเดื่องกระแทกอก (63-125Hz) พร้อมคัทซับโซนิกเซฟดอกลำโพงและลิมิตเตอร์กันแตก',
+    isFactory: true,
+    linkLR: true,
+    eq30Bands: [3.5, 7.0, 8.5, 8.0, 7.5, 6.0, 4.0, 2.0, 0.0, -1.5, -2.5, -2.0, -1.0, 0.5, 1.5, 2.5, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.0, 5.5, 5.0, 4.5, 4.0, 3.0, 2.0, 1.0],
+    parametricPoints: [
+      { id: 1, freq: 38, gain: 0, q: 0.8, type: 'HPF', enabled: true },
+      { id: 2, freq: 75, gain: 7.5, q: 0.95, type: 'BELL', enabled: true },
+      { id: 3, freq: 250, gain: -2.5, q: 1.3, type: 'BELL', enabled: true },
+      { id: 4, freq: 3150, gain: 4.5, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 10000, gain: 5.0, q: 0.9, type: 'HIGH SHELF', enabled: true },
+      { id: 6, freq: 18000, gain: 3.0, q: 0.8, type: 'BELL', enabled: true }
+    ],
+    mixer: { lowDb: 3.0, midDb: 1.0, highDb: 2.5, bassBoostPct: 60, subsonicHz: 35, subBassDb: 5.0, limiterEnabled: true },
+    dynamics: { mbcEnabled: true, thresholdDb: -8, ratio: 3.2, kneeDb: 4.5, attackMs: 10 },
+    spatial: { enabled: true, widthPct: 18 },
+    fx: { enabled: false, preset: 'STUDIO', reverbTime: 1.0, echoDelayMs: 100, echoFeedbackPct: 15, fxMixPct: 0 }
+  },
+  {
+    id: 'outdoor-speech-mc',
+    name: 'งานพิธี / เสียงพูดชัดกลางแจ้ง (Outdoor Speech & MC)',
+    category: 'Outdoor',
+    description: 'ตัดเสียงลม/รบกวนความถี่ต่ำ (HPF 80Hz) ลดเสียงก้องขุ่น และบูสความชัดเจนเสียงพูด (2-5kHz)',
+    isFactory: true,
+    linkLR: true,
+    eq30Bands: [-8.0, -7.5, -6.0, -4.5, -3.0, -1.5, 0.0, -1.0, -2.0, -2.5, -2.0, -1.0, 0.5, 2.0, 3.5, 4.5, 5.5, 6.0, 6.0, 5.5, 4.5, 3.5, 2.5, 1.5, 0.5, 0.0, -1.0, -2.0, -3.5, -5.0],
+    parametricPoints: [
+      { id: 1, freq: 80, gain: 0, q: 0.7, type: 'HPF', enabled: true },
+      { id: 2, freq: 350, gain: -2.5, q: 1.3, type: 'BELL', enabled: true },
+      { id: 3, freq: 2500, gain: 5.5, q: 1.1, type: 'BELL', enabled: true },
+      { id: 4, freq: 4500, gain: 5.0, q: 1.2, type: 'BELL', enabled: true },
+      { id: 5, freq: 10000, gain: 1.0, q: 0.8, type: 'HIGH SHELF', enabled: true },
+      { id: 6, freq: 18000, gain: -4.0, q: 0.8, type: 'LPF', enabled: true }
+    ],
+    mixer: { lowDb: -2.5, midDb: 4.0, highDb: 1.0, bassBoostPct: 0, subsonicHz: 80, subBassDb: -3.0, limiterEnabled: true },
+    dynamics: { mbcEnabled: true, thresholdDb: -12, ratio: 2.8, kneeDb: 5.0, attackMs: 8 },
+    spatial: { enabled: false, widthPct: 5 },
+    fx: { enabled: true, preset: 'VOCAL_AIR', reverbTime: 1.3, echoDelayMs: 140, echoFeedbackPct: 15, fxMixPct: 15 }
+  },
+  {
+    id: 'bluetooth-headphones',
+    name: 'หูฟังบลูทูธ (Bluetooth Headphones / Earbuds)',
+    category: 'Bluetooth',
+    description: 'เสียงกว้างเป็นธรรมชาติ เบสอิ่มนุ่มลึก (31.5-63Hz +3.5dB) ผ่อนคลายย่านหู้าล้า (2-4kHz -1.5dB) และประกายแหลมโปร่ง',
+    isFactory: true,
+    linkLR: true,
+    eq30Bands: [3.0, 4.0, 4.5, 3.5, 2.5, 1.5, 0.5, 0.0, -0.5, -1.0, -1.5, -1.5, -1.0, 0.0, 0.5, 1.0, 1.5, 1.8, 2.0, 2.2, 2.5, 2.8, 3.0, 3.2, 3.5, 3.2, 2.8, 2.0, 1.0, 0.0],
+    parametricPoints: [
+      { id: 1, freq: 40, gain: 3.5, q: 0.85, type: 'LOW SHELF', enabled: true },
+      { id: 2, freq: 3000, gain: -1.5, q: 1.2, type: 'BELL', enabled: true },
+      { id: 3, freq: 8000, gain: 3.0, q: 1.0, type: 'HIGH SHELF', enabled: true },
+      { id: 4, freq: 16000, gain: 2.5, q: 0.8, type: 'BELL', enabled: true }
+    ],
+    mixer: { lowDb: 1.5, midDb: -0.5, highDb: 2.0, bassBoostPct: 15, subsonicHz: 20, subBassDb: 2.0, limiterEnabled: true },
+    dynamics: { mbcEnabled: false, thresholdDb: -16, ratio: 2.0, kneeDb: 6.0, attackMs: 20 },
+    spatial: { enabled: true, widthPct: 32 },
+    fx: { enabled: true, preset: 'STUDIO', reverbTime: 1.1, echoDelayMs: 90, echoFeedbackPct: 15, fxMixPct: 12 }
+  },
+  {
+    id: 'diy-bluetooth-speaker',
+    name: 'เครื่องเสียงบลูทูธ DIY (DIY Bluetooth Speaker)',
+    category: 'Bluetooth',
+    description: 'จูนพิเศษสำหรับตู้ลำโพงประกอบเอง / พาสซีฟเรดิเอเตอร์: ตัดซับโซนิกเซฟดอกเล็ก (45Hz) บูสเบสหนา (63-125Hz +4.5dB) และแหลมใสชัด',
+    isFactory: true,
+    linkLR: true,
+    eq30Bands: [1.0, 3.0, 5.0, 5.5, 5.0, 4.0, 2.5, 1.0, 0.0, -1.0, -1.5, -1.0, 0.5, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.2, 4.5, 4.0, 3.5, 3.0, 2.5, 2.0, 1.5, 1.0, 0.5, 0.0],
+    parametricPoints: [
+      { id: 1, freq: 45, gain: 0, q: 0.8, type: 'HPF', enabled: true },
+      { id: 2, freq: 90, gain: 5.0, q: 1.0, type: 'BELL', enabled: true },
+      { id: 3, freq: 2500, gain: 2.5, q: 1.1, type: 'BELL', enabled: true },
+      { id: 4, freq: 10000, gain: 3.5, q: 0.9, type: 'HIGH SHELF', enabled: true }
+    ],
+    mixer: { lowDb: 2.0, midDb: 0.8, highDb: 2.2, bassBoostPct: 28, subsonicHz: 45, subBassDb: 3.0, limiterEnabled: true },
+    dynamics: { mbcEnabled: true, thresholdDb: -10, ratio: 2.6, kneeDb: 5.0, attackMs: 14 },
+    spatial: { enabled: true, widthPct: 24 },
+    fx: { enabled: false, preset: 'STUDIO', reverbTime: 1.0, echoDelayMs: 100, echoFeedbackPct: 15, fxMixPct: 0 }
+  },
+  {
+    id: 'indoor-room-listening',
+    name: 'ฟังในห้อง (Indoor / Room Listening)',
+    category: 'General',
+    description: 'ปรับสมดุลแก้ปัญหาเสียงบวมสะท้อนในห้อง (125-315Hz -2.5dB) คงเสียงร้องอบอุ่นธรรมชาติ และเพิ่มรายละเอียดอ่อนๆ',
+    isFactory: true,
+    linkLR: true,
+    eq30Bands: [0.5, 1.5, 2.0, 1.5, 0.5, -0.5, -1.5, -2.5, -3.0, -2.5, -1.5, -0.5, 0.5, 1.0, 1.5, 1.5, 1.8, 2.0, 2.0, 2.2, 2.5, 2.5, 2.2, 2.0, 1.8, 1.5, 1.2, 1.0, 0.5, 0.0],
+    parametricPoints: [
+      { id: 1, freq: 200, gain: -2.5, q: 1.3, type: 'BELL', enabled: true },
+      { id: 2, freq: 1000, gain: 1.0, q: 1.0, type: 'BELL', enabled: true },
+      { id: 3, freq: 8000, gain: 2.0, q: 0.9, type: 'HIGH SHELF', enabled: true },
+      { id: 4, freq: 16000, gain: 1.2, q: 0.8, type: 'BELL', enabled: true }
+    ],
+    mixer: { lowDb: 0.5, midDb: 0.5, highDb: 1.5, bassBoostPct: 8, subsonicHz: 25, subBassDb: 1.0, limiterEnabled: true },
+    dynamics: { mbcEnabled: false, thresholdDb: -18, ratio: 2.0, kneeDb: 6.0, attackMs: 25 },
+    spatial: { enabled: true, widthPct: 18 },
+    fx: { enabled: true, preset: 'STUDIO', reverbTime: 1.2, echoDelayMs: 95, echoFeedbackPct: 15, fxMixPct: 14 }
   }
 ];
+

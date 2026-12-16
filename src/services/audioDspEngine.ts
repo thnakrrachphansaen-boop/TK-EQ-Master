@@ -972,6 +972,42 @@ export class AudioDspEngine {
     }
   }
 
+  // Set All 30 Graphic EQ Bands in a single timestamp pass
+  public setAllBands(channel: 'L' | 'R' | 'BOTH', gains: number[]): void {
+    const len = Math.min(gains.length, ISO_FREQUENCIES_30.length);
+    if (channel === 'L' || channel === 'BOTH') {
+      for (let i = 0; i < len; i++) {
+        this.storedBandsL[i] = gains[i];
+      }
+    }
+    if (channel === 'R' || channel === 'BOTH') {
+      for (let i = 0; i < len; i++) {
+        this.storedBandsR[i] = gains[i];
+      }
+    }
+
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    if (this.masterDspOn && this.abCompareMode === 'A') {
+      if (channel === 'L' || channel === 'BOTH') {
+        for (let i = 0; i < len; i++) {
+          if (this.filtersL[i]) {
+            this.filtersL[i].gain.setTargetAtTime(gains[i], now, 0.015);
+          }
+        }
+      }
+      if (channel === 'R' || channel === 'BOTH') {
+        for (let i = 0; i < len; i++) {
+          if (this.filtersR[i]) {
+            this.filtersR[i].gain.setTargetAtTime(gains[i], now, 0.015);
+          }
+        }
+      }
+    }
+  }
+
+
   public setChannelVolume(channel: 'L' | 'R', gainDb: number): void {
     if (channel === 'L') this.storedLVol = gainDb;
     if (channel === 'R') this.storedRVol = gainDb;
@@ -1233,34 +1269,48 @@ export class AudioDspEngine {
       }, 4200);
       this.synthInterval = interval;
     } else {
-      // Rhythmic Beat Synth (808 Bass, Groove, EDM)
+      // Full-Spectrum Audition Pattern (Deep Sub Kick + Harmonic Bass + Mid Chords + Hi-Hat Sizzle)
       let step = 0;
-      const bpm = type === 'kick_808' ? 90 : type === 'edm' ? 128 : 110;
+      const bpm = type === 'kick_808' ? 95 : type === 'edm' ? 128 : 112;
       const intervalMs = (60 / bpm / 4) * 1000;
 
       const runPatternStep = () => {
-        if (!this.isSynthesizing || !this.ctx) return;
+        if (!this.isSynthesizing || !this.ctx || !this.splitter) return;
         const now = this.ctx.currentTime;
 
-        // Kick on 0, 4, 8, 12
+        // 1. Kick on 0, 4, 8, 12 (or 0, 8 for 808)
         if (step % 4 === 0 || (type === 'kick_808' && step % 8 === 0)) {
+          // Low-frequency sub body (25Hz - 120Hz)
           const osc = this.ctx.createOscillator();
           const gain = this.ctx.createGain();
           osc.type = 'sine';
-          const startPitch = type === 'kick_808' ? 120 : 150;
-          const endPitch = type === 'kick_808' ? 38 : 45;
+          const startPitch = type === 'kick_808' ? 120 : 145;
+          const endPitch = type === 'kick_808' ? 36 : 44;
           osc.frequency.setValueAtTime(startPitch, now);
-          osc.frequency.exponentialRampToValueAtTime(endPitch, now + 0.12);
-          gain.gain.setValueAtTime(0.8, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + (type === 'kick_808' ? 0.6 : 0.3));
+          osc.frequency.exponentialRampToValueAtTime(endPitch, now + 0.11);
+          gain.gain.setValueAtTime(0.78, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + (type === 'kick_808' ? 0.6 : 0.32));
 
           osc.connect(gain);
-          gain.connect(this.splitter!);
+          gain.connect(this.splitter);
           osc.start(now);
           osc.stop(now + 0.7);
+
+          // Punch transient click (1.5kHz - 4kHz)
+          const clickOsc = this.ctx.createOscillator();
+          const clickGain = this.ctx.createGain();
+          clickOsc.type = 'triangle';
+          clickOsc.frequency.setValueAtTime(2400, now);
+          clickOsc.frequency.exponentialRampToValueAtTime(120, now + 0.015);
+          clickGain.gain.setValueAtTime(0.28, now);
+          clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.016);
+          clickOsc.connect(clickGain);
+          clickGain.connect(this.splitter);
+          clickOsc.start(now);
+          clickOsc.stop(now + 0.02);
         }
 
-        // Sub Bass notes
+        // 2. Sub Bass & Mid-Bass notes (40Hz - 250Hz)
         if (step % 2 === 0) {
           const bassOsc = this.ctx.createOscillator();
           const bassGain = this.ctx.createGain();
@@ -1268,29 +1318,50 @@ export class AudioDspEngine {
           const notes = [55, 55, 65.4, 49, 55, 73.4, 65.4, 43.6];
           const freq = notes[Math.floor(step / 2) % notes.length];
           bassOsc.frequency.setValueAtTime(freq, now);
-          bassGain.gain.setValueAtTime(0.35, now);
-          bassGain.gain.exponentialRampToValueAtTime(0.01, now + 0.22);
+          bassGain.gain.setValueAtTime(0.32, now);
+          bassGain.gain.exponentialRampToValueAtTime(0.005, now + 0.22);
 
           bassOsc.connect(bassGain);
-          bassGain.connect(this.splitter!);
+          bassGain.connect(this.splitter);
           bassOsc.start(now);
           bassOsc.stop(now + 0.25);
         }
 
-        // Crisp percussive chord/clap accent on off-beats for full-spectrum EQ & FX auditioning
+        // 3. Musical Chord / Vocal Stabs in Presence Midrange (400Hz - 3.5kHz)
         if (step % 4 === 2) {
           const chimeOsc = this.ctx.createOscillator();
           const chimeGain = this.ctx.createGain();
           chimeOsc.type = 'triangle';
-          chimeOsc.frequency.setValueAtTime(step === 6 || step === 14 ? 880 : 660, now);
-          chimeOsc.frequency.exponentialRampToValueAtTime(320, now + 0.08);
-          chimeGain.gain.setValueAtTime(0.14, now);
-          chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+          const chimeNotes = [440, 523, 659, 784, 880, 659, 587, 523];
+          const chordFreq = chimeNotes[Math.floor(step / 2) % chimeNotes.length];
+          chimeOsc.frequency.setValueAtTime(chordFreq, now);
+          chimeOsc.frequency.exponentialRampToValueAtTime(chordFreq * 0.95, now + 0.12);
+          chimeGain.gain.setValueAtTime(0.18, now);
+          chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
 
           chimeOsc.connect(chimeGain);
-          chimeGain.connect(this.splitter!);
+          chimeGain.connect(this.splitter);
           chimeOsc.start(now);
-          chimeOsc.stop(now + 0.11);
+          chimeOsc.stop(now + 0.15);
+        }
+
+        // 4. Crisp High-Frequency Hi-Hat / Percussion Sizzle (6kHz - 18kHz)
+        const noiseBuf = this.getAuditionNoiseBuffer();
+        if (noiseBuf) {
+          const hatSrc = this.ctx.createBufferSource();
+          hatSrc.buffer = noiseBuf;
+          const hatFilter = this.ctx.createBiquadFilter();
+          hatFilter.type = 'highpass';
+          hatFilter.frequency.setValueAtTime(step % 4 === 2 ? 6500 : 8500, now);
+          const hatGain = this.ctx.createGain();
+          const hatVol = step % 4 === 2 ? 0.08 : (step % 2 === 1 ? 0.05 : 0.025);
+          hatGain.gain.setValueAtTime(hatVol, now);
+          hatGain.gain.exponentialRampToValueAtTime(0.0001, now + (step % 4 === 2 ? 0.06 : 0.035));
+          hatSrc.connect(hatFilter);
+          hatFilter.connect(hatGain);
+          hatGain.connect(this.splitter);
+          hatSrc.start(now);
+          hatSrc.stop(now + 0.07);
         }
 
         step = (step + 1) % 16;
@@ -1300,6 +1371,28 @@ export class AudioDspEngine {
       this.synthInterval = window.setInterval(runPatternStep, intervalMs);
     }
   }
+
+  private auditionNoiseBuffer: AudioBuffer | null = null;
+  private getAuditionNoiseBuffer(): AudioBuffer | null {
+    if (!this.ctx) return null;
+    if (this.auditionNoiseBuffer && this.auditionNoiseBuffer.sampleRate === this.ctx.sampleRate) {
+      return this.auditionNoiseBuffer;
+    }
+    const len = Math.floor(this.ctx.sampleRate * 0.08);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.8);
+    }
+    this.auditionNoiseBuffer = buf;
+    return buf;
+  }
+
+  public async playAuditionTrack(type: 'groove' | 'edm' = 'groove'): Promise<void> {
+    await this.initContext();
+    await this.playTestTone(type);
+  }
+
 
   public stopAudio(): void {
     if (this.audioElement) {

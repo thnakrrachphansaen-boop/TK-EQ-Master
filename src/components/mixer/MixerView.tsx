@@ -9,6 +9,7 @@ import { RtaSpeed } from '../../utils/rtaAnalyzer';
 import { AudioLevels } from '../../types/dsp';
 import { TranslationDictionary } from '../../i18n/translations';
 import { BassBoostPanel } from '../common/BassBoostPanel';
+import { OutdoorProPanel } from '../common/OutdoorProPanel';
 import { Play, Pause, Upload } from 'lucide-react';
 
 interface MixerChannelData {
@@ -62,6 +63,11 @@ interface MixerViewProps {
   onToggleBassBoost: () => void;
   onUpdateBassBoost: (freq: number, gain: number, enabled?: boolean) => void;
   onUpdateSubsonic: (freq: number) => void;
+  longThrowMode: 'OFF' | 'NEAR' | 'MID' | 'FAR';
+  limiterReductionDb: number;
+  activePresetId?: string;
+  onChangeLongThrow: (mode: 'OFF' | 'NEAR' | 'MID' | 'FAR') => void;
+  onSelectEnvironment: (presetId: string) => void;
 }
 
 export const MixerView: React.FC<MixerViewProps> = ({
@@ -93,7 +99,12 @@ export const MixerView: React.FC<MixerViewProps> = ({
   onFaderChange,
   onToggleBassBoost,
   onUpdateBassBoost,
-  onUpdateSubsonic
+  onUpdateSubsonic,
+  longThrowMode,
+  limiterReductionDb,
+  activePresetId,
+  onChangeLongThrow,
+  onSelectEnvironment
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // View mode: 'STANDARD' or 'CONSOLE_VU'
@@ -411,6 +422,20 @@ export const MixerView: React.FC<MixerViewProps> = ({
           onChangeGain={(g) => onUpdateBassBoost(mixerLevels.bassBoostFreq, g, g > 0 ? true : mixerLevels.bassBoostEnabled)}
           onChangeCenterFreq={(f) => onUpdateBassBoost(f, mixerLevels.bassBoostGain, mixerLevels.bassBoostEnabled)}
           onChangeSubsonic={onUpdateSubsonic}
+        />
+
+        <OutdoorProPanel
+          t={t}
+          longThrowMode={longThrowMode}
+          subsonicHz={mixerLevels.subsonicFreq}
+          limiterEnabled={limiterActive}
+          limiterReductionDb={limiterReductionDb}
+          activePresetId={activePresetId}
+          compact={true}
+          onChangeLongThrow={onChangeLongThrow}
+          onChangeSubsonic={onUpdateSubsonic}
+          onToggleLimiter={onToggleLimiter}
+          onSelectEnvironment={onSelectEnvironment}
         />
 
         {/* Multi-Channel Vertical Fader Bank */}

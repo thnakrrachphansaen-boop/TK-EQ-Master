@@ -114,13 +114,13 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
   return (
     <header className="w-full bg-[#12151B] border-b border-[#2A2F3A] shadow-lg flex flex-col select-none shrink-0 z-30">
       {/* Top persistent rack bar */}
-      <div className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 gap-2 min-w-0">
+      <div className="flex items-center justify-between px-2 sm:px-3 py-1.5 landscape:py-1 landscape:px-2 gap-1.5 sm:gap-2 min-w-0">
         {/* Left: App Icon, Title and Mini Spectrum */}
-        <div className="flex items-center gap-2 shrink-0 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
           <button
             type="button"
             onClick={() => onSelectTab('MIXER')}
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-[9px] overflow-hidden shrink-0 cursor-pointer focus:outline-none hover:brightness-110 transition-all"
+            className="w-7 h-7 sm:w-8 sm:h-8 landscape:w-7 landscape:h-7 rounded-[7px] overflow-hidden shrink-0 cursor-pointer focus:outline-none hover:brightness-110 transition-all"
             title="TK EQ Master"
           >
             <img
@@ -131,18 +131,18 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
           </button>
 
           <div className="flex flex-col min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[12px] sm:text-[13px] font-display-console font-bold tracking-wider text-slate-100 uppercase whitespace-nowrap">
+            <div className="flex items-center gap-1">
+              <span className="text-[11.5px] sm:text-[13px] landscape:text-[12px] font-display-console font-bold tracking-wider text-slate-100 uppercase whitespace-nowrap">
                 TK EQ Master
               </span>
             </div>
-            <span className="hidden sm:block text-[9px] font-ui-i18n text-slate-400 tracking-tight whitespace-nowrap truncate max-w-[160px]">
+            <span className="hidden sm:block text-[8.5px] font-ui-i18n text-slate-400 tracking-tight whitespace-nowrap truncate max-w-[150px]">
               {t.appSubtitle}
             </span>
           </div>
 
           {/* Mini Spectrum Visualizer Bars */}
-          <div className="hidden md:flex items-end gap-[2px] h-4 px-1.5 py-0.5 bg-[#090A0D] rounded border border-[#1E2430] shrink-0">
+          <div className="hidden md:flex landscape:hidden lg:landscape:flex items-end gap-[2px] h-3.5 px-1.5 py-0.5 bg-[#090A0D] rounded border border-[#1E2430] shrink-0">
             {miniBarHeights.map((h, i) => (
               <div
                 key={i}
@@ -167,7 +167,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
         <button
           type="button"
           onClick={onOpenDiagnostics}
-          className="hidden xl:flex items-center px-3 py-1 bg-[#0B0D10] hover:bg-[#10141C] rounded border border-[#242B38] shadow-inner max-w-md overflow-hidden cursor-pointer transition-colors"
+          className="hidden xl:flex items-center px-3 py-1 landscape:py-0.5 bg-[#0B0D10] hover:bg-[#10141C] rounded border border-[#242B38] shadow-inner max-w-md overflow-hidden cursor-pointer transition-colors"
           title={t.diagnostics.panelTitle}
         >
           <div className="flex items-center gap-2 text-[10px] font-mono-console text-[#E58C28] tracking-tight whitespace-nowrap">
@@ -191,8 +191,8 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
         </button>
 
         {/* Right Hardware Control Rack: Scrollable controls + Pinned Master DSP ON */}
-        <div className="flex items-center gap-1.5 min-w-0 justify-end">
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 justify-end">
+          <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto scrollbar-none min-w-0">
             {/* Single Top-Bar Language Selector Dropdown */}
             <div className="relative flex items-center bg-[#090C10] border border-[#2A3242] rounded px-1.5 py-0.5 shrink-0">
               <Globe className="w-3 h-3 text-cyan-400 mr-1 shrink-0" />
@@ -214,7 +214,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
             <button
               type="button"
               onClick={onToggleAbCompare}
-              className={`px-2 py-1 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
+              className={`px-2 py-0.5 sm:py-1 landscape:py-0.5 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
                 abCompareMode === 'A'
                   ? 'bg-[#13241C] border-[#00E676]/80 text-emerald-300 shadow-[0_0_8px_rgba(0,230,118,0.22)]'
                   : 'bg-[#291F11] border-[#FF9800]/80 text-amber-300 shadow-[0_0_8px_rgba(255,152,0,0.22)]'
@@ -232,6 +232,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
                 {abCompareMode === 'A' ? t.headerStatus.tunedA : t.headerStatus.bypassB}
               </span>
             </button>
+
 
             {/* 2. Undo / Redo History Buttons */}
             <div className="flex items-center bg-[#090C10] p-0.5 rounded border border-[#1E2533] shrink-0">
@@ -268,7 +269,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
             <button
               type="button"
               onClick={onToggleRtaOverlay}
-              className={`px-2 py-1 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
+              className={`px-2 py-0.5 sm:py-1 landscape:py-0.5 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
                 rtaOverlayEnabled
                   ? 'bg-[#102029] border-cyan-500/70 text-cyan-300 shadow-[0_0_6px_rgba(56,189,248,0.22)]'
                   : 'bg-[#141822] border-[#2A3447] text-slate-400 hover:text-slate-200'
@@ -287,7 +288,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
             <button
               type="button"
               onClick={onToggleLedBar}
-              className={`px-2 py-1 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
+              className={`px-2 py-0.5 sm:py-1 landscape:py-0.5 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
                 ledBarEnabled
                   ? 'bg-[#15231D] border-[#00E676]/70 text-emerald-300 shadow-[0_0_6px_rgba(0,230,118,0.2)]'
                   : 'bg-[#141822] border-[#2A3447] text-slate-400 hover:text-slate-200'
@@ -306,7 +307,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
             <button
               type="button"
               onClick={onOpenQrShare}
-              className="px-2 py-1 rounded border bg-[#102029] hover:bg-[#162C38] border-cyan-500/70 text-cyan-200 text-[9px] font-ui-i18n font-bold flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-2 py-0.5 sm:py-1 landscape:py-0.5 rounded border bg-[#102029] hover:bg-[#162C38] border-cyan-500/70 text-cyan-200 text-[9px] font-ui-i18n font-bold flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 cursor-pointer"
               title={t.presets.qrShareBtn}
             >
               <QrCode className="w-3 h-3 text-cyan-400 shrink-0" />
@@ -317,7 +318,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
             <button
               type="button"
               onClick={onToggleTouchLock}
-              className={`px-2 py-1 rounded border text-[9px] font-ui-i18n font-bold flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
+              className={`px-2 py-0.5 sm:py-1 landscape:py-0.5 rounded border text-[9px] font-ui-i18n font-bold flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 ${
                 isTouchLocked
                   ? 'bg-[#2B1414] border-red-500 text-red-300 shadow-[0_0_8px_rgba(239,68,68,0.3)]'
                   : 'bg-[#141822] border-[#2A3447] text-slate-300 hover:text-white'
@@ -341,7 +342,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
           <button
             type="button"
             onClick={onToggleMasterDsp}
-            className={`px-2.5 py-1 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1.5 transition-all shadow-md whitespace-nowrap shrink-0 ${
+            className={`px-2 sm:px-2.5 py-0.5 sm:py-1 landscape:py-0.5 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 sm:gap-1.5 transition-all shadow-md whitespace-nowrap shrink-0 ${
               masterDspOn
                 ? 'bg-[#15231D] border-[#00E676] text-emerald-300 shadow-[0_0_8px_rgba(0,230,118,0.3)]'
                 : 'bg-[#1C1818] border-[#3D2525] text-slate-400 hover:text-slate-200'
@@ -358,7 +359,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
       </div>
 
       {/* Navigation Tab Strip */}
-      <nav className="flex items-center gap-1 px-2 py-1.5 bg-[#0E1015] border-t border-[#1C212D] overflow-x-auto scrollbar-none">
+      <nav className="flex items-center gap-1 px-2 py-1 landscape:py-0.5 bg-[#0E1015] border-t border-[#1C212D] overflow-x-auto scrollbar-none shrink-0">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
 
@@ -367,7 +368,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
               key={tab.id}
               type="button"
               onClick={() => onSelectTab(tab.id)}
-              className={`relative px-3 py-1 rounded text-[11px] font-ui-i18n font-semibold tracking-tight whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all ${
+              className={`relative px-2.5 sm:px-3 py-0.5 sm:py-1 landscape:py-0.5 rounded text-[10.5px] sm:text-[11px] landscape:text-[10px] font-ui-i18n font-semibold tracking-tight whitespace-nowrap shrink-0 flex items-center gap-1 sm:gap-1.5 transition-all ${
                 isActive
                   ? 'bg-gradient-to-b from-[#3D2216] to-[#24130C] border border-[#FF5722] text-amber-300 shadow-md'
                   : 'bg-[#181B22] border border-[#2A2F3A] text-slate-300 hover:text-white hover:bg-[#1E232E]'
