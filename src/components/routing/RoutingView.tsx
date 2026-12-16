@@ -81,7 +81,7 @@ const copy = {
     refresh: 'ອັບເດດສະຖານະ', permissions: 'ຈັດການສິດ', guide: 'ວິທີເຊື່ອມຕໍ່', privacy: 'ຂໍ້ມູນ / Privacy',
     guideTitle: 'ວິທີເຊື່ອມຕໍ່', guideText: 'ເລືອກໂໝດຮັບສຽງພາຍນອກໃນໜ້າ Mixer ເລືອກອິນພຸດທີ່ລະບົບກວດພົບ ແລະ ອະນຸຍາດໄມໂຄຣໂຟນເມື່ອ Android ຮ້ອງຂໍ. ສຳລັບ USB ໃຫ້ໃຊ້ OTG ທີ່ຮອງຮັບສຽງ; Bluetooth ໃຫ້ເຊື່ອມຕໍ່ຜ່ານ Android Settings ກ່ອນ',
     guideWarning: 'ການກວດພົບອຸປະກອນບໍ່ໄດ້ຢືນຢັນວ່າສຽງກຳລັງອອກຜ່ານອຸປະກອນນັ້ນ. ໜ້ານີ້ບໍ່ປ່ຽນເສັ້ນທາງສຽງ Android ອັດຕະໂນມັດ',
-    privacyTitle: 'ຂໍ້ມູນ ແລະ ຄວາມເປັນສ່ວນຕົວ', privacyText: 'ໜ້ານີ້ອ່ານຂໍ້ມູນອຸປະກອນສຽງທີ່ Android ເປີດເຜີຍ ແລະ ສະຖານະ DSP. ຄ່າຕັ້ງຄ່າເກັບໃນ localStorage. ການຈັບສຽງຈາກແອັບອື່ນຕ້ອງຢືນຢັນ MediaProjection ຜ່ານໜ້າຕ່າງ Android ທຸກຄັ້ງ. ສຽງ PCM ສົ່ງຜ່ານໜ່ວຍຄວາມຈຳເຂົ້າ DSP ແລະບໍ່ບັນທຶກເປັນໄຟລ໌ໂດຍຟີເຈີນີ້. ແອັບຕົ້ນທາງອາດຈຳກັດການຈັບສຽງ'
+    privacyTitle: 'ຂໍ້ມູນ ແລະ ຄວາມເປັນສ່ວນຕົວ', privacyText: 'ໜ້ານີ້ອ່ານຂໍ້ມູນອຸປະກອນສຽງທີ່ Android ເປີດເຜີຍ ແລະ ສະຖານະ DSP. ຄ່າຕັ້ງຄ່າເກັບໃນ localStorage. ການຈັບສຽງຈາກແອັບອື່ນຕ້ອງຢືນຢັນ MediaProjection ຜ່ານໜ້າຕ່າງ Android ທຸກຄັ້ງ. ສຽງ PCM ສົ່ງຜ່ານໜ່ວຍຄວາມຈຳເຂົ້າ DSP ແລະບໍ່ບັນທຶກເປັນໄຟລ໌ໂດຍຟີເຈີນີ້. ແອັບຕົ້ນທາງອາດຈຳກັດການຈັບສຽງ',
     close: 'ປິດ', native: 'Android Native', browser: 'Browser', checking: 'ກຳລັງກວດສອບ…', graphConnected: 'DSP Graph ເຊື່ອມຕໍ່', graphWaiting: 'DSP Graph ຍັງບໍ່ພ້ອມ', status: 'ສະຖານະ', inputDetected: 'ອິນພຸດທີ່ກວດພົບ', outputDetected: 'ເອົາຕ໌ພຸດທີ່ກວດພົບ', routeUnknown: 'ບໍ່ສາມາດຢືນຢັນອຸປະກອນສຽງອອກທີ່ເລືອກໄດ້',
     systemAudio: 'ສຽງຈາກແອັບອື່ນ / ລະບົບ', systemStart: 'ຂໍອະນຸຍາດຮັບສຽງລະບົບ', systemStop: 'ຢຸດຮັບສຽງລະບົບ',
     systemIdle: 'ຍັງບໍ່ໄດ້ເລີ່ມຈັບສຽງ', systemRequesting: 'ກຳລັງຂໍອະນຸຍາດຈາກ Android…',
