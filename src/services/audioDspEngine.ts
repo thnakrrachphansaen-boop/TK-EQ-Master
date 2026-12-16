@@ -126,6 +126,13 @@ export class AudioDspEngine {
   private micStream: MediaStream | null = null;
   private micSource: MediaStreamAudioSourceNode | null = null;
 
+  // Line-In / External Audio Interface stream
+  private lineInStream: MediaStream | null = null;
+  private lineInSource: MediaStreamAudioSourceNode | null = null;
+  private lineInGainNode: GainNode | null = null;
+  private lineInMonoSplitter: ChannelSplitterNode | null = null;
+  private lineInMonoMerger: ChannelMergerNode | null = null;
+
   private constructor() {
     // Lazy initialized on first user gesture
   }
@@ -1752,6 +1759,110 @@ export class AudioDspEngine {
         this.notifyStateChange();
         return false;
       }
+    }
+  }
+
+  public async getAudioInputDevices(): Promise<MediaDeviceInfo[]> {
+    try {
+      if (!navigator.mediaDevices?.enumerateDevices) return [];
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      return devices.filter((d) => d.kind === 'audioinput');
+    } catch {
+      return [];
+    }
+  }
+
+  public async startLineIn(deviceId?: string, monoSum: boolean = false, trimDb: number = 0): Promise<boolean> {
+    await this.initContext();
+    this.stopLineIn();
+    try {
+      const constraints: MediaStreamConstraints = {
+        audio: {
+          deviceId: deviceId && deviceId !== 'default' ? { exact: deviceId } : undefined,
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 2
+        }
+      };
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      this.lineInStream = stream;
+      this.lineInSource = this.ctx!.createMediaStreamSource(stream);
+
+      this.lineInGainNode = this.ctx!.createGain();
+      const gainVal = Math.max(0.1, Math.min(4.0, Math.pow(10, trimDb / 20)));
+      this.lineInGainNode.gain.setValueAtTime(gainVal, this.ctx!.currentTime);
+
+      if (monoSum) {
+        this.lineInMonoSplitter = this.ctx!.createChannelSplitter(2);
+        this.lineInMonoMerger = this.ctx!.createChannelMerger(2);
+        this.lineInSource.connect(this.lineInGainNode);
+        this.lineInGainNode.connect(this.lineInMonoSplitter);
+        this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 0);
+        this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 1);
+        this.lineInMonoMerger.connect(this.splitter!);
+      } else {
+        this.lineInSource.connect(this.lineInGainNode);
+        this.lineInGainNode.connect(this.splitter!);
+      }
+
+      this.stopAudio();
+      this.lastAudioError = null;
+      this.notifyStateChange();
+      return true;
+    } catch (err) {
+      console.error('Failed to start Live Line-In / USB audio:', err);
+      this.lastAudioError = 'mic_permission_denied';
+      this.notifyStateChange();
+      return false;
+    }
+  }
+
+  public stopLineIn(): void {
+    if (this.lineInStream) {
+      this.lineInStream.getTracks().forEach((t) => t.stop());
+      this.lineInStream = null;
+    }
+    if (this.lineInSource) {
+      this.lineInSource.disconnect();
+      this.lineInSource = null;
+    }
+    if (this.lineInGainNode) {
+      this.lineInGainNode.disconnect();
+      this.lineInGainNode = null;
+    }
+    this.notifyStateChange();
+  }
+
+  public isLineInActive(): boolean {
+    return this.lineInStream !== null;
+  }
+
+  public setLineInTrim(trimDb: number): void {
+    if (this.lineInGainNode && this.ctx) {
+      const gainVal = Math.max(0.1, Math.min(4.0, Math.pow(10, trimDb / 20)));
+      this.lineInGainNode.gain.setValueAtTime(gainVal, this.ctx.currentTime);
+    }
+  }
+
+  public setLineInMono(monoSum: boolean): void {
+    if (!this.lineInSource || !this.lineInGainNode || !this.ctx) return;
+    this.lineInSource.disconnect();
+    this.lineInGainNode.disconnect();
+    if (this.lineInMonoSplitter) this.lineInMonoSplitter.disconnect();
+    if (this.lineInMonoMerger) this.lineInMonoMerger.disconnect();
+
+    if (monoSum) {
+      this.lineInMonoSplitter = this.ctx.createChannelSplitter(2);
+      this.lineInMonoMerger = this.ctx.createChannelMerger(2);
+      this.lineInSource.connect(this.lineInGainNode);
+      this.lineInGainNode.connect(this.lineInMonoSplitter);
+      this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 0);
+      this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 1);
+      this.lineInMonoMerger.connect(this.splitter!);
+    } else {
+      this.lineInSource.connect(this.lineInGainNode);
+      this.lineInGainNode.connect(this.splitter!);
     }
   }
 

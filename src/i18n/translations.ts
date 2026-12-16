@@ -223,6 +223,18 @@ export interface TranslationDictionary {
     gainReduction: string;
     envSwitcher: string;
   };
+  lineIn: {
+    title: string;
+    internalMode: string;
+    lineInMode: string;
+    deviceSelect: string;
+    warningBanner: string;
+    muteInput: string;
+    trimGain: string;
+    monoStereo: string;
+    liveBadge: string;
+    defaultDevice: string;
+  };
   navigation: {
     exitPrompt: string;
     exitPromptAudioActive: string;
@@ -525,6 +537,18 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       gainReduction: 'ลดพีค',
       envSwitcher: 'โหมดด่วน'
     },
+    lineIn: {
+      title: 'รับเสียงภายนอก / มิกเซอร์ (Line-In)',
+      internalMode: 'เล่นเพลงในเครื่อง / บลูทูธ',
+      lineInMode: 'รับเสียงภายนอก / มิกเซอร์ (USB / Line-In)',
+      deviceSelect: 'เลือกช่องสัญญาณเข้า (Input Device)',
+      warningBanner: 'คำเตือนกันเสียงหอน: กำลังรับเสียงภายนอก กรุณาใช้หูฟังหรือสาย Line-In / Sound Card หลีกเลี่ยงการเปิดลำโพงร่วมกับไมค์ในตัว',
+      muteInput: 'ปิดเสียงเข้าฉุกเฉิน (MUTE)',
+      trimGain: 'เกนขาเข้า (Input Trim)',
+      monoStereo: 'โมโน / สเตอริโอ',
+      liveBadge: 'LIVE LINE-IN ACTIVE',
+      defaultDevice: 'ค่าเริ่มต้นระบบ'
+    },
     navigation: {
       exitPrompt: 'กดย้อนกลับอีกครั้งเพื่อออกจากแอป',
       exitPromptAudioActive: 'กำลังเล่นเสียงอยู่ — กดย้อนกลับอีกครั้งเพื่อพับหน้าจอโดยไม่ตัดเสียง'
@@ -824,6 +848,18 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       gainReduction: 'Peak GR',
       envSwitcher: 'Quick Environment'
     },
+    lineIn: {
+      title: 'External Audio Input / Live Line-In',
+      internalMode: 'Internal Player / Bluetooth',
+      lineInMode: 'External Live Line-In / USB Audio',
+      deviceSelect: 'Input Device Selector',
+      warningBanner: 'Feedback Safety Guard: Live Line-In active. Please use headphones or a wired Line-In / USB interface to avoid acoustic feedback.',
+      muteInput: 'MUTE INPUT',
+      trimGain: 'Input Trim / Gain',
+      monoStereo: 'Mono / Stereo',
+      liveBadge: 'LIVE LINE-IN ACTIVE',
+      defaultDevice: 'System Default'
+    },
     navigation: {
       exitPrompt: 'Press Back again to exit',
       exitPromptAudioActive: 'Audio is playing — press Back again to minimize without stopping audio'
@@ -1122,6 +1158,18 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       limiter: 'ລິມິເຕີກັນແຕກ',
       gainReduction: 'ຫຼຸດພີກ',
       envSwitcher: 'ໂໝດດ່ວນ'
+    },
+    lineIn: {
+      title: 'ຮັບສຽງພາຍນອກ / ມິກເຊີ (Line-In)',
+      internalMode: 'ຫຼິ້ນເພງໃນເຄື່ອງ / ບລູທູດ',
+      lineInMode: 'ຮັບສຽງພາຍນອກ / ມິກເຊີ (USB / Line-In)',
+      deviceSelect: 'ເລືອກຊ່ອງສັນຍານເຂົ້າ (Input Device)',
+      warningBanner: 'ຄຳເຕືອນກັນສຽງຫອນ: ກຳລັງຮັບສຽງພາຍນອກ ກະລຸນາໃຊ້ຫູຟັງ ຫຼື ສາຍ Line-In / Sound Card ຫຼີກລ້ຽງການເປີດລຳໂພງຮ່ວມກັບໄມໃນຕົວ',
+      muteInput: 'ປິດສຽງເຂົ້າສຸກເສີນ (MUTE)',
+      trimGain: 'ເກນຂາເຂົ້າ (Input Trim)',
+      monoStereo: 'ໂມໂນ / ສະເຕລິໂອ',
+      liveBadge: 'LIVE LINE-IN ACTIVE',
+      defaultDevice: 'ຄ່າເລີ່ມຕົ້ນລະບົບ'
     },
     navigation: {
       exitPrompt: 'ກົດກັບຄືນອີກຄັ້ງເພື່ອອອກຈາກແອັບ',
