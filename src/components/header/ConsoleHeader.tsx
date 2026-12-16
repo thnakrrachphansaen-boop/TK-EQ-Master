@@ -20,7 +20,7 @@ import {
   Lock,
   Unlock,
   Layers,
-  Cable,
+  Router,
   BarChart3,
   LayoutDashboard,
   Globe,
@@ -93,7 +93,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
     { id: 'VU / SIGNAL', label: t.tabs['VU / SIGNAL'], icon: <Volume2 className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'XOVER', label: t.tabs.XOVER, icon: <Waves className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'SUB LAB', label: t.tabs['SUB LAB'], icon: <Music className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'EXT / IO', label: t.tabs['EXT / IO'], icon: <Cable className="w-3.5 h-3.5 shrink-0" /> }
+    { id: 'ROUTING', label: t.tabs.ROUTING, icon: <Router className="w-3.5 h-3.5 shrink-0" /> }
   ];
 
   // Calculate mini visualizer bars from live FFT
