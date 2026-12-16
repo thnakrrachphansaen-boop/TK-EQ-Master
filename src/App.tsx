@@ -1784,7 +1784,7 @@ export default function App() {
         void engine.initContext();
         armWebHistoryGuard();
       }}
-      className="app-safe-shell m-0 bg-[#090b0f] text-slate-100 font-mono-console select-none relative"
+      className="app-safe-shell console-chassis m-0 bg-[#090b0f] text-slate-100 font-mono-console select-none relative"
     >
       {showSplash && <StudioSplashIntro t={t} onComplete={handleSplashComplete} />}
       {/* Landscape Orientation Recommendation for Mobile Portrait */}
