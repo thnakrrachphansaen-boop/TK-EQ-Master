@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bluetooth, CircleHelp, LockKeyhole, RefreshCw, Router, ShieldCheck, Usb, X } from 'lucide-react';
 import { AudioHealthDiagnostics, AudioSourceKind, AbCompareMode } from '../../types/dsp';
 import { AudioDspPlugin, AudioRoutingStatus } from '../../plugins/audioDsp';
+import { SystemAudioCapture } from '../../plugins/systemAudioCapture';
 
 type Language = 'th' | 'en' | 'lo';
 type Panel = 'guide' | 'privacy' | null;
+type SystemCaptureStatus = 'idle' | 'requesting' | 'waiting' | 'capturing' | 'unsupported' | 'error';
 
 interface RoutingViewProps {
   language: Language;
@@ -68,7 +70,13 @@ const copy = {
     guideTitle: 'ວິທີເຊື່ອມຕໍ່', guideText: 'ເລືອກໂໝດຮັບສຽງພາຍນອກໃນໜ້າ Mixer ເລືອກອິນພຸດທີ່ລະບົບກວດພົບ ແລະ ອະນຸຍາດໄມໂຄຣໂຟນເມື່ອ Android ຮ້ອງຂໍ. ສຳລັບ USB ໃຫ້ໃຊ້ OTG ທີ່ຮອງຮັບສຽງ; Bluetooth ໃຫ້ເຊື່ອມຕໍ່ຜ່ານ Android Settings ກ່ອນ',
     guideWarning: 'ການກວດພົບອຸປະກອນບໍ່ໄດ້ຢືນຢັນວ່າສຽງກຳລັງອອກຜ່ານອຸປະກອນນັ້ນ. ໜ້ານີ້ບໍ່ປ່ຽນເສັ້ນທາງສຽງ Android ອັດຕະໂນມັດ',
     privacyTitle: 'ຂໍ້ມູນ ແລະ ຄວາມເປັນສ່ວນຕົວ', privacyText: 'ໜ້ານີ້ອ່ານສະຖານະອຸປະກອນສຽງທີ່ Android ເປີດເຜີຍ ແລະ ສະຖານະ DSP ຂອງແອັບ. ຄ່າຕັ້ງຄ່າເກັບໃນ localStorage ຕາມເດີມ. ການຮັບສຽງສົດຕ້ອງອະນຸຍາດໄມໂຄຣໂຟນ ແລະ ຜູ້ໃຊ້ຕ້ອງເປີດໂໝດເອງ',
-    close: 'ປິດ', native: 'Android Native', browser: 'Browser', checking: 'ກຳລັງກວດສອບ…', graphConnected: 'DSP Graph ເຊື່ອມຕໍ່', graphWaiting: 'DSP Graph ຍັງບໍ່ພ້ອມ', status: 'ສະຖານະ', inputDetected: 'ອິນພຸດທີ່ກວດພົບ', outputDetected: 'ເອົາຕ໌ພຸດທີ່ກວດພົບ', routeUnknown: 'ບໍ່ສາມາດຢືນຢັນອຸປະກອນສຽງອອກທີ່ເລືອກໄດ້'
+    close: 'ປິດ', native: 'Android Native', browser: 'Browser', checking: 'ກຳລັງກວດສອບ…', graphConnected: 'DSP Graph ເຊື່ອມຕໍ່', graphWaiting: 'DSP Graph ຍັງບໍ່ພ້ອມ', status: 'ສະຖານະ', inputDetected: 'ອິນພຸດທີ່ກວດພົບ', outputDetected: 'ເອົາຕ໌ພຸດທີ່ກວດພົບ', routeUnknown: 'ບໍ່ສາມາດຢືນຢັນອຸປະກອນສຽງອອກທີ່ເລືອກໄດ້',
+    systemAudio: 'ສຽງຈາກແອັບອື່ນ / ລະບົບ', systemStart: 'ຂໍອະນຸຍາດຮັບສຽງລະບົບ', systemStop: 'ຢຸດຮັບສຽງລະບົບ',
+    systemIdle: 'ຍັງບໍ່ໄດ້ເລີ່ມຈັບສຽງ', systemRequesting: 'ກຳລັງຂໍອະນຸຍາດຈາກ Android…',
+    systemWaiting: 'ອະນຸຍາດແລ້ວ • ລໍຖ້າສັນຍານທີ່ລະບົບອະນຸຍາດ', systemCapturing: 'ກຳລັງຮັບສັນຍານສຽງລະບົບຈິງ',
+    systemUnsupported: 'ໃຊ້ໄດ້ສະເພາະ APK Android 10 ຂຶ້ນໄປ; Browser ບໍ່ຮອງຮັບ',
+    systemBlocked: 'ບໍ່ພົບສັນຍານທີ່ຈັບໄດ້. ແອັບຕົ້ນທາງອາດຈຳກັດ DRM/ນະໂຍບາຍ ຫຼື ຍັງບໍ່ມີສຽງຫຼິ້ນ',
+    systemPermissionDenied: 'ບໍ່ໄດ້ອະນຸຍາດ MediaProjection; ບໍ່ໄດ້ເລີ່ມຈັບສຽງ'
   }
 };
 
@@ -84,6 +92,61 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
   const [deviceStatus, setDeviceStatus] = useState<AudioRoutingStatus>(emptyStatus);
   const [checking, setChecking] = useState(true);
   const [panel, setPanel] = useState<Panel>(null);
+  const [systemCaptureStatus, setSystemCaptureStatus] = useState<SystemCaptureStatus>('idle');
+  const [systemCaptureMessage, setSystemCaptureMessage] = useState<string>('');
+
+  const stopSystemCapture = useCallback(async () => {
+    try { await SystemAudioCapture.stopSystemAudioCapture(); } catch { /* capture may already be stopped */ }
+    engine.stopSystemAudio();
+    setSystemCaptureStatus('idle');
+    setSystemCaptureMessage('');
+  }, [engine]);
+
+  const startSystemCapture = useCallback(async () => {
+    if (systemCaptureStatus === 'waiting' || systemCaptureStatus === 'capturing') {
+      await stopSystemCapture();
+      return;
+    }
+    setSystemCaptureStatus('requesting');
+    setSystemCaptureMessage(c.systemRequesting);
+    try {
+      engine.stopLineIn();
+      engine.stopAudio();
+      await engine.initContext();
+      const result = await SystemAudioCapture.startSystemAudioCapture();
+      setSystemCaptureMessage(result.message);
+      if (!result.supported) setSystemCaptureStatus('unsupported');
+      else if (result.started) setSystemCaptureStatus('waiting');
+      else setSystemCaptureStatus(result.permissionGranted ? 'error' : 'idle');
+    } catch (error) {
+      setSystemCaptureStatus('error');
+      setSystemCaptureMessage(error instanceof Error ? error.message : 'System audio capture could not start.');
+    }
+  }, [c.systemRequesting, engine, stopSystemCapture, systemCaptureStatus]);
+
+  useEffect(() => {
+    let disposed = false;
+    const handles: Array<{ remove: () => Promise<void> }> = [];
+    void SystemAudioCapture.addCaptureListener('systemAudioPcm', (event) => {
+      if (disposed || !event.pcm16) return;
+      const queued = engine.enqueueSystemAudioPcm(event.pcm16, event.sampleRate || 48000, event.channels || 2);
+      if (queued && (event.rms || 0) > 0.0008) {
+        setSystemCaptureStatus((previous) => previous === 'capturing' ? previous : 'capturing');
+        setSystemCaptureMessage(c.systemCapturing);
+      }
+    }).then((handle) => { if (disposed) void handle.remove(); else handles.push(handle); }).catch(() => {});
+    void SystemAudioCapture.addCaptureListener('systemAudioState', (event) => {
+      if (disposed) return;
+      if (event.state === 'stopped_by_user' || event.state === 'projection_stopped' || event.state === 'plugin_destroyed') {
+        engine.stopSystemAudio();
+        setSystemCaptureStatus('idle');
+      } else if (event.state === 'read_error' || event.state === 'start_failed') {
+        engine.stopSystemAudio();
+        setSystemCaptureStatus('error');
+      }
+    }).then((handle) => { if (disposed) void handle.remove(); else handles.push(handle); }).catch(() => {});
+    return () => { disposed = true; handles.forEach((handle) => { void handle.remove(); }); };
+  }, [c.systemCapturing, engine]);
 
   const refresh = useCallback(async () => {
     setChecking(true);
@@ -103,12 +166,13 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
   }, [refresh]);
 
   const sourceLabel = useMemo(() => {
+    if (systemCaptureStatus === 'capturing' || systemCaptureStatus === 'waiting') return c.systemAudio;
     if (isLineInActive) return c.external;
     const source: AudioSourceKind = diagnostics.activeSource;
     if (source === 'file' || source === 'test_beat') return c.internal;
     if (source === 'microphone') return c.microphone;
     return c.idle;
-  }, [c, diagnostics.activeSource, isLineInActive]);
+  }, [c, diagnostics.activeSource, isLineInActive, systemCaptureStatus]);
 
   const dspEnabled = masterDspOn && abCompareMode === 'A';
   const dspLabel = !dspEnabled ? c.dspOff : diagnostics.dspGraphConnected ? c.dspOn : c.dspWaiting;
@@ -149,12 +213,24 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
         </button>
       </div>
 
+      <section className="rounded-xl border border-violet-900/60 bg-violet-950/10 p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-bold text-violet-200">{c.systemAudio}</div>
+          <p className="text-[10px] text-slate-400 mt-1">{systemCaptureStatus === 'idle' ? c.systemIdle : systemCaptureStatus === 'requesting' ? c.systemRequesting : systemCaptureStatus === 'unsupported' ? c.systemUnsupported : systemCaptureStatus === 'capturing' ? c.systemCapturing : systemCaptureStatus === 'waiting' ? c.systemWaiting : systemCaptureMessage || c.systemPermissionDenied}</p>
+          {(systemCaptureStatus === 'waiting' || systemCaptureStatus === 'idle') && <p className="text-[9px] text-amber-300 mt-1">{c.systemBlocked}</p>}
+          {systemCaptureMessage && systemCaptureStatus !== 'capturing' && <p className="text-[9px] text-slate-500 mt-1">{systemCaptureMessage}</p>}
+        </div>
+        <button type="button" onClick={() => void startSystemCapture()} disabled={systemCaptureStatus === 'requesting'} className={`shrink-0 rounded-lg px-3 py-2 text-[10px] font-bold border ${systemCaptureStatus === 'waiting' || systemCaptureStatus === 'capturing' ? 'bg-red-950/40 border-red-800 text-red-200' : 'bg-violet-900/40 border-violet-700 text-violet-100'}`}>
+          {systemCaptureStatus === 'waiting' || systemCaptureStatus === 'capturing' ? c.systemStop : c.systemStart}
+        </button>
+      </section>
+
       <section className="rounded-xl border border-[#2B3547] bg-[#111722] p-3 sm:p-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-stretch">
           <div className="rounded-lg border border-cyan-900/70 bg-cyan-950/20 p-3 min-w-0">
             <div className="text-[9px] uppercase tracking-widest text-cyan-400 mb-1">{c.input}</div>
             <div className="text-xs font-semibold break-words">{sourceLabel}</div>
-            <div className="text-[9px] text-slate-500 mt-2">{isLineInActive ? c.inputDetected : diagnostics.activeSource.toUpperCase()}</div>
+            <div className="text-[9px] text-slate-500 mt-2">{systemCaptureStatus === 'capturing' ? c.systemCapturing : systemCaptureStatus === 'waiting' ? c.systemWaiting : isLineInActive ? c.inputDetected : diagnostics.activeSource.toUpperCase()}</div>
           </div>
           <div className="rounded-lg border border-amber-900/70 bg-amber-950/20 p-3 min-w-0">
             <div className="text-[9px] uppercase tracking-widest text-amber-400 mb-1">{c.dsp}</div>
@@ -177,6 +253,7 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
         onTogglePlayDemo={onTogglePlayDemo}
         onUploadAudioFile={onUploadAudioFile}
         onShowToast={onShowToast}
+        onStopSystemAudio={stopSystemCapture}
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
