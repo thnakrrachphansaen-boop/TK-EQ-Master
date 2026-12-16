@@ -63,6 +63,17 @@ export interface DynamicsBand {
   enabled: boolean;
 }
 
+export interface SubBassLevels {
+  leftRmsDb: number; // 25–80 Hz filtered L channel RMS in dBFS
+  rightRmsDb: number; // 25–80 Hz filtered R channel RMS in dBFS
+  leftPeakDb: number; // sample peak in dBFS
+  rightPeakDb: number;
+  leftNeedle: number; // 0–100 mapped from -20 to +3 dBFS
+  rightNeedle: number;
+  leftPeakLed: boolean; // true at or above 0 dBFS
+  rightPeakLed: boolean;
+}
+
 export interface AudioLevels {
   leftRms: number; // -60 to +6 dB
   rightRms: number;
