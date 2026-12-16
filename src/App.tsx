@@ -320,6 +320,14 @@ export default function App() {
     engine.setParametricMix(parametricMixPct);
   }, [engine, parametricMixPct]);
 
+  useEffect(() => {
+    engine.setParametricEnabled(parametricEnabled);
+    engine.setMixerToneEnabled('low', toneChannelEnabled.low);
+    engine.setMixerToneEnabled('mid', toneChannelEnabled.mid);
+    engine.setMixerToneEnabled('high', toneChannelEnabled.high);
+    engine.setMixerToneEnabled('subbass', toneChannelEnabled.subbass);
+  }, [engine, parametricEnabled, toneChannelEnabled.low, toneChannelEnabled.mid, toneChannelEnabled.high, toneChannelEnabled.subbass]);
+
   // Real-Time Digital FX Bus State (persists across tabs, synced live to Web Audio FX bus)
   const [fxEnabled, setFxEnabled] = useState<boolean>(() => savedInit.fxEnabled ?? false);
   const [virtualizerEnabled, setVirtualizerEnabled] = useState<boolean>(() => savedInit.virtualizerEnabled ?? true);
