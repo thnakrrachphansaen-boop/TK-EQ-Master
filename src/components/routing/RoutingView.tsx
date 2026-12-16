@@ -35,7 +35,7 @@ const copy = {
     refresh: 'รีเฟรชสถานะ', permissions: 'จัดการสิทธิ์', guide: 'วิธีต่ออุปกรณ์', privacy: 'ข้อมูล / Privacy',
     guideTitle: 'วิธีเชื่อมต่ออุปกรณ์', guideText: 'เลือกโหมดรับเสียงภายนอกในแผงต้นทางบนหน้ามิกเซอร์ จากนั้นเลือกอินพุตที่ระบบตรวจพบและอนุญาตไมโครโฟนเมื่อ Android ขอสิทธิ์ สำหรับ USB ให้ใช้สาย OTG/USB ที่รองรับเสียง ส่วน Bluetooth ให้เชื่อมต่อผ่านการตั้งค่า Android ก่อนใช้งานเอาต์พุต',
     guideWarning: 'การแสดงว่าพบอุปกรณ์ไม่ได้รับประกันว่าแอปหรือ Android กำลังส่งเสียงไปยังอุปกรณ์นั้น ระบบนี้ไม่เปลี่ยนเส้นทางเสียงของ Android ให้อัตโนมัติ',
-    privacyTitle: 'ข้อมูลและความเป็นส่วนตัว', privacyText: 'หน้านี้อ่านสถานะอุปกรณ์เสียงที่ Android เปิดเผย และสถานะ DSP ภายในแอปเท่านั้น การตั้งค่าแอปเก็บใน localStorage ตามระบบเดิม การเปิดอินพุตสดต้องใช้สิทธิ์ไมโครโฟน และเสียงจะเข้าสู่เส้นทางประมวลผลของแอปเมื่อผู้ใช้เปิดโหมดรับเสียงเอง',
+    privacyTitle: 'ข้อมูลและความเป็นส่วนตัว', privacyText: 'หน้านี้อ่านสถานะอุปกรณ์เสียงที่ Android เปิดเผย และสถานะ DSP ภายในแอปเท่านั้น การตั้งค่าแอปเก็บใน localStorage ตามระบบเดิม การรับเสียงจากแอปอื่นต้องยืนยัน MediaProjection ผ่านหน้าต่าง Android ทุกครั้ง เสียง PCM จะส่งเข้า DSP ในหน่วยความจำระหว่างเซสชันและไม่ถูกบันทึกเป็นไฟล์โดยฟีเจอร์นี้ แอปต้นทางยังสามารถปิดกั้นการจับเสียงได้',
     close: 'ปิด', native: 'Android Native', browser: 'Browser', checking: 'กำลังตรวจสอบ…', routeUnknown: 'ไม่สามารถยืนยันอุปกรณ์ปลายทางที่กำลังใช้งานได้',
     graphConnected: 'DSP Graph เชื่อมต่อ', graphWaiting: 'DSP Graph ยังไม่พร้อม', status: 'สถานะ', inputDetected: 'อินพุตที่ตรวจพบ', outputDetected: 'เอาต์พุตที่ตรวจพบ',
     systemAudio: 'เสียงจากแอปอื่น / ระบบ', systemStart: 'ขออนุญาตรับเสียงระบบ', systemStop: 'หยุดรับเสียงระบบ',
@@ -58,7 +58,7 @@ const copy = {
     refresh: 'Refresh status', permissions: 'Manage Permissions', guide: 'Connection Guide', privacy: 'Info / Privacy',
     guideTitle: 'Connect an audio device', guideText: 'Select the external input mode in the source panel on the Mixer screen, choose an input reported by the system, and grant microphone permission when Android requests it. Use a compatible OTG/USB audio interface for USB input. Pair Bluetooth from Android Settings before using it as an output.',
     guideWarning: 'Detecting a connected device does not guarantee that the app or Android is currently routing audio to it. This screen does not force Android system audio routing.',
-    privacyTitle: 'Info & Privacy', privacyText: 'This screen reads only audio-device information exposed by Android and the app’s DSP runtime state. App preferences remain in localStorage as before. Live input requires microphone permission and enters the app processing chain only after the user explicitly starts the input mode.',
+    privacyTitle: 'Info & Privacy', privacyText: 'This screen reads audio-device information exposed by Android and the app DSP runtime state. App preferences remain in localStorage. Capturing other-app audio requires explicit MediaProjection consent in the Android prompt for each session. PCM audio is streamed through memory into the DSP chain and is not saved as a file by this feature. Source apps may still prohibit capture.',
     close: 'Close', native: 'Android Native', browser: 'Browser', checking: 'Checking…', routeUnknown: 'The currently selected output device cannot be confirmed',
     graphConnected: 'DSP graph connected', graphWaiting: 'DSP graph not ready', status: 'Status', inputDetected: 'Detected inputs', outputDetected: 'Detected outputs',
     systemAudio: 'System / Other App Audio', systemStart: 'Request system audio access', systemStop: 'Stop system capture',
@@ -81,7 +81,7 @@ const copy = {
     refresh: 'ອັບເດດສະຖານະ', permissions: 'ຈັດການສິດ', guide: 'ວິທີເຊື່ອມຕໍ່', privacy: 'ຂໍ້ມູນ / Privacy',
     guideTitle: 'ວິທີເຊື່ອມຕໍ່', guideText: 'ເລືອກໂໝດຮັບສຽງພາຍນອກໃນໜ້າ Mixer ເລືອກອິນພຸດທີ່ລະບົບກວດພົບ ແລະ ອະນຸຍາດໄມໂຄຣໂຟນເມື່ອ Android ຮ້ອງຂໍ. ສຳລັບ USB ໃຫ້ໃຊ້ OTG ທີ່ຮອງຮັບສຽງ; Bluetooth ໃຫ້ເຊື່ອມຕໍ່ຜ່ານ Android Settings ກ່ອນ',
     guideWarning: 'ການກວດພົບອຸປະກອນບໍ່ໄດ້ຢືນຢັນວ່າສຽງກຳລັງອອກຜ່ານອຸປະກອນນັ້ນ. ໜ້ານີ້ບໍ່ປ່ຽນເສັ້ນທາງສຽງ Android ອັດຕະໂນມັດ',
-    privacyTitle: 'ຂໍ້ມູນ ແລະ ຄວາມເປັນສ່ວນຕົວ', privacyText: 'ໜ້ານີ້ອ່ານສະຖານະອຸປະກອນສຽງທີ່ Android ເປີດເຜີຍ ແລະ ສະຖານະ DSP ຂອງແອັບ. ຄ່າຕັ້ງຄ່າເກັບໃນ localStorage ຕາມເດີມ. ການຮັບສຽງສົດຕ້ອງອະນຸຍາດໄມໂຄຣໂຟນ ແລະ ຜູ້ໃຊ້ຕ້ອງເປີດໂໝດເອງ',
+    privacyTitle: 'ຂໍ້ມູນ ແລະ ຄວາມເປັນສ່ວນຕົວ', privacyText: 'ໜ້ານີ້ອ່ານຂໍ້ມູນອຸປະກອນສຽງທີ່ Android ເປີດເຜີຍ ແລະ ສະຖານະ DSP. ຄ່າຕັ້ງຄ່າເກັບໃນ localStorage. ການຈັບສຽງຈາກແອັບອື່ນຕ້ອງຢືນຢັນ MediaProjection ຜ່ານໜ້າຕ່າງ Android ທຸກຄັ້ງ. ສຽງ PCM ສົ່ງຜ່ານໜ່ວຍຄວາມຈຳເຂົ້າ DSP ແລະບໍ່ບັນທຶກເປັນໄຟລ໌ໂດຍຟີເຈີນີ້. ແອັບຕົ້ນທາງອາດຈຳກັດການຈັບສຽງ'
     close: 'ປິດ', native: 'Android Native', browser: 'Browser', checking: 'ກຳລັງກວດສອບ…', graphConnected: 'DSP Graph ເຊື່ອມຕໍ່', graphWaiting: 'DSP Graph ຍັງບໍ່ພ້ອມ', status: 'ສະຖານະ', inputDetected: 'ອິນພຸດທີ່ກວດພົບ', outputDetected: 'ເອົາຕ໌ພຸດທີ່ກວດພົບ', routeUnknown: 'ບໍ່ສາມາດຢືນຢັນອຸປະກອນສຽງອອກທີ່ເລືອກໄດ້',
     systemAudio: 'ສຽງຈາກແອັບອື່ນ / ລະບົບ', systemStart: 'ຂໍອະນຸຍາດຮັບສຽງລະບົບ', systemStop: 'ຢຸດຮັບສຽງລະບົບ',
     systemIdle: 'ຍັງບໍ່ໄດ້ເລີ່ມຈັບສຽງ', systemRequesting: 'ກຳລັງຂໍອະນຸຍາດຈາກ Android…',
@@ -129,7 +129,7 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
       setSystemCaptureMessage(result.message);
       if (!result.supported) setSystemCaptureStatus('unsupported');
       else if (result.started) setSystemCaptureStatus('waiting');
-      else setSystemCaptureStatus(result.permissionGranted ? 'error' : 'idle');
+      else setSystemCaptureStatus('error');
     } catch (error) {
       setSystemCaptureStatus('error');
       setSystemCaptureMessage(error instanceof Error ? error.message : 'System audio capture could not start.');
