@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, Bluetooth, Cable, CheckCircle2, CircleHelp, Info, LockKeyhole, RefreshCw, Router, ShieldCheck, Smartphone, Usb, X } from 'lucide-react';
+import { Bluetooth, CircleHelp, LockKeyhole, RefreshCw, Router, ShieldCheck, Usb, X } from 'lucide-react';
 import { AudioHealthDiagnostics, AudioSourceKind, AbCompareMode } from '../../types/dsp';
 import { AudioDspPlugin, AudioRoutingStatus } from '../../plugins/audioDsp';
 
