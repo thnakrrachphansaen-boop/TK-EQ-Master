@@ -38,6 +38,8 @@ interface ConsoleViewProps {
     bassBoostGain: number;
     subsonicFreq: number;
     subBassDb: number;
+    crossoverActive?: boolean;
+    parametricEnabled?: boolean;
   };
   masterDspOn: boolean;
   bandMode: BandMode;
@@ -56,6 +58,7 @@ interface ConsoleViewProps {
   onUploadAudioFile: (file: File) => void;
   onChangeRtaSpeed: (speed: RtaSpeed) => void;
   onFaderChange: (channelId: string, value: number) => void;
+  onToggleChannelActive: (channelId: string, enabled: boolean) => void;
 }
 
 export const ConsoleView: React.FC<ConsoleViewProps> = ({
@@ -83,14 +86,15 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   onTogglePlayDemo,
   onUploadAudioFile,
   onChangeRtaSpeed,
-  onFaderChange
+  onFaderChange,
+  onToggleChannelActive
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedChannelId, setSelectedChannelId] = useState<string>('low');
 
   const [channels, setChannels] = useState<ConsoleChannelItem[]>([
-    { id: 'param', label: 'PARAM', subLabel: 'FILTER', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'xover', label: 'XOVER', subLabel: 'CROSSOVER', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
+    { id: 'param', label: 'PARAM', subLabel: 'FILTER', value: 100, min: 0, max: 100, step: 1, unit: '%', active: mixerLevels.parametricEnabled ?? true },
+    { id: 'xover', label: 'XOVER', subLabel: 'CROSSOVER', value: 100, min: 0, max: 100, step: 1, unit: '%', active: mixerLevels.crossoverActive ?? false },
     { id: 'low', label: 'LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
     { id: 'mid', label: 'MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
     { id: 'high', label: 'HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
@@ -108,6 +112,8 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
         if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain, active: mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0 };
         if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq, active: mixerLevels.subsonicFreq > 0 };
         if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb };
+        if (ch.id === 'param') return { ...ch, active: mixerLevels.parametricEnabled ?? true };
+        if (ch.id === 'xover') return { ...ch, active: mixerLevels.crossoverActive ?? false };
         return ch;
       })
     );
@@ -118,7 +124,9 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     mixerLevels.bassBoostEnabled,
     mixerLevels.bassBoostGain,
     mixerLevels.subsonicFreq,
-    mixerLevels.subBassDb
+    mixerLevels.subBassDb,
+    mixerLevels.parametricEnabled,
+    mixerLevels.crossoverActive
   ]);
 
   const handleChannelValueChange = (id: string, val: number) => {
@@ -127,7 +135,11 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   };
 
   const handleToggleChannelMute = (id: string) => {
-    setChannels((prev) => prev.map((ch) => (ch.id === id ? { ...ch, active: !ch.active } : ch)));
+    const channel = channels.find((ch) => ch.id === id);
+    if (!channel) return;
+    const nextActive = !channel.active;
+    setChannels((prev) => prev.map((ch) => (ch.id === id ? { ...ch, active: nextActive } : ch)));
+    onToggleChannelActive(id, nextActive);
   };
 
   const selectedChannel = channels.find((ch) => ch.id === selectedChannelId) || channels[0];
