@@ -20,6 +20,8 @@ export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = React.memo(({
   height = 95
 }) => {
   const clampedTarget = Math.max(0, Math.min(100, needlePosition));
+  const peakDbRef = useRef<number | undefined>(peakDb);
+  peakDbRef.current = peakDb;
   const targetPosRef = useRef<number>(clampedTarget);
   const currentPosRef = useRef<number>(clampedTarget);
   const velocityRef = useRef<number>(0);
@@ -51,7 +53,7 @@ export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = React.memo(({
         shaftLineRef.current.setAttribute('stroke', pos > 79 ? '#FCA5A5' : '#E2E8F0');
       }
       if (overloadLedRef.current) {
-        overloadLedRef.current.setAttribute('fill-opacity', peakDb !== undefined ? (peakDb >= 0 ? '0.98' : '0.12') : (pos > 78 ? '0.95' : '0.18'));
+        overloadLedRef.current.setAttribute('fill-opacity', peakDbRef.current !== undefined ? (peakDbRef.current >= 0 ? '0.98' : '0.12') : (pos > 78 ? '0.95' : '0.18'));
       }
     };
 
