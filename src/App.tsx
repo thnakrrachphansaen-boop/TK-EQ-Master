@@ -999,6 +999,7 @@ export default function App() {
     if (paramPoints.length <= 1) return;
     const updated = paramPoints.filter((p) => p.id !== id);
     setParamPoints(updated);
+    engine.setParamPoints(updated);
     recordSnapshot({ ...getCurrentStateSnapshot(), paramPoints: updated }, true);
   };
 
