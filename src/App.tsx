@@ -1958,6 +1958,7 @@ export default function App() {
           <ConsoleView
             t={t}
             levels={levels}
+            subBassLevels={subBassLevels}
             fftData={fftData}
             rtaFftData={rtaFftData}
             sampleRate={engine.getSampleRate()}
