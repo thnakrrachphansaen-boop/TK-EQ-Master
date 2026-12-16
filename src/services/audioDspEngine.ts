@@ -157,6 +157,11 @@ export class AudioDspEngine {
   private lineInMonoSplitter: ChannelSplitterNode | null = null;
   private lineInMonoMerger: ChannelMergerNode | null = null;
 
+  // Android MediaProjection PCM chunks are queued into the same input trim/DSP graph.
+  private systemAudioSources = new Set<AudioBufferSourceNode>();
+  private systemAudioNextStartTime = 0;
+
+
   private constructor() {
     // Lazy initialized on first user gesture
   }
@@ -2035,6 +2040,56 @@ export class AudioDspEngine {
     } catch {
       return [];
     }
+  }
+
+  public enqueueSystemAudioPcm(pcm16Base64: string, sampleRate: number, channels: number): boolean {
+    if (!this.ctx || !this.inputTrimGainNode || !pcm16Base64 || (channels !== 1 && channels !== 2)) return false;
+    try {
+      const binary = window.atob(pcm16Base64);
+      const byteLength = binary.length - (binary.length % (2 * channels));
+      const frameCount = byteLength / (2 * channels);
+      if (frameCount <= 0) return false;
+      const bytes = new Uint8Array(byteLength);
+      for (let i = 0; i < byteLength; i++) bytes[i] = binary.charCodeAt(i);
+      const view = new DataView(bytes.buffer);
+      const audioBuffer = this.ctx.createBuffer(channels, frameCount, sampleRate);
+      for (let channel = 0; channel < channels; channel++) {
+        const output = audioBuffer.getChannelData(channel);
+        for (let frame = 0; frame < frameCount; frame++) {
+          const offset = (frame * channels + channel) * 2;
+          output[frame] = view.getInt16(offset, true) / 32768;
+        }
+      }
+      const source = this.ctx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(this.inputTrimGainNode);
+      const now = this.ctx.currentTime;
+      if (this.systemAudioNextStartTime < now + 0.012 || this.systemAudioNextStartTime > now + 0.3) {
+        this.systemAudioNextStartTime = now + 0.045;
+      }
+      const startAt = this.systemAudioNextStartTime;
+      source.start(startAt);
+      this.systemAudioNextStartTime += frameCount / sampleRate;
+      this.systemAudioSources.add(source);
+      source.onended = () => {
+        this.systemAudioSources.delete(source);
+        try { source.disconnect(); } catch { /* already disconnected */ }
+      };
+      return true;
+    } catch (error) {
+      console.warn('Unable to enqueue Android system audio PCM chunk:', error);
+      return false;
+    }
+  }
+
+  public stopSystemAudio(): void {
+    this.systemAudioNextStartTime = 0;
+    for (const source of this.systemAudioSources) {
+      try { source.stop(); } catch { /* chunk already ended */ }
+      try { source.disconnect(); } catch { /* already disconnected */ }
+    }
+    this.systemAudioSources.clear();
+    this.notifyStateChange();
   }
 
   public async startLineIn(deviceId?: string, monoSum: boolean = false, trimDb: number = 0): Promise<boolean> {
