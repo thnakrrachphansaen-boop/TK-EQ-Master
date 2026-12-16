@@ -10,7 +10,7 @@ export type ConsoleTab =
   | 'VU / SIGNAL'
   | 'XOVER'
   | 'SUB LAB'
-  | 'EXT / IO';
+  | 'ROUTING';
 
 export type AbCompareMode = 'A' | 'B';
 
