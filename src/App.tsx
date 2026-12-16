@@ -1736,6 +1736,8 @@ export default function App() {
       setHighTrimDb(val);
       engine.setMixerTone('high', val);
       recordSnapshot({ ...getCurrentStateSnapshot(), highTrimDb: val }, false);
+    } else if (channelId === 'xover') {
+      handleUpdateCrossover(val);
     } else if (channelId === 'bass') {
       handleUpdateBassBoost(bassBoostFreq, val, val > 0 ? true : bassBoostEnabled);
     } else if (channelId === 'subsonic') {
@@ -1760,7 +1762,7 @@ export default function App() {
     } else if (channelId === 'bass') {
       handleUpdateBassBoost(bassBoostFreq, bassBoostGain, enabled);
     } else if (channelId === 'subsonic') {
-      engine.setSubsonic(enabled ? subsonicFreq : 0);
+      handleUpdateSubsonic(enabled ? (subsonicFreq || 20) : 0);
     }
   };
 
@@ -2005,6 +2007,7 @@ export default function App() {
               subsonicFreq,
               subBassDb,
               crossoverActive,
+              crossoverFreq,
               parametricEnabled
             }}
             masterDspOn={masterDspOn && abCompareMode === 'A'}
