@@ -50,6 +50,10 @@ export class AudioDspEngine {
 
   // Parametric filters
   private paramFilters: BiquadFilterNode[] = [];
+  private paramDryGainNode: GainNode | null = null;
+  private paramWetGainNode: GainNode | null = null;
+  private parametricSumNode: GainNode | null = null;
+  private storedParametricMixPct = 100;
 
   // Dynamics & Limiter
   private compressorNode: DynamicsCompressorNode | null = null;
@@ -359,11 +363,20 @@ export class AudioDspEngine {
       return pf;
     });
 
+    this.paramDryGainNode = this.ctx.createGain();
+    this.paramWetGainNode = this.ctx.createGain();
+    this.parametricSumNode = this.ctx.createGain();
+    this.merger.connect(this.paramDryGainNode);
+    this.paramDryGainNode.connect(this.parametricSumNode);
+
     let prevParam: AudioNode = this.merger;
     for (const pf of this.paramFilters) {
       prevParam.connect(pf);
       prevParam = pf;
     }
+    prevParam.connect(this.paramWetGainNode);
+    this.paramWetGainNode.connect(this.parametricSumNode);
+    this.applyParametricMix(true);
 
     // 7. Multi-band Dynamics Compressor
     this.compressorNode = this.ctx.createDynamicsCompressor();
@@ -477,15 +490,12 @@ export class AudioDspEngine {
     // Link Post-Graphic Chain:
     // Input Trim -> Subsonic HPF -> L/R Graphic EQ -> Parametric EQ -> Bass/Tone -> XOVER
     // -> Stereo Width -> Compressor -> Makeup/Headroom -> FX Bus -> Peak Limiter -> Master Output.
-    prevParam.connect(this.bassBoostFilter);
+    this.parametricSumNode.connect(this.bassBoostFilter);
     this.bassBoostFilter.connect(this.subBassFilter);
     this.subBassFilter.connect(this.toneLowFilter);
     this.toneLowFilter.connect(this.toneMidFilter);
     this.toneMidFilter.connect(this.toneHighFilter);
     this.toneHighFilter.connect(this.crossoverFilter);
-    this.crossoverFilter.connect(this.compressorNode);
-    this.compressorNode.connect(this.makeupGainNode);
-
     // Connect XOVER -> M/S Stereo Width Matrix; dynamics follow the width stage.
     this.crossoverFilter.connect(this.widthSplitter);
     this.widthSplitter.connect(this.msMidLL, 0);
@@ -731,8 +741,8 @@ export class AudioDspEngine {
       this.fxDryGain.gain.setTargetAtTime(1.0, now, 0.025);
       this.fxWetGain.gain.setTargetAtTime(0.0, now, 0.025);
       this.fxSendGain.gain.setTargetAtTime(0.0, now, 0.025);
-      if (this.fxEchoFeedbackL) this.fxEchoFeedbackL.gain.setTargetAtTime(0, now, 0.02);
-      if (this.fxEchoFeedbackR) this.fxEchoFeedbackR.gain.setTargetAtTime(0, now, 0.02);
+      if (this.fxEchoFeedbackL) this.fxEchoFeedbackL.gain.setTargetAtTime(0, now, 0.015);
+      if (this.fxEchoFeedbackR) this.fxEchoFeedbackR.gain.setTargetAtTime(0, now, 0.015);
       return;
     }
 
@@ -813,6 +823,7 @@ export class AudioDspEngine {
     if (this.limiterNode) this.limiterNode.ratio.setTargetAtTime(1.0, now, 0.015);
     if (this.makeupGainNode) this.makeupGainNode.gain.setTargetAtTime(1.0, now, 0.015);
     this.applyStereoWidthGains(100);
+    this.applyParametricMix();
     this.applyFxBusState();
   }
 
@@ -852,7 +863,7 @@ export class AudioDspEngine {
     }
 
     const clampedDb = Math.max(-6, Math.min(4.5, netMakeupDb));
-    this.makeupGainNode.gain.setTargetAtTime(Math.pow(10, clampedDb / 20), now, 0.02);
+    this.makeupGainNode.gain.setTargetAtTime(Math.pow(10, clampedDb / 20), now, 0.015);
   }
 
   public setAbCompareMode(mode: 'A' | 'B'): void {
@@ -930,6 +941,7 @@ export class AudioDspEngine {
       this.limiterNode.ratio.setTargetAtTime(this.limiterEnabled ? 12.0 : 1.0, now, 0.015);
     }
     this.applyStereoWidthGains(this.getEffectiveStereoWidth());
+    this.applyParametricMix();
     this.applyFxBusState();
     this.updateAutoMakeupGain();
   }
@@ -1046,12 +1058,12 @@ export class AudioDspEngine {
     if (this.masterDspOn && this.abCompareMode === 'A') {
       if (channel === 'L' || channel === 'BOTH') {
         if (this.filtersL[bandIndex]) {
-          this.filtersL[bandIndex].gain.setTargetAtTime(gainDb, this.ctx.currentTime, 0.02);
+          this.filtersL[bandIndex].gain.setTargetAtTime(gainDb, this.ctx.currentTime, 0.015);
         }
       }
       if (channel === 'R' || channel === 'BOTH') {
         if (this.filtersR[bandIndex]) {
-          this.filtersR[bandIndex].gain.setTargetAtTime(gainDb, this.ctx.currentTime, 0.02);
+          this.filtersR[bandIndex].gain.setTargetAtTime(gainDb, this.ctx.currentTime, 0.015);
         }
       }
     }
@@ -1093,16 +1105,23 @@ export class AudioDspEngine {
   }
 
 
+  public setInputTrim(gainDb: number): void {
+    this.storedInputTrimDb = Math.max(-24, Math.min(12, gainDb));
+    if (this.inputTrimGainNode && this.ctx) {
+      this.inputTrimGainNode.gain.setTargetAtTime(Math.pow(10, this.storedInputTrimDb / 20), this.ctx.currentTime, 0.015);
+    }
+  }
+
   public setChannelVolume(channel: 'L' | 'R', gainDb: number): void {
     if (channel === 'L') this.storedLVol = gainDb;
     if (channel === 'R') this.storedRVol = gainDb;
     if (!this.ctx) return;
     const linearGain = Math.pow(10, gainDb / 20);
     if (channel === 'L' && this.lVolGainNode) {
-      this.lVolGainNode.gain.setTargetAtTime(linearGain, this.ctx.currentTime, 0.02);
+      this.lVolGainNode.gain.setTargetAtTime(linearGain, this.ctx.currentTime, 0.015);
     }
     if (channel === 'R' && this.rVolGainNode) {
-      this.rVolGainNode.gain.setTargetAtTime(linearGain, this.ctx.currentTime, 0.02);
+      this.rVolGainNode.gain.setTargetAtTime(linearGain, this.ctx.currentTime, 0.015);
     }
   }
 
@@ -1116,13 +1135,13 @@ export class AudioDspEngine {
     const now = this.ctx.currentTime;
     const effectiveGain = this.mixerToneEnabled[band] ? gainDb : 0;
     if (band === 'low' && this.toneLowFilter) {
-      this.toneLowFilter.gain.setTargetAtTime(effectiveGain, now, 0.02);
+      this.toneLowFilter.gain.setTargetAtTime(effectiveGain, now, 0.015);
     } else if (band === 'mid' && this.toneMidFilter) {
-      this.toneMidFilter.gain.setTargetAtTime(effectiveGain, now, 0.02);
+      this.toneMidFilter.gain.setTargetAtTime(effectiveGain, now, 0.015);
     } else if (band === 'high' && this.toneHighFilter) {
-      this.toneHighFilter.gain.setTargetAtTime(effectiveGain, now, 0.02);
+      this.toneHighFilter.gain.setTargetAtTime(effectiveGain, now, 0.015);
     } else if (band === 'subbass' && this.subBassFilter) {
-      this.subBassFilter.gain.setTargetAtTime(effectiveGain, now, 0.02);
+      this.subBassFilter.gain.setTargetAtTime(effectiveGain, now, 0.015);
     }
     this.updateAutoMakeupGain();
   }
@@ -1143,27 +1162,41 @@ export class AudioDspEngine {
     this.updateAutoMakeupGain();
   }
 
+  private applyParametricMix(immediate = false): void {
+    if (!this.ctx || !this.paramDryGainNode || !this.paramWetGainNode) return;
+    const active = this.masterDspOn && this.abCompareMode === 'A' && this.parametricEnabled;
+    const mix = active ? Math.max(0, Math.min(100, this.storedParametricMixPct)) / 100 : 0;
+    const now = this.ctx.currentTime;
+    const timeConstant = immediate ? 0.001 : 0.015;
+    this.paramDryGainNode.gain.setTargetAtTime(1 - mix, now, timeConstant);
+    this.paramWetGainNode.gain.setTargetAtTime(mix, now, timeConstant);
+  }
+
+  public setParametricMix(mixPct: number): void {
+    this.storedParametricMixPct = Math.max(0, Math.min(100, mixPct));
+    this.applyParametricMix();
+  }
+
   public setParametricEnabled(enabled: boolean): void {
     this.parametricEnabled = enabled;
-    if (!this.ctx) return;
-    this.storedParamPoints.forEach((point, index) => this.applyParamNode(index, point));
+    this.applyParametricMix();
   }
 
   private applyParamNode(index: number, point: ParametricPoint): void {
     if (!this.ctx || !this.paramFilters[index]) return;
     const filter = this.paramFilters[index];
-    const active = this.masterDspOn && this.abCompareMode === 'A' && this.parametricEnabled && point.enabled;
+    const active = this.masterDspOn && this.abCompareMode === 'A' && point.enabled;
 
-    filter.frequency.setTargetAtTime(point.freq, this.ctx.currentTime, 0.02);
-    filter.Q.setTargetAtTime(point.q, this.ctx.currentTime, 0.02);
+    filter.frequency.setTargetAtTime(point.freq, this.ctx.currentTime, 0.015);
+    filter.Q.setTargetAtTime(point.q, this.ctx.currentTime, 0.015);
 
     if (!active) {
       filter.type = 'peaking';
-      filter.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
+      filter.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015);
       return;
     }
 
-    filter.gain.setTargetAtTime(point.gain, this.ctx.currentTime, 0.02);
+    filter.gain.setTargetAtTime(point.gain, this.ctx.currentTime, 0.015);
 
     switch (point.type) {
       case 'BELL':
@@ -1212,14 +1245,14 @@ export class AudioDspEngine {
     this.storedCompKnee = knee;
     this.storedCompAttackMs = attackMs;
     if (!this.ctx || !this.compressorNode) return;
-    this.compressorNode.threshold.setTargetAtTime(threshold, this.ctx.currentTime, 0.02);
+    this.compressorNode.threshold.setTargetAtTime(threshold, this.ctx.currentTime, 0.015);
     this.compressorNode.ratio.setTargetAtTime(
       this.mbcEnabled && this.masterDspOn && this.abCompareMode === 'A' ? ratio : 1.0,
       this.ctx.currentTime,
       0.02
     );
-    this.compressorNode.knee.setTargetAtTime(knee, this.ctx.currentTime, 0.02);
-    this.compressorNode.attack.setTargetAtTime(attackMs / 1000, this.ctx.currentTime, 0.02);
+    this.compressorNode.knee.setTargetAtTime(knee, this.ctx.currentTime, 0.015);
+    this.compressorNode.attack.setTargetAtTime(attackMs / 1000, this.ctx.currentTime, 0.015);
     this.updateAutoMakeupGain();
   }
 
@@ -1227,7 +1260,7 @@ export class AudioDspEngine {
     this.mbcEnabled = enabled;
     if (this.compressorNode && this.ctx) {
       const targetRatio = enabled && this.masterDspOn && this.abCompareMode === 'A' ? this.storedCompRatio : 1.0;
-      this.compressorNode.ratio.setTargetAtTime(targetRatio, this.ctx.currentTime, 0.02);
+      this.compressorNode.ratio.setTargetAtTime(targetRatio, this.ctx.currentTime, 0.015);
     }
     this.updateAutoMakeupGain();
   }
@@ -1236,7 +1269,7 @@ export class AudioDspEngine {
     this.limiterEnabled = enabled;
     if (this.limiterNode && this.ctx) {
       const activeRatio = this.masterDspOn && this.abCompareMode === 'A' && enabled ? 12.0 : 1.0;
-      this.limiterNode.ratio.setTargetAtTime(activeRatio, this.ctx.currentTime, 0.02);
+      this.limiterNode.ratio.setTargetAtTime(activeRatio, this.ctx.currentTime, 0.015);
     }
   }
 
@@ -1246,7 +1279,7 @@ export class AudioDspEngine {
     if (this.subsonicFilter && this.ctx) {
       const active = this.masterDspOn && this.abCompareMode === 'A' && freq > 0;
       this.subsonicFilter.type = active ? 'highpass' : 'allpass';
-      this.subsonicFilter.frequency.setTargetAtTime(Math.max(15, freq || 20), this.ctx.currentTime, 0.02);
+      this.subsonicFilter.frequency.setTargetAtTime(Math.max(15, freq || 20), this.ctx.currentTime, 0.015);
     }
   }
 
@@ -1256,7 +1289,7 @@ export class AudioDspEngine {
     if (this.crossoverFilter && this.ctx) {
       this.crossoverFilter.type =
         this.masterDspOn && this.abCompareMode === 'A' && mode === 'LOWPASS' ? 'lowpass' : 'allpass';
-      this.crossoverFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.02);
+      this.crossoverFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.015);
     }
   }
 
@@ -1269,9 +1302,9 @@ export class AudioDspEngine {
     this.storedBassBoostGain = gainDb;
     this.storedBassBoostEnabled = enabled;
     if (this.bassBoostFilter && this.ctx) {
-      this.bassBoostFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.02);
+      this.bassBoostFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.015);
       const effectiveGain = this.masterDspOn && this.abCompareMode === 'A' && enabled ? gainDb : 0;
-      this.bassBoostFilter.gain.setTargetAtTime(effectiveGain, this.ctx.currentTime, 0.02);
+      this.bassBoostFilter.gain.setTargetAtTime(effectiveGain, this.ctx.currentTime, 0.015);
     }
     this.updateAutoMakeupGain();
   }
