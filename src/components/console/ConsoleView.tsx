@@ -6,7 +6,7 @@ import { FrequencyGraph } from '../common/FrequencyGraph';
 import { RotaryKnob } from '../common/RotaryKnob';
 import { Rta60Overlay } from '../common/Rta60Overlay';
 import { RtaSpeed } from '../../utils/rtaAnalyzer';
-import { AudioLevels } from '../../types/dsp';
+import { AudioLevels, SubBassLevels } from '../../types/dsp';
 import { TranslationDictionary } from '../../i18n/translations';
 import { Play, Pause, Upload } from 'lucide-react';
 
@@ -25,6 +25,7 @@ interface ConsoleChannelItem {
 interface ConsoleViewProps {
   t: TranslationDictionary;
   levels: AudioLevels;
+  subBassLevels: SubBassLevels;
   fftData: Uint8Array<ArrayBuffer> | null;
   rtaFftData: Uint8Array<ArrayBuffer> | null;
   sampleRate: number;
@@ -58,6 +59,7 @@ interface ConsoleViewProps {
 export const ConsoleView: React.FC<ConsoleViewProps> = ({
   t,
   levels,
+  subBassLevels,
   fftData,
   rtaFftData,
   sampleRate,
@@ -263,6 +265,20 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
               width={142}
               height={102}
             />
+          </div>
+
+          {/* Real post-DSP 25–80 Hz stereo SUB VU pair */}
+          <div className="flex items-center gap-1.5 rounded-md border border-[#5A4528] bg-[#0B0D11] px-1.5 py-1 shadow-inner">
+            <div className="flex flex-col items-center">
+              <span className="mb-0.5 text-[8px] font-mono-console font-bold tracking-wider text-amber-400">SUB L</span>
+              <AnalogVuMeter channel="L" title="SUB VU" needlePosition={subBassLevels.leftNeedle} dbValue={subBassLevels.leftRmsDb} peakDb={subBassLevels.leftPeakDb} width={104} height={78} />
+              <span className={subBassLevels.leftPeakLed ? 'text-[8px] font-mono-console font-bold text-red-400 led-glow-red' : 'text-[8px] font-mono-console text-slate-600'}>PEAK</span>
+            </div>
+            <div className="flex flex-col items-center">
+              <span className="mb-0.5 text-[8px] font-mono-console font-bold tracking-wider text-amber-400">SUB R</span>
+              <AnalogVuMeter channel="R" title="SUB VU" needlePosition={subBassLevels.rightNeedle} dbValue={subBassLevels.rightRmsDb} peakDb={subBassLevels.rightPeakDb} width={104} height={78} />
+              <span className={subBassLevels.rightPeakLed ? 'text-[8px] font-mono-console font-bold text-red-400 led-glow-red' : 'text-[8px] font-mono-console text-slate-600'}>PEAK</span>
+            </div>
           </div>
 
           {/* LED Level Bar */}
