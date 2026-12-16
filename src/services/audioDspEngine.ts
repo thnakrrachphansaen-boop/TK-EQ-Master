@@ -26,7 +26,7 @@ export class AudioDspEngine {
   private currentAudioUrl: string | null = null;
   private isSynthesizing = false;
   private synthInterval: number | null = null;
-  private synthOscillators: OscillatorNode[] = [];
+  private synthOscillators: AudioScheduledSourceNode[] = [];
   private lastAudioError: 'mic_permission_denied' | 'playback_error' | null = null;
   private lastClipTimestamp = 0;
   private latestPeakDb = -60;
@@ -1237,9 +1237,11 @@ export class AudioDspEngine {
 
   public async playTestTone(type: 'sub_sweep' | 'sub_40hz' | 'groove' | 'kick_808' | 'edm'): Promise<void> {
     await this.initContext();
-    this.stopSynth();
 
-    if (this.audioElement) {
+    // Strict single-source rule: stop and disconnect every previous test node
+    // before starting another test pattern, and pause any file source.
+    this.stopSynth();
+    if (this.audioElement && !this.audioElement.paused) {
       this.audioElement.pause();
     }
 
@@ -1302,6 +1304,7 @@ export class AudioDspEngine {
           gain.connect(this.splitter);
           osc.start(now);
           osc.stop(now + 0.7);
+          this.synthOscillators.push(osc);
 
           // Punch transient click (1.5kHz - 4kHz)
           const clickOsc = this.ctx.createOscillator();
@@ -1315,6 +1318,7 @@ export class AudioDspEngine {
           clickGain.connect(this.splitter);
           clickOsc.start(now);
           clickOsc.stop(now + 0.02);
+          this.synthOscillators.push(clickOsc);
         }
 
         // 2. Sub Bass & Mid-Bass notes (40Hz - 250Hz)
@@ -1332,6 +1336,7 @@ export class AudioDspEngine {
           bassGain.connect(this.splitter);
           bassOsc.start(now);
           bassOsc.stop(now + 0.25);
+          this.synthOscillators.push(bassOsc);
         }
 
         // 3. Musical Chord / Vocal Stabs in Presence Midrange (400Hz - 3.5kHz)
@@ -1350,6 +1355,7 @@ export class AudioDspEngine {
           chimeGain.connect(this.splitter);
           chimeOsc.start(now);
           chimeOsc.stop(now + 0.15);
+          this.synthOscillators.push(chimeOsc);
         }
 
         // 4. Crisp High-Frequency Hi-Hat / Percussion Sizzle (6kHz - 18kHz)
@@ -1369,6 +1375,7 @@ export class AudioDspEngine {
           hatGain.connect(this.splitter);
           hatSrc.start(now);
           hatSrc.stop(now + 0.07);
+          this.synthOscillators.push(hatSrc);
         }
 
         step = (step + 1) % 16;
