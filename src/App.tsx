@@ -284,6 +284,7 @@ export default function App() {
   const [crossoverActive, setCrossoverActive] = useState<boolean>(() => savedInit.crossoverActive ?? false);
   const [crossoverFreq, setCrossoverFreq] = useState<number>(() => savedInit.crossoverFreq ?? 120);
   const [parametricEnabled, setParametricEnabled] = useState<boolean>(true);
+  const [toneChannelEnabled, setToneChannelEnabled] = useState({ low: true, mid: true, high: true, subbass: true });
   const [subsonicFreq, setSubsonicFreq] = useState<number>(() => savedInit.subsonicFreq ?? 20);
   const [bassBoostEnabled, setBassBoostEnabled] = useState<boolean>(
     () => savedInit.bassBoostEnabled ?? ((savedInit.bassBoostGain ?? 0) > 0)
@@ -1787,6 +1788,7 @@ export default function App() {
       engine.setCrossover(crossoverFreq, enabled ? 'LOWPASS' : 'BYPASS');
       recordSnapshot({ ...getCurrentStateSnapshot(), crossoverActive: enabled }, true);
     } else if (channelId === 'low' || channelId === 'mid' || channelId === 'high' || channelId === 'subbass') {
+      setToneChannelEnabled((prev) => ({ ...prev, [channelId]: enabled }));
       engine.setMixerToneEnabled(channelId as 'low' | 'mid' | 'high' | 'subbass', enabled);
     } else if (channelId === 'bass') {
       handleUpdateBassBoost(bassBoostFreq, bassBoostGain, enabled);
@@ -2040,7 +2042,8 @@ export default function App() {
               parametricMixPct,
               crossoverActive,
               crossoverFreq,
-              parametricEnabled
+              parametricEnabled,
+              toneEnabled: toneChannelEnabled
             }}
             masterDspOn={masterDspOn && abCompareMode === 'A'}
             ledBarEnabled={ledBarEnabled}
