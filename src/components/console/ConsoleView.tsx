@@ -6,7 +6,7 @@ import { FrequencyGraph } from '../common/FrequencyGraph';
 import { RotaryKnob } from '../common/RotaryKnob';
 import { Rta60Overlay } from '../common/Rta60Overlay';
 import { RtaSpeed } from '../../utils/rtaAnalyzer';
-import { AudioLevels, SubBassLevels } from '../../types/dsp';
+import { AudioLevels, SubBassLevels, BandMode } from '../../types/dsp';
 import { TranslationDictionary } from '../../i18n/translations';
 import { Play, Pause, Upload } from 'lucide-react';
 
@@ -40,6 +40,8 @@ interface ConsoleViewProps {
     subBassDb: number;
   };
   masterDspOn: boolean;
+  bandMode: BandMode;
+  onChangeBandMode: (mode: BandMode) => void;
   ledBarEnabled: boolean;
   rtaOverlayEnabled: boolean;
   rtaExpanded: boolean;
@@ -66,6 +68,8 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   graphicGainsL,
   mixerLevels,
   masterDspOn,
+  bandMode,
+  onChangeBandMode,
   ledBarEnabled,
   rtaOverlayEnabled,
   rtaExpanded,
@@ -85,11 +89,6 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   const [selectedChannelId, setSelectedChannelId] = useState<string>('low');
 
   const [channels, setChannels] = useState<ConsoleChannelItem[]>([
-    { id: 'eq5', label: 'EQ 5', subLabel: '5 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq10', label: 'EQ 10', subLabel: '10 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq15', label: 'EQ 15', subLabel: '15 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq31', label: 'EQ 31', subLabel: '31 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq45', label: 'EQ 45', subLabel: '45 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
     { id: 'param', label: 'PARAM', subLabel: 'FILTER', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
     { id: 'xover', label: 'XOVER', subLabel: 'CROSSOVER', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
     { id: 'low', label: 'LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
@@ -320,9 +319,20 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
             <span className="text-[9px] font-mono-console font-bold text-slate-300">
               {t.consoleView.faderBank}
             </span>
-            <span className="text-[10px] font-ui-i18n text-slate-400">
-              {t.consoleView.selHint}
-            </span>
+            <div className="flex items-center gap-1">
+              <span className="text-[8px] font-mono-console text-slate-500 mr-1">EQ MODE</span>
+              {(['EQ 5', 'EQ 10', 'EQ 15', 'EQ 30', 'EQ 31', 'EQ 45'] as BandMode[]).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => onChangeBandMode(mode)}
+                  aria-pressed={bandMode === mode}
+                  className={`px-1.5 py-1 text-[8px] font-mono-console font-bold rounded border transition-colors ${bandMode === mode ? 'bg-[#FF5722] text-white border-[#FF5722]' : 'bg-[#11151C] text-slate-400 border-[#2A2F3A] hover:text-white'}`}
+                >
+                  {mode.replace('EQ ', '')}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex-1 min-h-[205px] overflow-x-auto overflow-y-hidden">
