@@ -12,6 +12,11 @@ interface RoutingViewProps {
   masterDspOn: boolean;
   abCompareMode: AbCompareMode;
   isLineInActive: boolean;
+  engine: AudioDspEngine;
+  isAudioPlaying: boolean;
+  onTogglePlayDemo: () => void;
+  onUploadAudioFile: (file: File) => void;
+  onShowToast: (message: string) => void;
 }
 
 const copy = {
@@ -73,8 +78,9 @@ const emptyStatus: AudioRoutingStatus = {
   outputRoute: 'Browser-managed audio output (exact route unavailable)', native: false
 };
 
-export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics, masterDspOn, abCompareMode, isLineInActive }) => {
+export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics, masterDspOn, abCompareMode, isLineInActive, engine, isAudioPlaying, onTogglePlayDemo, onUploadAudioFile, onShowToast }) => {
   const c = copy[language] || copy.th;
+  const t = getTranslation(language);
   const [deviceStatus, setDeviceStatus] = useState<AudioRoutingStatus>(emptyStatus);
   const [checking, setChecking] = useState(true);
   const [panel, setPanel] = useState<Panel>(null);
@@ -156,6 +162,16 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
           </div>
         </div>
       </section>
+
+      <LineInPanel
+        t={t}
+        engine={engine}
+        isLineInActive={isLineInActive}
+        isAudioPlaying={isAudioPlaying}
+        onTogglePlayDemo={onTogglePlayDemo}
+        onUploadAudioFile={onUploadAudioFile}
+        onShowToast={onShowToast}
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <DeviceCard icon={<Bluetooth className="w-4 h-4 text-sky-400" />} title={c.bluetooth} connected={deviceStatus.bluetoothConnected} devices={outputNames.filter((n) => /bluetooth|ble|a2dp|sco/i.test(n)).concat(inputNames.filter((n) => /bluetooth|ble|sco/i.test(n)))} />
