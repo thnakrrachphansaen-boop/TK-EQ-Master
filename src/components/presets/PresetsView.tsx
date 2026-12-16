@@ -487,12 +487,12 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
                 {isAudioPlaying ? (
                   <>
                     <Square className="w-3 h-3 fill-emerald-400 text-emerald-400 shrink-0" />
-                    <span>{t.presets.auditionStop}</span>
+                    <span>หยุดเสียงทดสอบ / Stop Test Track</span>
                   </>
                 ) : (
                   <>
                     <Play className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
-                    <span>{t.presets.auditionPreset}</span>
+                    <span>ลองฟังเสียงทดสอบ / Play Test Track</span>
                   </>
                 )}
               </button>
