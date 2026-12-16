@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Check, Copy, Download, Link2, X } from 'lucide-react';
 import { TranslationDictionary } from '../../i18n/translations';
+import { PresetCategory } from '../../types/dsp';
 import {
   CurrentDspSnapshotInput,
   encodeShareJson,
@@ -12,7 +13,7 @@ interface PresetQrModalProps {
   isOpen: boolean;
   t: TranslationDictionary;
   defaultName: string;
-  defaultCategory: 'Bluetooth' | 'Outdoor' | 'Live' | 'General';
+  defaultCategory: PresetCategory;
   snapshot: Omit<CurrentDspSnapshotInput, 'name' | 'category'>;
   onClose: () => void;
   onNotify: (msg: string) => void;

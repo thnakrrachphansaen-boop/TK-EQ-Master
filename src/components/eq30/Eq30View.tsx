@@ -19,6 +19,10 @@ interface Eq30ViewProps {
   masterDspOn: boolean;
   ledBarEnabled: boolean;
   idlePhase: number;
+  bandMode?: BandMode;
+  fineTune?: boolean;
+  onChangeBandMode?: (mode: BandMode) => void;
+  onToggleFineTune?: () => void;
   onBandChange: (channel: 'L' | 'R' | 'BOTH', index: number, value: number) => void;
   onVolumeChange: (channel: 'L' | 'R', value: number) => void;
   onToggleLinkLR: () => void;
@@ -38,14 +42,37 @@ export const Eq30View: React.FC<Eq30ViewProps> = ({
   masterDspOn,
   ledBarEnabled,
   idlePhase,
+  bandMode: controlledBandMode,
+  fineTune: controlledFineTune,
+  onChangeBandMode,
+  onToggleFineTune,
   onBandChange,
   onVolumeChange,
   onToggleLinkLR,
   onToggleLedBar,
   onResetBands
 }) => {
-  const [bandMode, setBandMode] = useState<BandMode>('EQ 30');
-  const [fineTune, setFineTune] = useState<boolean>(false);
+  const [localBandMode, setLocalBandMode] = useState<BandMode>('EQ 30');
+  const [localFineTune, setLocalFineTune] = useState<boolean>(false);
+
+  const bandMode = controlledBandMode ?? localBandMode;
+  const fineTune = controlledFineTune ?? localFineTune;
+
+  const handleSetBandMode = (mode: BandMode) => {
+    if (onChangeBandMode) {
+      onChangeBandMode(mode);
+    } else {
+      setLocalBandMode(mode);
+    }
+  };
+
+  const handleToggleFineTune = () => {
+    if (onToggleFineTune) {
+      onToggleFineTune();
+    } else {
+      setLocalFineTune((prev) => !prev);
+    }
+  };
 
   // Band modes selector list
   const modes: BandMode[] = ['EQ 5', 'EQ 10', 'EQ 15', 'EQ 30', 'EQ 31', 'EQ 45'];
@@ -226,7 +253,7 @@ export const Eq30View: React.FC<Eq30ViewProps> = ({
               <button
                 key={m}
                 type="button"
-                onClick={() => setBandMode(m)}
+                onClick={() => handleSetBandMode(m)}
                 className={`px-2 py-0.5 text-[9px] font-mono-console font-bold rounded transition-colors whitespace-nowrap shrink-0 ${
                   bandMode === m
                     ? 'bg-[#FF5722] text-white shadow-sm'
@@ -240,10 +267,10 @@ export const Eq30View: React.FC<Eq30ViewProps> = ({
         </div>
 
         {/* Right: Fine Tune, Link L/R, LED BAR, Reset */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setFineTune(!fineTune)}
+            onClick={handleToggleFineTune}
             className={`px-2.5 py-0.5 text-[9.5px] font-ui-i18n font-bold rounded flex items-center gap-1 border transition-all whitespace-nowrap shrink-0 ${
               fineTune
                 ? 'bg-[#15231D] text-emerald-400 border-emerald-700 shadow-[0_0_8px_rgba(0,230,118,0.28)]'

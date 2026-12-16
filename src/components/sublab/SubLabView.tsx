@@ -1,19 +1,35 @@
 import React, { useState, useRef } from 'react';
 import { AudioDspEngine } from '../../services/audioDspEngine';
-import { Play, Pause, Square, Upload, Music, Disc, Volume2, ShieldCheck } from 'lucide-react';
+import { TranslationDictionary } from '../../i18n/translations';
+import { BassBoostPanel } from '../common/BassBoostPanel';
+import { Play, Pause, Square, Upload, Disc, Volume2 } from 'lucide-react';
 
 interface SubLabViewProps {
+  t: TranslationDictionary;
   crossoverFreq: number;
   crossoverActive: boolean;
   subsonicFreq: number;
+  bassBoostEnabled: boolean;
   bassBoostGain: number;
+  bassBoostFreq: number;
+  limiterEnabled: boolean;
+  onToggleBassBoost: () => void;
+  onUpdateBassBoost: (freq: number, gain: number, enabled?: boolean) => void;
+  onUpdateSubsonic: (freq: number) => void;
 }
 
 export const SubLabView: React.FC<SubLabViewProps> = ({
+  t,
   crossoverFreq,
   crossoverActive,
   subsonicFreq,
-  bassBoostGain
+  bassBoostEnabled,
+  bassBoostGain,
+  bassBoostFreq,
+  limiterEnabled,
+  onToggleBassBoost,
+  onUpdateBassBoost,
+  onUpdateSubsonic
 }) => {
   const engine = AudioDspEngine.getInstance();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -68,10 +84,10 @@ export const SubLabView: React.FC<SubLabViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col min-h-full w-full bg-[#0D0F14] p-2 pb-4 gap-2">
+    <div className="flex flex-col flex-1 min-h-0 h-full w-full bg-[#0D0F14] p-2 gap-1.5">
       {/* Top Header */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#141720] border border-[#232938] rounded-md shrink-0">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between px-2.5 py-1.5 bg-[#141720] border border-[#232938] rounded-md gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="text-[11px] font-mono-console font-bold text-slate-200">
             SUB LAB • REAL-TIME MP3 & CROSSOVER SUB TESTER
           </span>
@@ -84,7 +100,7 @@ export const SubLabView: React.FC<SubLabViewProps> = ({
         <button
           type="button"
           onClick={handleToggleSubBypass}
-          className={`px-3 py-0.5 text-[9px] font-mono-console font-bold rounded flex items-center gap-1.5 border transition-all ${
+          className={`px-3 py-0.5 text-[9px] font-mono-console font-bold rounded flex items-center gap-1.5 border transition-all shrink-0 ${
             subBypassAtoB
               ? 'bg-[#291717] text-amber-300 border-amber-600'
               : 'bg-[#15231D] text-emerald-400 border-emerald-700'
@@ -101,15 +117,15 @@ export const SubLabView: React.FC<SubLabViewProps> = ({
       </div>
 
       {/* Main Grid: Local MP3 File Loader & Test Generator */}
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
+      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-2.5 items-stretch">
         {/* Panel 1: Local MP3 / WAV Audio File Loader */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
           <div>
-            <div className="px-3 py-1 bg-[#0A0D12] rounded border border-[#1E2535] text-[11px] font-mono-console font-bold text-cyan-400 mb-2 flex items-center gap-1.5 shadow-inner">
+            <div className="px-3 py-1 bg-[#0A0D12] rounded border border-[#1E2535] text-[11px] font-mono-console font-bold text-cyan-400 mb-1.5 flex items-center gap-1.5 shadow-inner">
               <Disc className="w-3.5 h-3.5" />
               LOAD LOCAL AUDIO FILE (MP3, WAV, FLAC)
             </div>
-            <p className="text-[10px] font-mono-console text-slate-400 mb-4">
+            <p className="text-[10px] font-mono-console text-slate-400 mb-2.5">
               Select any audio file from your device to audition with 30-band graphic EQ, crossover cutoff, and bass boost.
             </p>
 
@@ -163,13 +179,13 @@ export const SubLabView: React.FC<SubLabViewProps> = ({
         </div>
 
         {/* Panel 2: Built-in Sub-Bass Synthesizer Test Tones */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
           <div>
-            <div className="px-3 py-1 bg-[#0A0D12] rounded border border-[#1E2535] text-[11px] font-mono-console font-bold text-amber-400 mb-2 flex items-center gap-1.5 shadow-inner">
+            <div className="px-3 py-1 bg-[#0A0D12] rounded border border-[#1E2535] text-[11px] font-mono-console font-bold text-amber-400 mb-1.5 flex items-center gap-1.5 shadow-inner">
               <Volume2 className="w-3.5 h-3.5" />
               BUILT-IN SUB TEST SIGNALS
             </div>
-            <p className="text-[10px] font-mono-console text-slate-400 mb-3">
+            <p className="text-[10px] font-mono-console text-slate-400 mb-2">
               Calibrated test tones to inspect subwoofer excursion, cabinet rattle, and crossover frequency blending.
             </p>
 
@@ -228,11 +244,30 @@ export const SubLabView: React.FC<SubLabViewProps> = ({
             </div>
           </div>
 
+          {/* Dedicated Bass Boost & Subsonic Protection Control */}
+          <div className="mt-3 pt-2 border-t border-[#1C222E]">
+            <BassBoostPanel
+              t={t}
+              enabled={bassBoostEnabled}
+              gainDb={bassBoostGain}
+              centerFreq={bassBoostFreq}
+              subsonicFreq={subsonicFreq}
+              limiterEnabled={limiterEnabled}
+              compact={true}
+              onToggleEnabled={onToggleBassBoost}
+              onChangeGain={(g) => onUpdateBassBoost(bassBoostFreq, g, g > 0 ? true : bassBoostEnabled)}
+              onChangeCenterFreq={(f) => onUpdateBassBoost(f, bassBoostGain, bassBoostEnabled)}
+              onChangeSubsonic={onUpdateSubsonic}
+            />
+          </div>
+
           {/* Current DSP Settings Readout */}
-          <div className="pt-2 border-t border-[#1C222E] flex justify-between text-[9px] font-mono-console text-slate-400">
-            <span>SUBSONIC: {subsonicFreq} Hz</span>
+          <div className="pt-2 mt-2 border-t border-[#1C222E] flex justify-between text-[9px] font-mono-console text-slate-400">
+            <span>SUBSONIC: {subsonicFreq === 0 ? 'OFF' : `${subsonicFreq} Hz`}</span>
             <span>XOVER: {crossoverFreq} Hz</span>
-            <span className="text-emerald-400 font-bold">BOOST: +{bassBoostGain.toFixed(1)} dB</span>
+            <span className="text-emerald-400 font-bold">
+              BOOST: {bassBoostEnabled ? `+${bassBoostGain.toFixed(1)} dB @ ${bassBoostFreq}Hz` : 'OFF'}
+            </span>
           </div>
         </div>
       </div>

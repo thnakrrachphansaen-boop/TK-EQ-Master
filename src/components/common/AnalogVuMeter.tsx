@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 
 interface AnalogVuMeterProps {
   channel: 'L' | 'R';
@@ -15,9 +15,95 @@ export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = React.memo(({
   width = 170,
   height = 95
 }) => {
-  // Convert 0..100% position to needle angle (-45deg to +45deg)
-  const clamped = Math.max(0, Math.min(100, needlePosition));
-  const angle = -42 + (clamped / 100) * 84;
+  const clampedTarget = Math.max(0, Math.min(100, needlePosition));
+  const targetPosRef = useRef<number>(clampedTarget);
+  const currentPosRef = useRef<number>(clampedTarget);
+  const velocityRef = useRef<number>(0);
+  const needleGroupRef = useRef<SVGGElement | null>(null);
+  const shadowLineRef = useRef<SVGLineElement | null>(null);
+  const shaftLineRef = useRef<SVGLineElement | null>(null);
+  const overloadLedRef = useRef<SVGCircleElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const lastTimeRef = useRef<number>(0);
+
+  targetPosRef.current = clampedTarget;
+
+  // 60/120fps zero-re-render mechanical needle interpolation with spring-damper curve
+  useEffect(() => {
+    let active = true;
+
+    const applyTransform = (pos: number) => {
+      const angle = -43 + (pos / 100) * 86;
+      if (needleGroupRef.current) {
+        needleGroupRef.current.setAttribute('transform', `rotate(${angle.toFixed(2)}, 80, 84)`);
+      }
+      if (shadowLineRef.current) {
+        // Subtle parallax shadow offset based on needle swing
+        const shadowOffset = (angle / 43) * 1.1;
+        shadowLineRef.current.setAttribute('x1', (81.2 + shadowOffset).toFixed(2));
+        shadowLineRef.current.setAttribute('x2', (81.2 + shadowOffset).toFixed(2));
+      }
+      if (shaftLineRef.current) {
+        shaftLineRef.current.setAttribute('stroke', pos > 79 ? '#FCA5A5' : '#E2E8F0');
+      }
+      if (overloadLedRef.current) {
+        overloadLedRef.current.setAttribute('fill-opacity', pos > 78 ? '0.95' : '0.18');
+      }
+    };
+
+    const tick = (now: number) => {
+      if (!active) return;
+
+      const dt = lastTimeRef.current > 0 ? Math.min(0.05, Math.max(0.002, (now - lastTimeRef.current) / 1000)) : 0.016;
+      lastTimeRef.current = now;
+
+      const target = targetPosRef.current;
+      let pos = currentPosRef.current;
+      let vel = velocityRef.current;
+
+      const diff = target - pos;
+      if (Math.abs(diff) > 0.02 || Math.abs(vel) > 0.05) {
+        const rising = diff >= 0;
+        // Smooth follow-through on top of engine's ANSI C16.5 ballistics (zero step aliasing)
+        const omega = rising ? 28.0 : 21.0;
+        const zeta = rising ? 0.86 : 0.96;
+        const accel = omega * omega * diff - 2 * zeta * omega * vel;
+        vel += accel * dt;
+        pos += vel * dt;
+
+        if (pos < 0) {
+          pos = 0;
+          if (vel < 0) vel = 0;
+        } else if (pos > 100) {
+          pos = 100;
+          if (vel > 0) vel = 0;
+        }
+
+        currentPosRef.current = pos;
+        velocityRef.current = vel;
+        applyTransform(pos);
+      } else if (pos !== target) {
+        currentPosRef.current = target;
+        velocityRef.current = 0;
+        applyTransform(target);
+      }
+
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    applyTransform(currentPosRef.current);
+    rafRef.current = requestAnimationFrame(tick);
+
+    return () => {
+      active = false;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+      lastTimeRef.current = 0;
+    };
+  }, []);
+
+  const initialAngle = -43 + (clampedTarget / 100) * 86;
 
   return (
     <div
@@ -35,7 +121,7 @@ export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = React.memo(({
         <span className="text-[9px] font-bold tracking-widest text-[#B39352] uppercase font-display-console">
           VU
         </span>
-        <span className="text-[9px] font-mono-console text-slate-400">
+        <span className="text-[9px] font-mono-console text-slate-400 tabular-nums">
           {dbValue > -55 ? `${dbValue.toFixed(1)} dB` : '-∞'}
         </span>
       </div>
@@ -81,25 +167,44 @@ export const AnalogVuMeter: React.FC<AnalogVuMeterProps> = React.memo(({
         <text x="112" y="22" fill="#EF4444" fontSize="7" fontWeight="bold" fontFamily="monospace">0</text>
         <text x="132" y="32" fill="#EF4444" fontSize="6" fontFamily="monospace">+3</text>
 
+        {/* Peak Overload Jewel Indicator */}
+        <circle
+          ref={overloadLedRef}
+          cx="142"
+          cy="18"
+          r="2.4"
+          fill="#EF4444"
+          fillOpacity={clampedTarget > 78 ? '0.95' : '0.18'}
+        />
+
         {/* 100% Mark / 0 VU Line */}
         <line x1="114" y1="23" x2="114" y2="29" stroke="#EF4444" strokeWidth="1.5" />
 
-        {/* Needle Line with dynamic pivot rotation */}
-        <g transform={`rotate(${angle}, 80, 84)`} style={{ transition: 'transform 80ms ease-out' }}>
+        {/* Needle Assembly driven smoothly at native refresh rate via RAF */}
+        <g ref={needleGroupRef} transform={`rotate(${initialAngle}, 80, 84)`}>
           {/* Shadow of needle */}
-          <line x1="81" y1="85" x2="81" y2="18" stroke="rgba(0,0,0,0.4)" strokeWidth="1.2" />
+          <line
+            ref={shadowLineRef}
+            x1="81.2"
+            y1="85"
+            x2="81.2"
+            y2="18"
+            stroke="rgba(0,0,0,0.42)"
+            strokeWidth="1.3"
+          />
           {/* Needle */}
           <line
+            ref={shaftLineRef}
             x1="80"
             y1="84"
             x2="80"
             y2="16"
-            stroke={clamped > 80 ? '#EF4444' : '#E2E8F0'}
-            strokeWidth="1.2"
+            stroke={clampedTarget > 79 ? '#FCA5A5' : '#E2E8F0'}
+            strokeWidth="1.25"
             strokeLinecap="round"
           />
           {/* Needle red tip */}
-          <line x1="80" y1="16" x2="80" y2="24" stroke="#EF4444" strokeWidth="1.5" />
+          <line x1="80" y1="16" x2="80" y2="24" stroke="#EF4444" strokeWidth="1.6" strokeLinecap="round" />
         </g>
 
         {/* Needle Center Pivot Cap */}

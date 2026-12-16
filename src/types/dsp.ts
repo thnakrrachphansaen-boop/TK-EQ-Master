@@ -14,6 +14,8 @@ export type ConsoleTab =
 
 export type AbCompareMode = 'A' | 'B';
 
+export type PresetCategory = 'Bluetooth' | 'Outdoor' | 'Live' | 'General' | 'CarAudio';
+
 export interface ConsoleTuningState {
   bandsL: number[];
   bandsR: number[];
@@ -25,6 +27,7 @@ export interface ConsoleTuningState {
   limiterEnabled: boolean;
   crossoverFreq: number;
   subsonicFreq: number;
+  bassBoostEnabled: boolean;
   bassBoostGain: number;
   bassBoostFreq: number;
   subBassDb: number;
@@ -129,7 +132,7 @@ export interface NowPlayingTrack {
 export interface AudioPreset {
   id: string;
   name: string;
-  category: 'Bluetooth' | 'Outdoor' | 'Live' | 'General';
+  category: PresetCategory;
   description: string;
   isFactory?: boolean;
   linkLR: boolean;
@@ -542,6 +545,117 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     spatial: {
       enabled: true,
       widthPct: 20
+    }
+  },
+  {
+    id: 'factory-car-audio-hifi',
+    name: 'เครื่องเสียงรถยนต์ (Car Audio Hi-Fi)',
+    category: 'CarAudio',
+    description: 'เบสแน่นกระชับ ลดเสียงก้องในห้องโดยสาร เสียงร้องและปลายแหลมคมชัด',
+    isFactory: true,
+    linkLR: true,
+    eq30Bands: [1.5, 3, 4, 4.5, 4, 3.5, 2.5, 1.5, 0, -0.5, -1.5, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2, 2.5, 2.5, 3, 3, 3, 2.5, 2, 1.5, 1, 0.5],
+    parametricPoints: [
+      { id: 1, freq: 50, gain: 2.0, q: 0.9, type: 'BELL', enabled: true },
+      { id: 2, freq: 250, gain: -1.5, q: 1.3, type: 'BELL', enabled: true },
+      { id: 3, freq: 1250, gain: 1.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 4, freq: 4000, gain: 2.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 2.0, q: 0.9, type: 'BELL', enabled: true },
+      { id: 6, freq: 16000, gain: 1.0, q: 0.8, type: 'BELL', enabled: true }
+    ],
+    mixer: {
+      lowDb: 1.0,
+      midDb: 0.5,
+      highDb: 1.5,
+      bassBoostPct: 25,
+      subsonicHz: 25,
+      subBassDb: 2.0,
+      limiterEnabled: true
+    },
+    dynamics: {
+      mbcEnabled: true,
+      thresholdDb: -11,
+      ratio: 2.4,
+      kneeDb: 5.5,
+      attackMs: 16
+    },
+    spatial: {
+      enabled: true,
+      widthPct: 18
+    }
+  },
+  {
+    id: 'factory-car-bass-extreme',
+    name: 'รถแห่ / เบสหนักในรถยนต์ (Car Bass Extreme)',
+    category: 'CarAudio',
+    description: 'พลังซับเบสลึกและหัวกระเดื่องหนักแน่น พร้อมคัทซับโซนิกและคุมพีคอัตโนมัติ',
+    isFactory: true,
+    linkLR: true,
+    eq30Bands: [4.5, 6, 6.5, 6, 5, 4, 2.5, 1, -0.5, -1, -1.5, -1, -0.5, 0.5, 1, 1.5, 2, 2, 2.5, 2, 2, 2.5, 3, 3.5, 3.5, 3, 2, 1.5, 1, 0],
+    parametricPoints: [
+      { id: 1, freq: 45, gain: 2.5, q: 0.95, type: 'BELL', enabled: true },
+      { id: 2, freq: 80, gain: 2.0, q: 1.0, type: 'BELL', enabled: true },
+      { id: 3, freq: 250, gain: -1.5, q: 1.3, type: 'BELL', enabled: true },
+      { id: 4, freq: 3150, gain: 2.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 2.5, q: 1.0, type: 'BELL', enabled: true },
+      { id: 6, freq: 16000, gain: 1.0, q: 0.8, type: 'BELL', enabled: true }
+    ],
+    mixer: {
+      lowDb: 2.0,
+      midDb: 0.5,
+      highDb: 1.5,
+      bassBoostPct: 45,
+      subsonicHz: 25,
+      subBassDb: 3.5,
+      limiterEnabled: true
+    },
+    dynamics: {
+      mbcEnabled: true,
+      thresholdDb: -9,
+      ratio: 2.8,
+      kneeDb: 5.0,
+      attackMs: 14
+    },
+    spatial: {
+      enabled: true,
+      widthPct: 16
+    }
+  },
+  {
+    id: 'factory-dance-edm',
+    name: 'แดนซ์ EDM (Dance / Club EDM)',
+    category: 'Outdoor',
+    description: 'จูน V-Shape สไตล์ผับ/แดนซ์ ซับเบสลงลึก กระเดื่องพุ่ง กลางโปร่ง ปลายแหลมระยิบ',
+    isFactory: true,
+    linkLR: true,
+    eq30Bands: [3.5, 4.5, 5.5, 5.5, 4.5, 3.5, 2.5, 0.5, -1, -1.5, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 1.5, 2, 2, 2.5, 3, 3, 3.5, 3.5, 3, 2.5, 2, 1.5, 1],
+    parametricPoints: [
+      { id: 1, freq: 48, gain: 2.5, q: 0.9, type: 'BELL', enabled: true },
+      { id: 2, freq: 200, gain: -1.5, q: 1.25, type: 'BELL', enabled: true },
+      { id: 3, freq: 1000, gain: 0.5, q: 1.0, type: 'BELL', enabled: true },
+      { id: 4, freq: 4000, gain: 2.0, q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: 2.5, q: 0.9, type: 'BELL', enabled: true },
+      { id: 6, freq: 14000, gain: 1.5, q: 0.85, type: 'BELL', enabled: true }
+    ],
+    mixer: {
+      lowDb: 1.5,
+      midDb: 0.0,
+      highDb: 2.0,
+      bassBoostPct: 30,
+      subsonicHz: 25,
+      subBassDb: 2.5,
+      limiterEnabled: true
+    },
+    dynamics: {
+      mbcEnabled: true,
+      thresholdDb: -10,
+      ratio: 2.6,
+      kneeDb: 5.0,
+      attackMs: 14
+    },
+    spatial: {
+      enabled: true,
+      widthPct: 26
     }
   }
 ];

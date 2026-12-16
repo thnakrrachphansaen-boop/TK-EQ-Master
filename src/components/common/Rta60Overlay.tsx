@@ -427,15 +427,15 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = ({
         isOverlay
           ? expanded
             ? 'absolute inset-2 z-20'
-            : 'absolute top-1 left-2 right-2 h-[126px] z-20'
+            : 'absolute top-1 left-2 right-2 min-h-[126px] max-h-[168px] h-[136px] z-20'
           : 'w-full h-full'
       }`}
     >
       {/* RTA Control & Acoustic Telemetry Bar */}
-      <div className="flex items-center justify-between px-2.5 py-1 bg-[#0E131B]/95 border-b border-[#1E2738] gap-2 shrink-0 overflow-x-auto scrollbar-none">
+      <div className="flex flex-wrap items-center justify-between px-2 py-1 bg-[#0E131B]/95 border-b border-[#1E2738] gap-x-2 gap-y-1 shrink-0 min-w-0">
         {/* Title & Live Acoustic Telemetry */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <Activity className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
             <span className="text-[10px] font-mono-console font-bold text-slate-100 whitespace-nowrap">
               60-BAND RTA SPECTRUM
@@ -461,7 +461,7 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = ({
         </div>
 
         {/* Interactive Analyzer Controls */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex flex-wrap items-center gap-1 min-w-0">
           {/* Mic Live Acoustic Monitoring Button */}
           <button
             type="button"

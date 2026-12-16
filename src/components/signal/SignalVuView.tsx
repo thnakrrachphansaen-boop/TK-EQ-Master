@@ -128,10 +128,10 @@ export const SignalVuView: React.FC<SignalVuViewProps> = ({
         };
 
   return (
-    <div className="flex flex-col min-h-full w-full bg-[#0D0F14] p-2 pb-4 gap-2">
+    <div className="flex flex-col flex-1 min-h-0 w-full bg-[#0D0F14] p-2 gap-1.5">
       {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between px-3 py-1.5 bg-[#141720] border border-[#232938] rounded-md gap-2 shrink-0">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between px-2.5 py-1.5 bg-[#141720] border border-[#232938] rounded-md gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="text-[11px] font-mono-console font-bold text-slate-200">
             SIGNAL ANALYZER & HARDWARE VU METERS
           </span>

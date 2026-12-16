@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { AudioPreset, BUILTIN_PRESETS, ParametricPoint } from '../../types/dsp';
+import React, { useState, useMemo, useEffect } from 'react';
+import { AudioPreset, BUILTIN_PRESETS, ParametricPoint, PresetCategory } from '../../types/dsp';
 import { FrequencyGraph } from '../common/FrequencyGraph';
 import { TranslationDictionary } from '../../i18n/translations';
 import { Check, Download, Trash2, RotateCcw, Share2, Upload, QrCode } from 'lucide-react';
@@ -13,6 +13,11 @@ import {
 interface PresetsViewProps {
   t: TranslationDictionary;
   presets: AudioPreset[];
+  activePresetId?: string;
+  qrModalOpen?: boolean;
+  importDialogOpen?: boolean;
+  onSetQrModalOpen?: (open: boolean) => void;
+  onSetImportDialogOpen?: (open: boolean) => void;
   currentBandsL: number[];
   currentBandsR: number[];
   currentLinkLR?: boolean;
@@ -53,6 +58,11 @@ const FACTORY_IDS = new Set(BUILTIN_PRESETS.map((p) => p.id));
 export const PresetsView: React.FC<PresetsViewProps> = ({
   t,
   presets,
+  activePresetId,
+  qrModalOpen: controlledQrOpen,
+  importDialogOpen: controlledImportOpen,
+  onSetQrModalOpen,
+  onSetImportDialogOpen,
   currentBandsL,
   currentBandsR,
   currentLinkLR = true,
@@ -70,21 +80,52 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
   onDeletePreset,
   onResetBands
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<'All' | 'General' | 'Bluetooth' | 'Outdoor' | 'Live'>('All');
-  const [selectedPresetId, setSelectedPresetId] = useState<string>(presets[0]?.id || BUILTIN_PRESETS[0].id);
+  const [selectedCategory, setSelectedCategory] = useState<'All' | PresetCategory>('All');
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(
+    activePresetId || presets[0]?.id || BUILTIN_PRESETS[0].id
+  );
   const [newPresetName, setNewPresetName] = useState<string>('');
   const [newPresetDesc, setNewPresetDesc] = useState<string>('');
-  const [newPresetCategory, setNewPresetCategory] = useState<'General' | 'Bluetooth' | 'Outdoor' | 'Live'>('General');
+  const [newPresetCategory, setNewPresetCategory] = useState<PresetCategory>('General');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [importDialogOpen, setImportDialogOpen] = useState<boolean>(false);
+  const [localImportDialogOpen, setLocalImportDialogOpen] = useState<boolean>(false);
   const [importFormulaText, setImportFormulaText] = useState<string>('');
-  const [qrModalOpen, setQrModalOpen] = useState<boolean>(false);
+  const [localQrModalOpen, setLocalQrModalOpen] = useState<boolean>(false);
 
-  const categories: ('All' | 'General' | 'Bluetooth' | 'Outdoor' | 'Live')[] = [
-    'All', 'General', 'Bluetooth', 'Outdoor', 'Live'
+  const importDialogOpen = controlledImportOpen ?? localImportDialogOpen;
+  const setImportDialogOpen = (open: boolean) => {
+    if (onSetImportDialogOpen) {
+      onSetImportDialogOpen(open);
+    } else {
+      setLocalImportDialogOpen(open);
+    }
+  };
+
+  const qrModalOpen = controlledQrOpen ?? localQrModalOpen;
+  const setQrModalOpen = (open: boolean) => {
+    if (onSetQrModalOpen) {
+      onSetQrModalOpen(open);
+    } else {
+      setLocalQrModalOpen(open);
+    }
+  };
+
+  useEffect(() => {
+    if (activePresetId) {
+      setSelectedPresetId(activePresetId);
+    }
+  }, [activePresetId]);
+
+  const categories: ('All' | PresetCategory)[] = [
+    'All',
+    'General',
+    'Bluetooth',
+    'Outdoor',
+    'Live',
+    'CarAudio'
   ];
 
-  const getCategoryLabel = (cat: 'All' | 'General' | 'Bluetooth' | 'Outdoor' | 'Live'): string => {
+  const getCategoryLabel = (cat: 'All' | PresetCategory): string => {
     switch (cat) {
       case 'All':
         return t.presets.categoryAll;
@@ -96,6 +137,8 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
         return t.presets.categoryOutdoor;
       case 'Live':
         return t.presets.categoryLive;
+      case 'CarAudio':
+        return t.presets.categoryCarAudio;
     }
   };
 
@@ -135,6 +178,18 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
   const showNotification = (msg: string) => {
     setStatusMessage(msg);
     setTimeout(() => setStatusMessage(null), 2800);
+  };
+
+  const handleSelectAndApplyPreset = (presetId: string) => {
+    setSelectedPresetId(presetId);
+    const chosen =
+      orderedPresets.find((p) => p.id === presetId) ||
+      filteredPresets.find((p) => p.id === presetId);
+    if (chosen) {
+      onApplyPreset(chosen);
+      const display = getPresetDisplay(chosen);
+      showNotification(t.presets.toastApplied(display.name));
+    }
   };
 
   const handleApply = () => {
@@ -270,10 +325,10 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col min-h-full w-full bg-[#0B0D10] p-2 pb-4 gap-2">
+    <div className="flex flex-col flex-1 min-h-0 h-full w-full bg-[#0B0D10] p-2 gap-1.5">
       {/* Notification Toast */}
       {statusMessage && (
-        <div className="bg-amber-950/90 border border-amber-500/80 text-amber-200 text-xs font-ui-i18n px-3 py-2 rounded shadow-md flex items-center justify-between z-20 shrink-0">
+        <div className="bg-amber-950/90 border border-amber-500/80 text-amber-200 text-xs font-ui-i18n px-3 py-1.5 rounded shadow-md flex items-center justify-between z-20 shrink-0">
           <span>{statusMessage}</span>
           <button
             type="button"
@@ -286,9 +341,9 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
       )}
 
       {/* Main Presets Rack: 01 / LOAD BANK on left, 02 / SAVE & TRANSFER on right */}
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
+      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-2.5 items-stretch">
         {/* Left Panel: 01 / LOAD BANK */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#181B22] border border-[#2A2F3A] rounded-lg shadow-lg">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 bg-[#181B22] border border-[#2A2F3A] rounded-lg shadow-lg">
           <div>
             {/* Header Bar */}
             <div className="flex items-center justify-between mb-2 gap-2">
@@ -301,13 +356,13 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
             </div>
 
             {/* Category Filter Tabs */}
-            <div className="flex items-center gap-1 mb-2.5 overflow-x-auto pb-1 scrollbar-none">
+            <div className="flex flex-wrap items-center gap-1 mb-2">
               {categories.map((cat) => (
                 <button
                   key={cat}
                   type="button"
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-2.5 py-1 text-[10px] font-ui-i18n font-bold rounded transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-2 py-1 text-[10px] font-ui-i18n font-bold rounded transition-colors whitespace-nowrap shrink-0 ${
                     selectedCategory === cat
                       ? 'bg-[#FF5722] text-white shadow-sm'
                       : 'bg-[#12151B] text-slate-400 hover:text-slate-200 border border-[#252B36]'
@@ -329,8 +384,8 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
               <select
                 id="preset-profile-select"
                 value={selectedPreset?.id || ''}
-                onChange={(e) => setSelectedPresetId(e.target.value)}
-                className="w-full bg-[#090C10] border border-[#2A2F3A] text-slate-100 text-xs font-ui-i18n rounded py-2.5 px-2.5 pr-8 focus:border-[#FF5722] focus:outline-none appearance-none cursor-pointer"
+                onChange={(e) => handleSelectAndApplyPreset(e.target.value)}
+                className="w-full bg-[#090C10] border border-[#2A2F3A] text-slate-100 text-xs font-ui-i18n rounded py-2 px-2.5 pr-8 focus:border-[#FF5722] focus:outline-none appearance-none cursor-pointer"
               >
                 {filteredPresets.map((p) => {
                   const factory = p.isFactory || FACTORY_IDS.has(p.id);
@@ -388,13 +443,13 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
 
             {/* Visual EQ Curve Preview for Selected Preset */}
             {selectedPreset && (
-              <div className="mb-2.5">
+              <div className="mb-2">
                 <FrequencyGraph
                   title={t.presets.curvePreviewTitle}
                   graphicGains={selectedPreset.eq30Bands}
                   fftData={fftData}
                   interactive={false}
-                  height={94}
+                  height={82}
                 />
               </div>
             )}
@@ -403,7 +458,7 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
             <button
               type="button"
               onClick={handleApply}
-              className="w-full py-2.5 px-3 bg-gradient-to-r from-cyan-900 to-cyan-700 hover:from-cyan-800 hover:to-cyan-600 text-cyan-50 border border-cyan-500 font-ui-i18n font-bold text-xs rounded shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99]"
+              className="w-full py-2 px-3 bg-gradient-to-r from-cyan-900 to-cyan-700 hover:from-cyan-800 hover:to-cyan-600 text-cyan-50 border border-cyan-500 font-ui-i18n font-bold text-xs rounded shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99]"
             >
               <Check className="w-3.5 h-3.5 shrink-0" />
               <span>{t.presets.applyPreset}</span>
@@ -411,8 +466,8 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
           </div>
 
           {/* Bottom Sub-buttons */}
-          <div className="mt-3 pt-2.5 border-t border-[#232936]">
-            <div className="text-[8.5px] font-mono-console text-slate-400 mb-2">
+          <div className="mt-2 pt-2 border-t border-[#232936]">
+            <div className="text-[8.5px] font-mono-console text-slate-400 mb-1.5">
               EQ 30 • PARAM • FX • DYNAMICS • MIX
             </div>
             <div className="flex items-center gap-2">
@@ -442,10 +497,10 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
         </div>
 
         {/* Right Panel: 02 / SAVE & TRANSFER */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#181B22] border border-[#2A2F3A] rounded-lg shadow-lg">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 bg-[#181B22] border border-[#2A2F3A] rounded-lg shadow-lg">
           <div>
             {/* Header Bar */}
-            <div className="px-3 py-1 bg-[#0B0D10] rounded border border-[#2A2F3A] text-[11px] font-ui-i18n font-bold text-amber-400 mb-3 shadow-inner">
+            <div className="px-3 py-1 bg-[#0B0D10] rounded border border-[#2A2F3A] text-[11px] font-ui-i18n font-bold text-amber-400 mb-2 shadow-inner">
               {t.presets.saveTransferHeader}
             </div>
 
@@ -481,13 +536,13 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
             <label className="block text-[10.5px] font-ui-i18n text-slate-300 mb-1">
               {t.presets.categoryLabel}
             </label>
-            <div className="flex items-center gap-1 mb-4">
-              {(['General', 'Bluetooth', 'Outdoor', 'Live'] as const).map((cat) => (
+            <div className="flex flex-wrap items-center gap-1 mb-3">
+              {(['General', 'Bluetooth', 'Outdoor', 'Live', 'CarAudio'] as const).map((cat) => (
                 <button
                   key={cat}
                   type="button"
                   onClick={() => setNewPresetCategory(cat)}
-                  className={`flex-1 py-1.5 px-1 text-[10px] font-ui-i18n font-bold rounded transition-colors whitespace-nowrap ${
+                  className={`flex-1 min-w-[66px] py-1.5 px-1.5 text-[10px] font-ui-i18n font-bold rounded transition-colors whitespace-nowrap ${
                     newPresetCategory === cat
                       ? 'bg-[#FF5722] text-white shadow-sm'
                       : 'bg-[#12151B] text-slate-400 hover:text-slate-200 border border-[#252B36]'
@@ -502,7 +557,7 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
             <button
               type="button"
               onClick={handleSave}
-              className="w-full py-2.5 px-3 bg-gradient-to-r from-[#FF5722] to-[#F57C00] hover:from-[#FF7043] hover:to-[#FF9800] text-white font-ui-i18n font-bold text-xs rounded shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99]"
+              className="w-full py-2 px-3 bg-gradient-to-r from-[#FF5722] to-[#F57C00] hover:from-[#FF7043] hover:to-[#FF9800] text-white font-ui-i18n font-bold text-xs rounded shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99]"
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
               <span>{t.presets.savePreset}</span>
@@ -510,7 +565,7 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
           </div>
 
           {/* Bottom Share QR, Share JSON & Import buttons */}
-          <div className="mt-4 pt-3 border-t border-[#232936]">
+          <div className="mt-2.5 pt-2 border-t border-[#232936]">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"

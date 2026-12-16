@@ -13,6 +13,12 @@
     --metal-gradient: linear-gradient(180deg, #242933 0%, #181B22 50%, #111419 100%);
   }
 
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html,
   body,
   #root {
@@ -34,7 +40,16 @@
   }
 }
 
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 .app-safe-shell {
+  box-sizing: border-box;
   width: 100vw;
   max-width: 100vw;
   height: 100dvh;

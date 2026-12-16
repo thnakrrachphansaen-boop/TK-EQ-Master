@@ -15,11 +15,13 @@ interface SpatialViewProps {
   echoFeedback: number;
   fxMix: number;
   stereoWidth: number;
+  bassBoostEnabled: boolean;
   bassBoostGain: number;
   bassBoostFreq: number;
   isAudioPlaying: boolean;
   onToggleFx: () => void;
   onToggleVirtualizer: () => void;
+  onToggleBassBoost: () => void;
   onSelectFxPreset: (preset: 'STUDIO' | 'CLUB_DELAY' | 'STADIUM_REVERB' | 'VOCAL_AIR') => void;
   onUpdateFxParams: (patch: {
     reverbTime?: number;
@@ -28,7 +30,7 @@ interface SpatialViewProps {
     fxMix?: number;
   }) => void;
   onUpdateWidth: (width: number) => void;
-  onUpdateBassBoost: (freq: number, gain: number) => void;
+  onUpdateBassBoost: (freq: number, gain: number, enabled?: boolean) => void;
   onTogglePlayDemo: () => void;
   onUploadAudioFile: (file: File) => void;
 }
@@ -43,11 +45,13 @@ export const SpatialView: React.FC<SpatialViewProps> = ({
   echoFeedback,
   fxMix,
   stereoWidth,
+  bassBoostEnabled,
   bassBoostGain,
   bassBoostFreq,
   isAudioPlaying,
   onToggleFx,
   onToggleVirtualizer,
+  onToggleBassBoost,
   onSelectFxPreset,
   onUpdateFxParams,
   onUpdateWidth,
@@ -58,9 +62,9 @@ export const SpatialView: React.FC<SpatialViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   return (
-    <div className="flex flex-col min-h-full w-full bg-[#090b0f] p-1.5 sm:p-2 pb-4 gap-1.5 sm:gap-2">
+    <div className="flex flex-col flex-1 min-h-0 h-full w-full bg-[#090b0f] p-2 gap-1.5">
       {/* Top Header with Live Playback Transport, FX Bypass & 3D Virtualizer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[#141720] border border-[#232938] rounded-md shrink-0 w-full">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 bg-[#141720] border border-[#232938] rounded-md shrink-0 w-full">
         <div className="flex items-center gap-2">
           <Layers className="w-4 h-4 text-orange-400 shrink-0" />
           <span className="text-[11px] font-mono-console font-bold text-slate-200">
@@ -144,9 +148,9 @@ export const SpatialView: React.FC<SpatialViewProps> = ({
       </div>
 
       {/* Main Grid: FX & Spatial Controls */}
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-3 items-stretch">
+      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-3 gap-2.5 items-stretch">
         {/* Panel 1: Master FX Presets (Live Hardware Style) */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
           <div>
             <div className="px-3 py-1 bg-[#0A0D12] rounded border border-[#1E2535] text-[11px] font-mono-console font-bold text-orange-400 mb-2 shadow-inner flex items-center justify-between gap-1.5">
               <div className="flex items-center gap-1.5">
@@ -233,7 +237,7 @@ export const SpatialView: React.FC<SpatialViewProps> = ({
         </div>
 
         {/* Panel 2: Reverb & Echo Controls */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
           <div>
             <div className="px-3 py-1 bg-[#0A0D12] rounded border border-[#1E2535] text-[11px] font-mono-console font-bold text-amber-400 mb-2 shadow-inner flex items-center gap-1.5">
               <Sliders className="w-3.5 h-3.5 text-amber-400" />
@@ -291,7 +295,7 @@ export const SpatialView: React.FC<SpatialViewProps> = ({
         </div>
 
         {/* Panel 3: Stereo Width & Sub Harmonic Exciter */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
           <div>
             <div className="px-3 py-1 bg-[#0A0D12] rounded border border-[#1E2535] text-[11px] font-mono-console font-bold text-cyan-400 mb-2 shadow-inner flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
@@ -316,7 +320,7 @@ export const SpatialView: React.FC<SpatialViewProps> = ({
                 onChange={onUpdateWidth}
               />
             </div>
-            <div className="flex flex-col items-center">
+            <div className="flex flex-col items-center gap-1.5">
               <RotaryKnob
                 label="BASS GAIN"
                 value={bassBoostGain}
@@ -326,8 +330,19 @@ export const SpatialView: React.FC<SpatialViewProps> = ({
                 unit="dB"
                 size="md"
                 accentColor="#10B981"
-                onChange={(g) => onUpdateBassBoost(bassBoostFreq, g)}
+                onChange={(g) => onUpdateBassBoost(bassBoostFreq, g, g > 0 ? true : bassBoostEnabled)}
               />
+              <button
+                type="button"
+                onClick={onToggleBassBoost}
+                className={`px-2 py-0.5 text-[8.5px] font-ui-i18n font-bold rounded border transition-colors cursor-pointer ${
+                  bassBoostEnabled
+                    ? 'bg-[#291711] border-[#FF5722] text-amber-300'
+                    : 'bg-[#181C26] border-[#283142] text-slate-400'
+                }`}
+              >
+                {t.bassBoost.title}: {bassBoostEnabled ? t.bassBoost.on : t.bassBoost.off}
+              </button>
             </div>
           </div>
 

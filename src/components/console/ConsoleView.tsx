@@ -33,6 +33,7 @@ interface ConsoleViewProps {
     lowDb: number;
     midDb: number;
     highDb: number;
+    bassBoostEnabled?: boolean;
     bassBoostGain: number;
     subsonicFreq: number;
     subBassDb: number;
@@ -92,8 +93,8 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     { id: 'low', label: 'LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
     { id: 'mid', label: 'MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
     { id: 'high', label: 'HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'bass', label: 'BASS', subLabel: 'LOW BOOST', value: mixerLevels.bassBoostGain, min: 0, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'subsonic', label: 'SUBSONIC', subLabel: 'HPF CUT', value: mixerLevels.subsonicFreq, min: 15, max: 50, step: 1, unit: 'Hz', active: true },
+    { id: 'bass', label: 'BASS', subLabel: 'LOW BOOST', value: mixerLevels.bassBoostGain, min: 0, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0 },
+    { id: 'subsonic', label: 'SUBSONIC', subLabel: 'HPF CUT', value: mixerLevels.subsonicFreq, min: 0, max: 50, step: 1, unit: 'Hz', active: mixerLevels.subsonicFreq > 0 },
     { id: 'subbass', label: 'SUB BASS', subLabel: 'SUB GAIN', value: mixerLevels.subBassDb, min: 0, max: 15, step: 0.2, unit: 'dB', active: true }
   ]);
 
@@ -103,8 +104,8 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
         if (ch.id === 'low') return { ...ch, value: mixerLevels.lowDb };
         if (ch.id === 'mid') return { ...ch, value: mixerLevels.midDb };
         if (ch.id === 'high') return { ...ch, value: mixerLevels.highDb };
-        if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain };
-        if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq };
+        if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain, active: mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0 };
+        if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq, active: mixerLevels.subsonicFreq > 0 };
         if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb };
         return ch;
       })
@@ -113,6 +114,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     mixerLevels.lowDb,
     mixerLevels.midDb,
     mixerLevels.highDb,
+    mixerLevels.bassBoostEnabled,
     mixerLevels.bassBoostGain,
     mixerLevels.subsonicFreq,
     mixerLevels.subBassDb
@@ -137,16 +139,16 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-[360px] h-full w-full bg-[#0B0D10] p-2 gap-2">
+    <div className="flex flex-col flex-1 min-h-0 h-full w-full bg-[#0B0D10] p-2 gap-1.5">
       {/* Console Monitor Deck Sub-toolbar */}
-      <div className="flex flex-wrap items-center justify-between px-2.5 py-1.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-2 shrink-0">
+      <div className="flex flex-wrap items-center justify-between px-2.5 py-1.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-1.5 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[10px] font-ui-i18n font-semibold text-amber-300 truncate">
             {t.consoleView.subtitle}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <input
             ref={fileInputRef}
             type="file"

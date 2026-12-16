@@ -45,17 +45,17 @@ export const ParametricView: React.FC<ParametricViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col min-h-full w-full bg-[#0B0D10] p-2 pb-4 gap-2">
+    <div className="flex flex-col flex-1 min-h-0 h-full w-full bg-[#0B0D10] p-2 gap-1.5">
       {/* Sub-toolbar */}
-      <div className="flex flex-wrap items-center justify-between px-3 py-1.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-2 shrink-0">
+      <div className="flex flex-wrap items-center justify-between px-2.5 py-1.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-1.5 shrink-0">
         {/* Left: Param status, Point Selector & Filter Type */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <div className="px-2 py-0.5 bg-[#090C10] rounded border border-[#202735] text-[10px] font-ui-i18n text-amber-400 font-bold whitespace-nowrap">
             {t.param.sendLabel} {paramSend}%
           </div>
 
           {/* Point Selector Buttons */}
-          <div className="flex items-center gap-1 bg-[#090C10] p-0.5 rounded border border-[#1E232E] overflow-x-auto scrollbar-none">
+          <div className="flex items-center gap-1 bg-[#090C10] p-0.5 rounded border border-[#1E232E] overflow-x-auto scrollbar-none max-w-full">
             {points.map((pt) => (
               <button
                 key={pt.id}
@@ -73,7 +73,7 @@ export const ParametricView: React.FC<ParametricViewProps> = ({
           </div>
 
           {/* Filter Type Selector */}
-          <div className="flex items-center gap-0.5 bg-[#090C10] p-0.5 rounded border border-[#1E232E] overflow-x-auto scrollbar-none">
+          <div className="flex items-center gap-0.5 bg-[#090C10] p-0.5 rounded border border-[#1E232E] overflow-x-auto scrollbar-none max-w-full">
             {filterTypes.map((ft) => (
               <button
                 key={ft}
@@ -92,7 +92,7 @@ export const ParametricView: React.FC<ParametricViewProps> = ({
         </div>
 
         {/* Right Action Buttons */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={handleApplyValues}
@@ -140,21 +140,21 @@ export const ParametricView: React.FC<ParametricViewProps> = ({
       {/* Main Rack: Interactive Frequency Graph on Left/Top, Rotary Knobs Rack on Right/Bottom */}
       <div className="flex-1 min-h-0 flex flex-col md:flex-row items-stretch gap-2">
         {/* Interactive Response Curve Canvas */}
-        <div className="flex-1 min-w-0 min-h-[210px] flex flex-col">
+        <div className="flex-1 min-w-0 min-h-[165px] flex flex-col">
           <FrequencyGraph
             title={`${t.param.graphTitle} (${selectedPoint.type})`}
             points={points}
             selectedPointId={selectedPointId}
             fftData={fftData}
             interactive={true}
-            height={240}
+            height={220}
             onSelectPoint={setSelectedPointId}
             onUpdatePoint={onUpdatePoint}
           />
         </div>
 
         {/* Right Control Rack: Rotary Knobs for Frequency, Gain, and Q */}
-        <div className="w-full md:w-[196px] shrink-0 grid grid-cols-3 md:flex md:flex-col justify-between gap-2 p-2.5 sm:p-3 bg-[#181B22] border border-[#2A2F3A] rounded-md shadow-lg">
+        <div className="w-full md:w-[192px] shrink-0 grid grid-cols-3 md:flex md:flex-col justify-around gap-1.5 p-2 bg-[#181B22] border border-[#2A2F3A] rounded-md shadow-lg md:overflow-y-auto">
           {/* Knob 1: FREQUENCY */}
           <div className="flex flex-col items-center">
             <RotaryKnob
@@ -164,7 +164,7 @@ export const ParametricView: React.FC<ParametricViewProps> = ({
               max={20000}
               step={1}
               unit="Hz"
-              size="md"
+              size="sm"
               showSteppers={true}
               accentColor="#06B6D4"
               onChange={(val) => onUpdatePoint({ ...selectedPoint, freq: val })}
@@ -180,7 +180,7 @@ export const ParametricView: React.FC<ParametricViewProps> = ({
               max={20}
               step={0.1}
               unit="dB"
-              size="md"
+              size="sm"
               showSteppers={true}
               accentColor="#FF5722"
               onChange={(val) => onUpdatePoint({ ...selectedPoint, gain: val })}
@@ -196,7 +196,7 @@ export const ParametricView: React.FC<ParametricViewProps> = ({
               max={10.0}
               step={0.05}
               unit="Q"
-              size="md"
+              size="sm"
               showSteppers={true}
               accentColor="#00E676"
               onChange={(val) => onUpdatePoint({ ...selectedPoint, q: val })}

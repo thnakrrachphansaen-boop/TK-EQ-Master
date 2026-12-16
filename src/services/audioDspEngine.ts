@@ -115,9 +115,12 @@ export class AudioDspEngine {
   private timeDataL: Uint8Array<ArrayBuffer> | null = null;
   private timeDataR: Uint8Array<ArrayBuffer> | null = null;
 
-  // Ballistics for VU needle simulation
-  private vuL = 0;
-  private vuR = 0;
+  // Ballistics for mechanical analog VU needle physics (position + angular velocity)
+  private vuL = 6;
+  private vuR = 6;
+  private vuVelL = 0;
+  private vuVelR = 0;
+  private lastVuTimestampMs = 0;
 
   // Mic stream
   private micStream: MediaStream | null = null;
@@ -174,7 +177,19 @@ export class AudioDspEngine {
       } catch {
         // Ignore if user gesture is still required
       }
-      this.notifyStateChange();
+    }
+    this.reapplyDspState();
+    this.notifyStateChange();
+  }
+
+  public reapplyDspState(): void {
+    if (!this.ctx) return;
+    this.setChannelVolume('L', this.storedLVol);
+    this.setChannelVolume('R', this.storedRVol);
+    if (this.masterDspOn && this.abCompareMode === 'A') {
+      this.restoreActiveTuning();
+    } else {
+      this.applyCleanBypass();
     }
   }
 
@@ -252,10 +267,13 @@ export class AudioDspEngine {
     this.splitter.connect(this.lVolGainNode, 0);
     this.splitter.connect(this.rVolGainNode, 1);
 
-    // 3. Subsonic Highpass (e.g. 20-50Hz cutoff; bypassed as allpass when DSP OFF)
+    // 3. Subsonic Highpass (e.g. 20-50Hz cutoff; bypassed as allpass when OFF or DSP OFF)
     this.subsonicFilter = this.ctx.createBiquadFilter();
-    this.subsonicFilter.type = this.masterDspOn && this.abCompareMode === 'A' ? 'highpass' : 'allpass';
-    this.subsonicFilter.frequency.value = this.storedSubsonicFreq;
+    this.subsonicFilter.type =
+      this.masterDspOn && this.abCompareMode === 'A' && this.storedSubsonicFreq > 0
+        ? 'highpass'
+        : 'allpass';
+    this.subsonicFilter.frequency.value = Math.max(15, this.storedSubsonicFreq || 20);
     this.subsonicFilter.Q.value = 0.707;
 
     // 4. Bass Boost (lowshelf filter) & Dedicated Sub-Bass / Mixer Tone Filters
@@ -528,6 +546,7 @@ export class AudioDspEngine {
   private storedParamPoints: ParametricPoint[] = [];
   private storedLVol = 0;
   private storedRVol = 0;
+  private storedBassBoostEnabled = false;
   private storedBassBoostGain = 0;
   private storedBassBoostFreq = 60;
   private storedSubBassGain = 0;
@@ -789,8 +808,8 @@ export class AudioDspEngine {
       this.applyParamNode(idx, pt);
     });
     if (this.subsonicFilter) {
-      this.subsonicFilter.type = 'highpass';
-      this.subsonicFilter.frequency.setTargetAtTime(this.storedSubsonicFreq, now, 0.015);
+      this.subsonicFilter.type = this.storedSubsonicFreq > 0 ? 'highpass' : 'allpass';
+      this.subsonicFilter.frequency.setTargetAtTime(Math.max(15, this.storedSubsonicFreq || 20), now, 0.015);
     }
     if (this.crossoverFilter) {
       this.crossoverFilter.type = this.storedCrossoverMode === 'LOWPASS' ? 'lowpass' : 'allpass';
@@ -798,7 +817,11 @@ export class AudioDspEngine {
     }
     if (this.bassBoostFilter) {
       this.bassBoostFilter.frequency.setTargetAtTime(this.storedBassBoostFreq, now, 0.015);
-      this.bassBoostFilter.gain.setTargetAtTime(this.storedBassBoostGain, now, 0.015);
+      this.bassBoostFilter.gain.setTargetAtTime(
+        this.storedBassBoostEnabled ? this.storedBassBoostGain : 0,
+        now,
+        0.015
+      );
     }
     if (this.subBassFilter) {
       this.subBassFilter.gain.setTargetAtTime(this.storedSubBassGain, now, 0.015);
@@ -826,11 +849,91 @@ export class AudioDspEngine {
     this.updateAutoMakeupGain();
   }
 
-  public syncStoredTuning(bandsL: number[], bandsR: number[], bassGain: number): void {
+  public syncStoredTuning(
+    bandsL: number[],
+    bandsR: number[],
+    bassGain: number,
+    bassEnabled: boolean = this.storedBassBoostEnabled
+  ): void {
     this.storedBandsL = [...bandsL];
     this.storedBandsR = [...bandsR];
     this.storedBassBoostGain = bassGain;
+    this.storedBassBoostEnabled = bassEnabled;
     this.updateAutoMakeupGain();
+  }
+
+  public hydrateFullState(state: {
+    masterDspOn: boolean;
+    abCompareMode: 'A' | 'B';
+    bandsL: number[];
+    bandsR: number[];
+    lVol: number;
+    rVol: number;
+    paramPoints: ParametricPoint[];
+    mbcEnabled: boolean;
+    limiterEnabled: boolean;
+    autoMakeupEnabled: boolean;
+    headroomTrimDb: number;
+    crossoverFreq: number;
+    crossoverMode: 'LOWPASS' | 'BYPASS';
+    subsonicFreq: number;
+    bassBoostEnabled: boolean;
+    bassBoostGain: number;
+    bassBoostFreq: number;
+    subBassGain: number;
+    lowTrimDb: number;
+    midTrimDb: number;
+    highTrimDb: number;
+    stereoWidth: number;
+    compThreshold: number;
+    compRatio: number;
+    compKnee: number;
+    compAttackMs: number;
+    fxEnabled: boolean;
+    fxVirtualizer: boolean;
+    fxPreset: 'STUDIO' | 'CLUB_DELAY' | 'STADIUM_REVERB' | 'VOCAL_AIR' | 'CUSTOM';
+    fxReverbTime: number;
+    fxEchoDelayMs: number;
+    fxEchoFeedbackPct: number;
+    fxMixPct: number;
+  }): void {
+    this.masterDspOn = state.masterDspOn;
+    this.abCompareMode = state.abCompareMode;
+    this.storedBandsL = [...state.bandsL];
+    this.storedBandsR = [...state.bandsR];
+    this.storedLVol = state.lVol;
+    this.storedRVol = state.rVol;
+    this.storedParamPoints = state.paramPoints.map((p) => ({ ...p }));
+    this.mbcEnabled = state.mbcEnabled;
+    this.limiterEnabled = state.limiterEnabled;
+    this.autoMakeupEnabled = state.autoMakeupEnabled;
+    this.headroomTrimDb = state.headroomTrimDb;
+    this.storedCrossoverFreq = state.crossoverFreq;
+    this.storedCrossoverMode = state.crossoverMode;
+    this.storedSubsonicFreq = state.subsonicFreq;
+    this.storedBassBoostEnabled = state.bassBoostEnabled;
+    this.storedBassBoostGain = state.bassBoostGain;
+    this.storedBassBoostFreq = state.bassBoostFreq;
+    this.storedSubBassGain = state.subBassGain;
+    this.storedToneLowDb = state.lowTrimDb;
+    this.storedToneMidDb = state.midTrimDb;
+    this.storedToneHighDb = state.highTrimDb;
+    this.storedStereoWidth = state.stereoWidth;
+    this.storedCompThreshold = state.compThreshold;
+    this.storedCompRatio = state.compRatio;
+    this.storedCompKnee = state.compKnee;
+    this.storedCompAttackMs = state.compAttackMs;
+    this.storedFxEnabled = state.fxEnabled;
+    this.storedFxVirtualizer = state.fxVirtualizer;
+    this.storedFxPreset = state.fxPreset;
+    this.storedFxReverbTime = state.fxReverbTime;
+    this.storedFxEchoDelayMs = state.fxEchoDelayMs;
+    this.storedFxEchoFeedbackPct = state.fxEchoFeedbackPct;
+    this.storedFxMixPct = state.fxMixPct;
+
+    if (this.ctx) {
+      this.reapplyDspState();
+    }
   }
 
   public setAutoMakeupEnabled(enabled: boolean): void {
@@ -982,7 +1085,9 @@ export class AudioDspEngine {
   public setSubsonic(freq: number): void {
     this.storedSubsonicFreq = freq;
     if (this.subsonicFilter && this.ctx) {
-      this.subsonicFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.02);
+      const active = this.masterDspOn && this.abCompareMode === 'A' && freq > 0;
+      this.subsonicFilter.type = active ? 'highpass' : 'allpass';
+      this.subsonicFilter.frequency.setTargetAtTime(Math.max(15, freq || 20), this.ctx.currentTime, 0.02);
     }
   }
 
@@ -996,16 +1101,18 @@ export class AudioDspEngine {
     }
   }
 
-  public setBassBoost(freq: number, gainDb: number): void {
+  public setBassBoost(
+    freq: number,
+    gainDb: number,
+    enabled: boolean = this.storedBassBoostEnabled
+  ): void {
     this.storedBassBoostFreq = freq;
     this.storedBassBoostGain = gainDb;
+    this.storedBassBoostEnabled = enabled;
     if (this.bassBoostFilter && this.ctx) {
       this.bassBoostFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.02);
-      this.bassBoostFilter.gain.setTargetAtTime(
-        this.masterDspOn && this.abCompareMode === 'A' ? gainDb : 0,
-        this.ctx.currentTime,
-        0.02
-      );
+      const effectiveGain = this.masterDspOn && this.abCompareMode === 'A' && enabled ? gainDb : 0;
+      this.bassBoostFilter.gain.setTargetAtTime(effectiveGain, this.ctx.currentTime, 0.02);
     }
     this.updateAutoMakeupGain();
   }
@@ -1199,23 +1306,54 @@ export class AudioDspEngine {
       this.audioElement.pause();
     }
     this.stopSynth();
+    this.notifyStateChange();
+  }
+
+  public pauseAudio(): void {
+    if (this.audioElement && !this.audioElement.paused) {
+      this.audioElement.pause();
+    }
+    if (this.isSynthesizing) {
+      this.stopSynth();
+    }
+    this.notifyStateChange();
+  }
+
+  public async resumePlayback(): Promise<boolean> {
+    await this.initContext();
+    if (this.audioElement && this.audioElement.src) {
+      try {
+        await this.audioElement.play();
+        this.notifyStateChange();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    if (!this.isSynthesizing) {
+      await this.playTestTone('kick_808');
+    }
+    this.notifyStateChange();
+    return true;
   }
 
   public togglePlayPause(): boolean {
-    if (this.audioElement) {
+    if (this.audioElement && this.audioElement.src) {
       if (this.audioElement.paused) {
-        this.audioElement.play();
+        void this.audioElement.play().then(() => this.notifyStateChange()).catch(() => {});
         return true;
       } else {
         this.audioElement.pause();
+        this.notifyStateChange();
         return false;
       }
     }
     if (this.isSynthesizing) {
       this.stopSynth();
+      this.notifyStateChange();
       return false;
     } else {
-      this.playTestTone('kick_808');
+      void this.playTestTone('kick_808');
       return true;
     }
   }
@@ -1284,13 +1422,42 @@ export class AudioDspEngine {
     const dbRmsR = rmsR > 0.0001 ? 20 * Math.log10(rmsR) : -60;
     const dbPeakR = maxValR > 0.0001 ? 20 * Math.log10(maxValR) : -60;
 
-    // Standard VU ballistic integration (smooth attack and release) with active fallback when playing audio
-    const isPlaying = this.isAudioPlaying();
-    const targetVuL = Math.max(5, Math.min(100, ((dbRmsL + 45) / 50) * 100 + (isPlaying ? 15 : 0)));
-    const targetVuR = Math.max(5, Math.min(100, ((dbRmsR + 45) / 50) * 100 + (isPlaying ? 15 : 0)));
+    // Frame-rate-independent ANSI C16.5-1954 mechanical VU ballistics:
+    // 2nd-order spring-damper coil model (~300ms rise time, subtle ~1.2% natural overshoot, weighted return)
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const rawDt = this.lastVuTimestampMs > 0 ? (nowMs - this.lastVuTimestampMs) / 1000 : 0.042;
+    this.lastVuTimestampMs = nowMs;
+    const dt = Math.max(0.004, Math.min(0.08, rawDt));
 
-    this.vuL += (targetVuL - this.vuL) * 0.32;
-    this.vuR += (targetVuR - this.vuR) * 0.32;
+    const targetVuL = Math.max(4, Math.min(100, ((dbRmsL + 44) / 48) * 100));
+    const targetVuR = Math.max(4, Math.min(100, ((dbRmsR + 44) / 48) * 100));
+
+    const stepVuSpring = (pos: number, vel: number, target: number): [number, number] => {
+      const subSteps = 4;
+      const subDt = dt / subSteps;
+      let x = pos;
+      let v = vel;
+      for (let s = 0; s < subSteps; s++) {
+        const rising = target >= x;
+        // Faster coil torque on attack, heavier mechanical hairspring return on release
+        const omega = rising ? 16.5 : 11.2;
+        const zeta = rising ? 0.82 : 0.94;
+        const accel = omega * omega * (target - x) - 2 * zeta * omega * v;
+        v += accel * subDt;
+        x += v * subDt;
+        if (x < 4) {
+          x = 4;
+          if (v < 0) v *= -0.12; // Soft pin cushion at left stop
+        } else if (x > 100) {
+          x = 100;
+          if (v > 0) v *= -0.15; // Soft pin cushion at +3dB stop
+        }
+      }
+      return [x, v];
+    };
+
+    [this.vuL, this.vuVelL] = stepVuSpring(this.vuL, this.vuVelL, targetVuL);
+    [this.vuR, this.vuVelR] = stepVuSpring(this.vuR, this.vuVelR, targetVuR);
 
     const maxPeakDb = Math.max(dbPeakL, dbPeakR);
     this.latestPeakDb = Math.max(-60, Math.min(6, maxPeakDb));
@@ -1304,8 +1471,8 @@ export class AudioDspEngine {
       rightRms: Math.max(-60, Math.min(6, dbRmsR)),
       leftPeak: Math.max(-60, Math.min(6, dbPeakL)),
       rightPeak: Math.max(-60, Math.min(6, dbPeakR)),
-      leftVuNeedle: Math.max(8, this.vuL),
-      rightVuNeedle: Math.max(8, this.vuR)
+      leftVuNeedle: this.vuL,
+      rightVuNeedle: this.vuR
     };
   }
 

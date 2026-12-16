@@ -1,8 +1,8 @@
-import { AudioPreset, FilterType, ParametricPoint } from '../types/dsp';
+import { AudioPreset, FilterType, ParametricPoint, PresetCategory } from '../types/dsp';
 
 export interface CurrentDspSnapshotInput {
   name: string;
-  category: 'Bluetooth' | 'Outdoor' | 'Live' | 'General';
+  category: PresetCategory;
   linkLR: boolean;
   bandsL: number[];
   bandsR: number[];
@@ -45,7 +45,7 @@ const FILTER_TYPES: FilterType[] = ['BELL', 'LOW SHELF', 'HIGH SHELF', 'HPF', 'L
 interface CompactPayloadV1 {
   v: 1;
   n: string;
-  c: 'Bluetooth' | 'Outdoor' | 'Live' | 'General';
+  c: PresetCategory;
   lr: 0 | 1;
   b: number[];
   br?: number[];
@@ -236,7 +236,11 @@ export function decodeSharedDspInput(rawInput: string): DecodedDspConfig | null 
           id: `qr_${Date.now()}`,
           name: typeof c.n === 'string' && c.n.trim() ? c.n.trim() : 'QR Imported Preset',
           category:
-            c.c === 'Bluetooth' || c.c === 'Outdoor' || c.c === 'Live' || c.c === 'General'
+            c.c === 'Bluetooth' ||
+            c.c === 'Outdoor' ||
+            c.c === 'Live' ||
+            c.c === 'General' ||
+            c.c === 'CarAudio'
               ? c.c
               : 'General',
           description: 'Imported from TK EQ Master QR Code',

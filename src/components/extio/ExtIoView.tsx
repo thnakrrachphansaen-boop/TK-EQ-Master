@@ -16,10 +16,10 @@ export const ExtIoView: React.FC<ExtIoViewProps> = ({
   const [bufferSize, setBufferSize] = useState<'128' | '256' | '512'>('256');
 
   return (
-    <div className="flex flex-col min-h-full w-full bg-[#0D0F14] p-2 pb-4 gap-2">
+    <div className="flex flex-col flex-1 min-h-0 h-full w-full bg-[#0D0F14] p-2 gap-1.5">
       {/* Top Header */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#141720] border border-[#232938] rounded-md shrink-0">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between px-2.5 py-1.5 bg-[#141720] border border-[#232938] rounded-md gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="text-[11px] font-mono-console font-bold text-slate-200">
             EXT / IO • HARDWARE AUDIO ROUTING & DIAGNOSTICS
           </span>
@@ -27,15 +27,15 @@ export const ExtIoView: React.FC<ExtIoViewProps> = ({
             LOW-LATENCY FAST-PATH • 24-BIT CONVERTERS
           </span>
         </div>
-        <div className="flex items-center gap-2 text-[9px] font-mono-console text-slate-400">
+        <div className="flex items-center gap-2 text-[9px] font-mono-console text-slate-400 shrink-0">
           <span>DRIVER: ANDROID AAUDIO / OPENSLES</span>
         </div>
       </div>
 
       {/* Main Grid: Routing Matrix & Driver Telemetry */}
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-3 items-stretch">
+      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-3 gap-2.5 items-stretch">
         {/* Panel 1: Output Destination Matrix */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
           <div>
             <div className="px-3 py-1 bg-[#0A0D12] rounded border border-[#1E2535] text-[11px] font-mono-console font-bold text-cyan-400 mb-2 shadow-inner flex items-center gap-1.5">
               <Cable className="w-3.5 h-3.5" />
@@ -81,7 +81,7 @@ export const ExtIoView: React.FC<ExtIoViewProps> = ({
         </div>
 
         {/* Panel 2: DSP Latency & Buffer Frame Settings */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
           <div>
             <div className="px-3 py-1 bg-[#0A0D12] rounded border border-[#1E2535] text-[11px] font-mono-console font-bold text-amber-400 mb-2 shadow-inner flex items-center gap-1.5">
               <Cpu className="w-3.5 h-3.5" />
@@ -133,7 +133,7 @@ export const ExtIoView: React.FC<ExtIoViewProps> = ({
         </div>
 
         {/* Panel 3: Stream Quality & Converter Info */}
-        <div className="flex flex-col justify-between p-3.5 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
+        <div className="flex flex-col justify-between p-2.5 sm:p-3 bg-[#121620] border border-[#232B3B] rounded-lg shadow-lg">
           <div>
             <div className="px-3 py-1 bg-[#0A0D12] rounded border border-[#1E2535] text-[11px] font-mono-console font-bold text-emerald-400 mb-2 shadow-inner flex items-center gap-1.5">
               <Activity className="w-3.5 h-3.5" />

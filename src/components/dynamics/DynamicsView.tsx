@@ -63,10 +63,10 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col min-h-full w-full bg-[#0D0F14] p-2 pb-4 gap-2">
+    <div className="flex flex-col flex-1 min-h-0 h-full w-full bg-[#0D0F14] p-2 gap-1.5">
       {/* Top Header Strip */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#141720] border border-[#232938] rounded-md shrink-0">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between px-2.5 py-1 bg-[#141720] border border-[#232938] rounded-md gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="text-[11px] font-mono-console font-bold text-slate-200">
             DYNAMICS / audio processing controls
           </span>
@@ -75,7 +75,7 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <div className="px-2 py-0.5 bg-[#0A0C0F] rounded border border-[#202838] text-[9px] font-mono-console text-red-400 font-bold">
             P 1/2
           </div>
@@ -86,13 +86,13 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
       </div>
 
       {/* 10-Band MBC Selector Strip */}
-      <div className="flex flex-wrap items-center justify-between px-3 py-2 bg-[#10141C] border border-[#202737] rounded-md gap-2 shrink-0 shadow-sm">
-        <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between px-2.5 py-1.5 bg-[#10141C] border border-[#202737] rounded-md gap-1.5 shrink-0 shadow-sm">
+        <div className="flex items-center gap-1.5 min-w-0 max-w-full">
           {/* MBC Master Button */}
           <button
             type="button"
             onClick={onToggleMbc}
-            className={`px-3 py-1 text-[10px] font-mono-console font-bold rounded flex items-center gap-1.5 border transition-all ${
+            className={`px-2.5 py-1 text-[10px] font-mono-console font-bold rounded flex items-center gap-1.5 border transition-all shrink-0 ${
               mbcEnabled
                 ? 'bg-[#15231D] text-emerald-400 border-emerald-600 shadow-[0_0_8px_rgba(16,185,129,0.3)]'
                 : 'bg-[#181C26] text-slate-400 border-[#283142]'
@@ -107,13 +107,13 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
           </button>
 
           {/* 10 Bands Selector */}
-          <div className="flex items-center gap-1 bg-[#090C10] p-0.5 rounded border border-[#1E232E] overflow-x-auto">
+          <div className="flex items-center gap-1 bg-[#090C10] p-0.5 rounded border border-[#1E232E] overflow-x-auto scrollbar-none min-w-0">
             {bands.map((b) => (
               <button
                 key={b.id}
                 type="button"
                 onClick={() => setSelectedBandId(b.id)}
-                className={`px-2.5 py-1 text-[9px] font-mono-console font-bold rounded transition-colors whitespace-nowrap ${
+                className={`px-2 py-1 text-[9px] font-mono-console font-bold rounded transition-colors whitespace-nowrap shrink-0 ${
                   selectedBandId === b.id
                     ? 'bg-red-950/80 text-red-300 border border-red-500/80 shadow-sm'
                     : 'text-slate-400 hover:text-slate-200 hover:bg-[#181C26]'
@@ -126,7 +126,7 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
         </div>
 
         {/* Mode switches: BAND, TREBLE SOFT, HEAD */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setBandMode(!bandMode)}
@@ -168,15 +168,15 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
       </div>
 
       {/* Active Band Frequency Label */}
-      <div className="flex items-center px-3 py-0.5 text-[10px] font-mono-console text-slate-400">
+      <div className="flex items-center px-2.5 text-[10px] font-mono-console text-slate-400 shrink-0">
         <span>{selectedBand.name} • {selectedBand.freqRange} • {mbcEnabled ? 'ON' : 'BYPASS'}</span>
       </div>
 
-      {/* Bottom Rack: 4 Large Rotary Knobs + Standalone Limiter Switch */}
-      <div className="flex-1 flex flex-col justify-between gap-3 p-3 bg-[#121620] border border-[#232B3B] rounded-md shadow-lg">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 items-center justify-items-center flex-1">
+      {/* Bottom Rack: 4 Rotary Knobs + Standalone Limiter Switch */}
+      <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 p-2.5 bg-[#121620] border border-[#232B3B] rounded-md shadow-lg">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-center justify-items-center flex-1 min-h-0">
           {/* Knob 1: THRESHOLD */}
-          <div className="p-3 bg-[#0A0D12] border border-[#1E2533] rounded-lg w-full flex flex-col items-center shadow-inner">
+          <div className="p-2 bg-[#0A0D12] border border-[#1E2533] rounded-lg w-full flex flex-col items-center shadow-inner">
             <RotaryKnob
               label="THRESHOLD"
               value={selectedBand.threshold}
@@ -184,14 +184,14 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
               max={0}
               step={1}
               unit="dBFS"
-              size="lg"
+              size="md"
               accentColor="#06B6D4"
               onChange={(val) => handleUpdateCurrentBand('threshold', val)}
             />
           </div>
 
           {/* Knob 2: RATIO */}
-          <div className="p-3 bg-[#0A0D12] border border-[#1E2533] rounded-lg w-full flex flex-col items-center shadow-inner">
+          <div className="p-2 bg-[#0A0D12] border border-[#1E2533] rounded-lg w-full flex flex-col items-center shadow-inner">
             <RotaryKnob
               label="RATIO"
               value={selectedBand.ratio}
@@ -199,14 +199,14 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
               max={20.0}
               step={0.1}
               unit=":1"
-              size="lg"
+              size="md"
               accentColor="#FF9800"
               onChange={(val) => handleUpdateCurrentBand('ratio', val)}
             />
           </div>
 
           {/* Knob 3: KNEE */}
-          <div className="p-3 bg-[#0A0D12] border border-[#1E2533] rounded-lg w-full flex flex-col items-center shadow-inner">
+          <div className="p-2 bg-[#0A0D12] border border-[#1E2533] rounded-lg w-full flex flex-col items-center shadow-inner">
             <RotaryKnob
               label="KNEE"
               value={selectedBand.knee}
@@ -214,14 +214,14 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
               max={12}
               step={0.5}
               unit="dB"
-              size="lg"
+              size="md"
               accentColor="#10B981"
               onChange={(val) => handleUpdateCurrentBand('knee', val)}
             />
           </div>
 
           {/* Knob 4: ATTACK */}
-          <div className="p-3 bg-[#0A0D12] border border-[#1E2533] rounded-lg w-full flex flex-col items-center shadow-inner">
+          <div className="p-2 bg-[#0A0D12] border border-[#1E2533] rounded-lg w-full flex flex-col items-center shadow-inner">
             <RotaryKnob
               label="ATTACK"
               value={selectedBand.attack}
@@ -229,7 +229,7 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
               max={100}
               step={1}
               unit="ms"
-              size="lg"
+              size="md"
               accentColor="#EF4444"
               onChange={(val) => handleUpdateCurrentBand('attack', val)}
             />
@@ -237,11 +237,11 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
         </div>
 
         {/* Standalone Limiter & Auto-Makeup Switches in Bottom Bar */}
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#1C222E]">
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#1C222E] shrink-0">
           <button
             type="button"
             onClick={onToggleLimiter}
-            className={`px-4 py-1.5 text-[10px] font-mono-console font-bold rounded flex items-center gap-2 border transition-all ${
+            className={`px-3.5 py-1 text-[10px] font-mono-console font-bold rounded flex items-center gap-2 border transition-all ${
               limiterEnabled
                 ? 'bg-[#291818] text-red-300 border-red-600 shadow-[0_0_10px_rgba(239,68,68,0.3)]'
                 : 'bg-[#181C26] text-slate-400 border-[#283142]'
@@ -257,7 +257,7 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
           <button
             type="button"
             onClick={onToggleAutoMakeup}
-            className={`px-3 py-1.5 text-[10px] font-mono-console font-bold rounded flex items-center gap-2 border transition-all ${
+            className={`px-3 py-1 text-[10px] font-mono-console font-bold rounded flex items-center gap-2 border transition-all ${
               autoMakeupEnabled
                 ? 'bg-[#15231D] text-emerald-300 border-emerald-600 shadow-[0_0_8px_rgba(16,185,129,0.25)]'
                 : 'bg-[#181C26] text-slate-400 border-[#283142]'

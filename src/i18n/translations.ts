@@ -98,6 +98,7 @@ export interface TranslationDictionary {
     categoryBluetooth: string;
     categoryOutdoor: string;
     categoryLive: string;
+    categoryCarAudio: string;
     chooseProfile: string;
     curvePreviewTitle: string;
     applyPreset: string;
@@ -194,6 +195,21 @@ export interface TranslationDictionary {
       string
     >;
   };
+  bassBoost: {
+    title: string;
+    subtitle: string;
+    on: string;
+    off: string;
+    level: string;
+    centerFreq: string;
+    subsonicFilter: string;
+    subsonicOff: string;
+    peakProtected: string;
+  };
+  navigation: {
+    exitPrompt: string;
+    exitPromptAudioActive: string;
+  };
   presetCatalog: Record<string, PresetTranslation>;
 }
 
@@ -280,7 +296,7 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     presets: {
       loadBankHeader: '01 / คลังพรีเซ็ตเสียง',
       saveTransferHeader: '02 / บันทึก & แชร์สูตรเสียง',
-      presetsCountSuffix: 'รายการ · 10 พรีเซ็ตมาตรฐาน',
+      presetsCountSuffix: 'รายการ · 13 พรีเซ็ตมาตรฐาน',
       factoryTag: 'มาตรฐาน',
       userTag: 'ผู้ใช้',
       factoryBadge: 'มาตรฐานระบบ',
@@ -290,6 +306,7 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       categoryBluetooth: 'บลูทูธ',
       categoryOutdoor: 'กลางแจ้ง',
       categoryLive: 'แสดงสด',
+      categoryCarAudio: 'รถยนต์',
       chooseProfile: 'เลือกโปรไฟล์เสียง (Choose a profile)',
       curvePreviewTitle: 'พรีวิวกราฟเสียง • 30-BAND ISO (25Hz–20kHz)',
       applyPreset: 'ใช้งานพรีเซ็ต (Apply preset)',
@@ -425,7 +442,34 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       'factory-jazz-acoustic': {
         name: 'แจ๊ส & อะคูสติก (Jazz & Acoustic)',
         description: 'โทนเสียงอบอุ่น นุ่มนวล ฟังสบาย เน้นเสียงเครื่องเป่าและดับเบิลเบส'
+      },
+      'factory-car-audio-hifi': {
+        name: 'เครื่องเสียงรถยนต์ (Car Audio Hi-Fi)',
+        description: 'เบสแน่นกระชับ ลดเสียงก้องในห้องโดยสาร เสียงร้องและปลายแหลมคมชัด'
+      },
+      'factory-car-bass-extreme': {
+        name: 'รถแห่ / เบสหนักในรถยนต์ (Car Bass Extreme)',
+        description: 'พลังซับเบสลึกและหัวกระเดื่องหนักแน่น พร้อมคัทซับโซนิกและคุมพีคอัตโนมัติ'
+      },
+      'factory-dance-edm': {
+        name: 'แดนซ์ EDM (Dance / Club EDM)',
+        description: 'จูน V-Shape สไตล์ผับ/แดนซ์ ซับเบสลงลึก กระเดื่องพุ่ง กลางโปร่ง ปลายแหลมระยิบ'
       }
+    },
+    bassBoost: {
+      title: 'บูสเบส (BASS BOOST)',
+      subtitle: 'เพิ่มพลังความถี่ต่ำลึกพร้อมคุมลิมิตเตอร์',
+      on: 'เปิด',
+      off: 'ปิด',
+      level: 'ระดับบูสเบส',
+      centerFreq: 'ความถี่ศูนย์กลาง',
+      subsonicFilter: 'กรองซับโซนิก',
+      subsonicOff: 'ปิด',
+      peakProtected: 'ป้องกันเสียงแตกแล้ว'
+    },
+    navigation: {
+      exitPrompt: 'กดย้อนกลับอีกครั้งเพื่อออกจากแอป',
+      exitPromptAudioActive: 'กำลังเล่นเสียงอยู่ — กดย้อนกลับอีกครั้งเพื่อพับหน้าจอโดยไม่ตัดเสียง'
     }
   },
   en: {
@@ -510,7 +554,7 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     presets: {
       loadBankHeader: '01 / LOAD BANK',
       saveTransferHeader: '02 / SAVE & TRANSFER',
-      presetsCountSuffix: 'PRESETS · 10 FACTORY',
+      presetsCountSuffix: 'PRESETS · 13 FACTORY',
       factoryTag: 'FACTORY',
       userTag: 'USER',
       factoryBadge: 'FACTORY',
@@ -520,6 +564,7 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       categoryBluetooth: 'Bluetooth',
       categoryOutdoor: 'Outdoor',
       categoryLive: 'Live',
+      categoryCarAudio: 'Car Audio',
       chooseProfile: 'Choose a profile',
       curvePreviewTitle: 'PRESET CURVE • 30-BAND ISO (25Hz–20kHz)',
       applyPreset: 'Apply preset',
@@ -655,7 +700,34 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       'factory-jazz-acoustic': {
         name: 'Jazz & Acoustic',
         description: 'Warm, relaxed tonal balance highlighting brass, upright bass, and percussion'
+      },
+      'factory-car-audio-hifi': {
+        name: 'Car Audio Hi-Fi',
+        description: 'Tight cabin sub-bass lift, clean mid-bass punch, and reduced dashboard resonance'
+      },
+      'factory-car-bass-extreme': {
+        name: 'Car Bass Extreme (Bass Truck)',
+        description: 'Deep sub-bass & kick reinforcement with subsonic protection and limiter headroom'
+      },
+      'factory-dance-edm': {
+        name: 'Dance / Club EDM',
+        description: 'Energetic V-shape club tuning with deep sub drop, punchy kick, and bright highs'
       }
+    },
+    bassBoost: {
+      title: 'BASS BOOST',
+      subtitle: 'Deep low-end boost with peak protection',
+      on: 'ON',
+      off: 'OFF',
+      level: 'Boost Level',
+      centerFreq: 'Center Freq',
+      subsonicFilter: 'Subsonic HPF',
+      subsonicOff: 'OFF',
+      peakProtected: 'PEAK PROTECTED'
+    },
+    navigation: {
+      exitPrompt: 'Press Back again to exit',
+      exitPromptAudioActive: 'Audio is playing — press Back again to minimize without stopping audio'
     }
   },
   lo: {
@@ -740,7 +812,7 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     presets: {
       loadBankHeader: '01 / ຄັງພຣີເຊັດສຽງ',
       saveTransferHeader: '02 / ບັນທຶກ & ແຊຣ໌ສູດສຽງ',
-      presetsCountSuffix: 'ລາຍການ · 10 ມາດຕະຖານ',
+      presetsCountSuffix: 'ລາຍການ · 13 ມາດຕະຖານ',
       factoryTag: 'ມາດຕະຖານ',
       userTag: 'ຜູ້ໃຊ້',
       factoryBadge: 'ມາດຕະຖານລະບົບ',
@@ -750,6 +822,7 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       categoryBluetooth: 'ບລູທູດ',
       categoryOutdoor: 'ກາງແຈ້ງ',
       categoryLive: 'ສະແດງສົດ',
+      categoryCarAudio: 'ລົດຍົນ',
       chooseProfile: 'ເລືອກໂປຣໄຟລ໌ສຽງ (Choose a profile)',
       curvePreviewTitle: 'ຕົວຢ່າງເສັ້ນສະແດງ • 30-BAND ISO (25Hz–20kHz)',
       applyPreset: 'ນຳໃຊ້ພຣີເຊັດ (Apply preset)',
@@ -885,7 +958,34 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       'factory-jazz-acoustic': {
         name: 'ແຈັສ & ອະຄູສຕິກ (Jazz & Acoustic)',
         description: 'ໂທນສຽງອົບອຸ່ນ ນຸ້ມນວນ ຟັງສະບາຍ ເນັ້ນເຄື່ອງເປົ່າ ແລະ ດັບເບິລເບສ'
+      },
+      'factory-car-audio-hifi': {
+        name: 'ເຄື່ອງສຽງລົດຍົນ (Car Audio Hi-Fi)',
+        description: 'ເບສແໜ້ນກະຊັບ ຫຼຸດສຽງກ້ອງໃນຫ້ອງໂດຍສານ ສຽງຮ້ອງ ແລະ ປາຍແຫຼມຄົມຊັດ'
+      },
+      'factory-car-bass-extreme': {
+        name: 'ລົດແຫ່ / ເບສໜັກໃນລົດຍົນ (Car Bass Extreme)',
+        description: 'ພະລັງຊັບເບສເລິກ ແລະ ຫົວກະເດື່ອງໜັກແໜ້ນ ພ້ອມຕັດຊັບໂຊນິກ ແລະ ຄຸມພີກອັດຕະໂນມັດ'
+      },
+      'factory-dance-edm': {
+        name: 'ແດນຊ໌ EDM (Dance / Club EDM)',
+        description: 'ຈູນ V-Shape ສະໄຕລ໌ຄລັບ/ແດນຊ໌ ຊັບເບສລົງເລິກ ກະເດື່ອງພຸ່ງ ປາຍແຫຼມໃສ'
       }
+    },
+    bassBoost: {
+      title: 'ບູສເບສ (BASS BOOST)',
+      subtitle: 'ເພີ່ມພະລັງຄວາມຖີ່ຕ່ຳເລິກພ້ອມຄຸມລິມິດເຕີ',
+      on: 'ເປີດ',
+      off: 'ປິດ',
+      level: 'ລະດັບບູສເບສ',
+      centerFreq: 'ຄວາມຖີ່ສູນກາງ',
+      subsonicFilter: 'ກອງຊັບໂຊນິກ',
+      subsonicOff: 'ປິດ',
+      peakProtected: 'ປ້ອງກັນສຽງແຕກແລ້ວ'
+    },
+    navigation: {
+      exitPrompt: 'ກົດກັບຄືນອີກຄັ້ງເພື່ອອອກຈາກແອັບ',
+      exitPromptAudioActive: 'ກຳລັງຫຼິ້ນສຽງຢູ່ — ກົດກັບຄືນອີກຄັ້ງເພື່ອຫຍໍ້ໜ້າຈໍໂດຍບໍ່ຕັດສຽງ'
     }
   }
 };

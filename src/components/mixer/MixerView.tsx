@@ -8,6 +8,7 @@ import { Rta60Overlay } from '../common/Rta60Overlay';
 import { RtaSpeed } from '../../utils/rtaAnalyzer';
 import { AudioLevels } from '../../types/dsp';
 import { TranslationDictionary } from '../../i18n/translations';
+import { BassBoostPanel } from '../common/BassBoostPanel';
 import { Play, Pause, Upload } from 'lucide-react';
 
 interface MixerChannelData {
@@ -33,7 +34,9 @@ interface MixerViewProps {
     lowDb: number;
     midDb: number;
     highDb: number;
+    bassBoostEnabled: boolean;
     bassBoostGain: number;
+    bassBoostFreq: number;
     subsonicFreq: number;
     subBassDb: number;
   };
@@ -56,6 +59,9 @@ interface MixerViewProps {
   onUploadAudioFile: (file: File) => void;
   onChangeRtaSpeed: (speed: RtaSpeed) => void;
   onFaderChange: (channelId: string, value: number) => void;
+  onToggleBassBoost: () => void;
+  onUpdateBassBoost: (freq: number, gain: number, enabled?: boolean) => void;
+  onUpdateSubsonic: (freq: number) => void;
 }
 
 export const MixerView: React.FC<MixerViewProps> = ({
@@ -84,7 +90,10 @@ export const MixerView: React.FC<MixerViewProps> = ({
   onTogglePlayDemo,
   onUploadAudioFile,
   onChangeRtaSpeed,
-  onFaderChange
+  onFaderChange,
+  onToggleBassBoost,
+  onUpdateBassBoost,
+  onUpdateSubsonic
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // View mode: 'STANDARD' or 'CONSOLE_VU'
@@ -105,8 +114,8 @@ export const MixerView: React.FC<MixerViewProps> = ({
     { id: 'low', label: 'LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
     { id: 'mid', label: 'MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
     { id: 'high', label: 'HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'bass', label: 'BASS', subLabel: 'LOW EQ', value: mixerLevels.bassBoostGain, min: 0, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'subsonic', label: 'SUBSONIC', subLabel: '20-50 Hz', value: mixerLevels.subsonicFreq, min: 15, max: 50, step: 1, unit: 'Hz', active: true },
+    { id: 'bass', label: 'BASS', subLabel: 'LOW EQ', value: mixerLevels.bassBoostGain, min: 0, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.bassBoostEnabled },
+    { id: 'subsonic', label: 'SUBSONIC', subLabel: 'HPF CUT', value: mixerLevels.subsonicFreq, min: 0, max: 50, step: 1, unit: 'Hz', active: mixerLevels.subsonicFreq > 0 },
     { id: 'subbass', label: 'SUB BASS', subLabel: 'EXTREME SUB', value: mixerLevels.subBassDb, min: 0, max: 15, step: 0.2, unit: 'dB', active: true }
   ]);
 
@@ -117,8 +126,8 @@ export const MixerView: React.FC<MixerViewProps> = ({
         if (ch.id === 'low') return { ...ch, value: mixerLevels.lowDb };
         if (ch.id === 'mid') return { ...ch, value: mixerLevels.midDb };
         if (ch.id === 'high') return { ...ch, value: mixerLevels.highDb };
-        if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain };
-        if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq };
+        if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain, active: mixerLevels.bassBoostEnabled };
+        if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq, active: mixerLevels.subsonicFreq > 0 };
         if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb };
         return ch;
       })
@@ -127,6 +136,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
     mixerLevels.lowDb,
     mixerLevels.midDb,
     mixerLevels.highDb,
+    mixerLevels.bassBoostEnabled,
     mixerLevels.bassBoostGain,
     mixerLevels.subsonicFreq,
     mixerLevels.subBassDb
@@ -155,10 +165,10 @@ export const MixerView: React.FC<MixerViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-[340px] h-full w-full bg-[#0B0D10] p-2 gap-2">
+    <div className="flex flex-col flex-1 min-h-0 h-full w-full bg-[#0B0D10] p-2 gap-1.5">
       {/* Sub-toolbar */}
-      <div className="flex items-center justify-between px-2 py-1.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-2 shrink-0 overflow-x-auto scrollbar-none">
-        <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center justify-between px-2 py-1 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <span className="text-[10px] font-ui-i18n text-slate-300 whitespace-nowrap">
             {t.mixer.subtitle}
           </span>
@@ -189,7 +199,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
         </div>
 
         {/* Console Action Switches: Audio Source, HEAD, LIMITER, VU, RTA 60, LED BAR */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <input
             ref={fileInputRef}
             type="file"
@@ -388,9 +398,24 @@ export const MixerView: React.FC<MixerViewProps> = ({
           </div>
         )}
 
+        {/* Dedicated Bass Boost Rack Control Menu */}
+        <BassBoostPanel
+          t={t}
+          enabled={mixerLevels.bassBoostEnabled}
+          gainDb={mixerLevels.bassBoostGain}
+          centerFreq={mixerLevels.bassBoostFreq}
+          subsonicFreq={mixerLevels.subsonicFreq}
+          limiterEnabled={limiterActive}
+          compact={true}
+          onToggleEnabled={onToggleBassBoost}
+          onChangeGain={(g) => onUpdateBassBoost(mixerLevels.bassBoostFreq, g, g > 0 ? true : mixerLevels.bassBoostEnabled)}
+          onChangeCenterFreq={(f) => onUpdateBassBoost(f, mixerLevels.bassBoostGain, mixerLevels.bassBoostEnabled)}
+          onChangeSubsonic={onUpdateSubsonic}
+        />
+
         {/* Multi-Channel Vertical Fader Bank */}
-        <div className="flex-1 min-h-0 bg-[#0A0D12] border border-[#2A2F3A] rounded-md p-2 overflow-x-auto overflow-y-auto shadow-inner">
-          <div className="flex items-stretch gap-1.5 h-full min-h-[205px] min-w-max">
+        <div className="flex-1 min-h-[195px] bg-[#0A0D12] border border-[#2A2F3A] rounded-md p-2 overflow-x-auto overflow-y-auto shadow-inner">
+          <div className="flex items-stretch gap-1.5 h-full min-h-[185px] min-w-max">
             {channels.map((ch, idx) => {
               const baseLevel = (levels.leftVuNeedle + levels.rightVuNeedle) / 2;
               const fftBin = fftData && fftData.length > 0
