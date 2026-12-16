@@ -41,6 +41,7 @@ interface ConsoleViewProps {
     crossoverActive?: boolean;
     crossoverFreq?: number;
     inputTrimDb?: number;
+    inputTrimEnabled?: boolean;
     parametricMixPct?: number;
     parametricEnabled?: boolean;
   };
@@ -96,7 +97,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   const [selectedChannelId, setSelectedChannelId] = useState<string>('low');
 
   const [channels, setChannels] = useState<ConsoleChannelItem[]>([
-    { id: 'input', label: 'INPUT', subLabel: 'INPUT TRIM', value: mixerLevels.inputTrimDb ?? 0, min: -24, max: 12, step: 0.5, unit: 'dB', active: true },
+    { id: 'input', label: 'INPUT', subLabel: 'INPUT TRIM', value: mixerLevels.inputTrimDb ?? 0, min: -24, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.inputTrimEnabled ?? true },
     { id: 'param', label: 'PARAM', subLabel: 'FILTER MIX', value: mixerLevels.parametricMixPct ?? 100, min: 0, max: 100, step: 1, unit: '%', active: mixerLevels.parametricEnabled ?? true },
     { id: 'xover', label: 'XOVER', subLabel: 'CROSSOVER', value: mixerLevels.crossoverFreq ?? 120, min: 40, max: 250, step: 1, unit: 'Hz', active: mixerLevels.crossoverActive ?? false },
     { id: 'low', label: 'LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
@@ -116,7 +117,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
         if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain, active: mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0 };
         if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq, active: mixerLevels.subsonicFreq > 0 };
         if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb };
-        if (ch.id === 'input') return { ...ch, value: mixerLevels.inputTrimDb ?? 0 };
+        if (ch.id === 'input') return { ...ch, value: mixerLevels.inputTrimDb ?? 0, active: mixerLevels.inputTrimEnabled ?? true };
         if (ch.id === 'param') return { ...ch, value: mixerLevels.parametricMixPct ?? 100, active: mixerLevels.parametricEnabled ?? true };
         if (ch.id === 'xover') return { ...ch, value: mixerLevels.crossoverFreq ?? 120, active: mixerLevels.crossoverActive ?? false };
         return ch;
@@ -132,6 +133,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     mixerLevels.subBassDb,
     mixerLevels.parametricEnabled,
     mixerLevels.inputTrimDb,
+    mixerLevels.inputTrimEnabled,
     mixerLevels.parametricMixPct,
     mixerLevels.crossoverActive,
     mixerLevels.crossoverFreq
