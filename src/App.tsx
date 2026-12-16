@@ -1900,6 +1900,9 @@ export default function App() {
             activePresetId={selectedPresetId}
             onChangeLongThrow={handleUpdateLongThrow}
             onSelectEnvironment={handleSelectEnvironment}
+            engine={engine}
+            isLineInActive={engine.isLineInActive()}
+            onShowToast={showAppToast}
           />
         )}
 
