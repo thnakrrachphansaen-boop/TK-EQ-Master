@@ -139,7 +139,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 h-full w-full bg-[#0B0D10] p-2 gap-1.5">
+    <div className="console-deck flex flex-col flex-1 min-h-0 h-full w-full bg-[#0B0D10] p-2 gap-1.5">
       {/* Console Monitor Deck Sub-toolbar */}
       <div className="flex flex-wrap items-center justify-between px-2.5 py-1.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-1.5 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
