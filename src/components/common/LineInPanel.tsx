@@ -11,6 +11,7 @@ interface LineInPanelProps {
   onTogglePlayDemo: () => void;
   onUploadAudioFile: (file: File) => void;
   onShowToast: (msg: string) => void;
+  onStopSystemAudio?: () => Promise<void> | void;
 }
 
 export const LineInPanel: React.FC<LineInPanelProps> = ({
@@ -20,7 +21,8 @@ export const LineInPanel: React.FC<LineInPanelProps> = ({
   isAudioPlaying,
   onTogglePlayDemo,
   onUploadAudioFile,
-  onShowToast
+  onShowToast,
+  onStopSystemAudio
 }) => {
   const [inputDevices, setInputDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('default');
@@ -35,6 +37,7 @@ export const LineInPanel: React.FC<LineInPanelProps> = ({
   }, [engine]);
 
   const handleStartLineIn = async (deviceId: string) => {
+    await onStopSystemAudio?.();
     setSelectedDeviceId(deviceId);
     const success = await engine.startLineIn(deviceId === 'default' ? undefined : deviceId, monoSum, trimDb);
     if (success) {
@@ -45,6 +48,7 @@ export const LineInPanel: React.FC<LineInPanelProps> = ({
   };
 
   const handleStopLineIn = () => {
+    void onStopSystemAudio?.();
     engine.stopLineIn();
     onShowToast('Live Line-In stopped');
   };
