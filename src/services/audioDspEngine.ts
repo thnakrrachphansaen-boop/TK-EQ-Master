@@ -1372,7 +1372,7 @@ export class AudioDspEngine {
           gain.gain.exponentialRampToValueAtTime(0.001, now + (type === 'kick_808' ? 0.6 : 0.32));
 
           osc.connect(gain);
-          gain.connect(this.splitter);
+          gain.connect(this.inputTrimGainNode!);
           osc.start(now);
           osc.stop(now + 0.7);
           this.synthOscillators.push(osc);
