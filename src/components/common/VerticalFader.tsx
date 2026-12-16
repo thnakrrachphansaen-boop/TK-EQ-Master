@@ -60,7 +60,7 @@ export const VerticalFader: React.FC<VerticalFaderProps> = ({
   return (
     <div
       onClick={onSelect}
-      className={`flex flex-col items-center select-none rounded p-1 transition-all shrink-0 ${
+      className={`console-fader-channel flex flex-col items-center select-none rounded p-1 transition-all shrink-0 ${
         fillHeight ? 'h-full min-h-0 ' : ''
       }${
         selected
