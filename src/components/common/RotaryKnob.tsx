@@ -121,7 +121,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = React.memo(({
           onPointerUp={handlePointerUp}
           onDoubleClick={handleDoubleClick}
           style={{ width: diameter, height: diameter }}
-          className={`relative rounded-full cursor-ns-resize touch-none transition-shadow ${
+          className={`console-knob-dial relative rounded-full cursor-ns-resize touch-none transition-shadow ${
             isDragging ? 'ring-2 ring-[#FF9800]/60' : 'hover:ring-1 hover:ring-white/20'
           }`}
           title={`${label}: ${value} ${unit} (Drag up/down to adjust, double click to reset)`}
