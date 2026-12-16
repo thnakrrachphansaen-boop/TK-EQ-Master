@@ -622,6 +622,8 @@ export class AudioDspEngine {
   private storedBandsL: number[] = new Array(30).fill(0);
   private storedBandsR: number[] = new Array(30).fill(0);
   private storedParamPoints: ParametricPoint[] = [];
+  private parametricEnabled = true;
+  private mixerToneEnabled: Record<'low' | 'mid' | 'high' | 'subbass', boolean> = { low: true, mid: true, high: true, subbass: true };
   private storedLVol = 0;
   private storedRVol = 0;
   private storedBassBoostEnabled = false;
@@ -882,8 +884,13 @@ export class AudioDspEngine {
         this.filtersR[idx].gain.setTargetAtTime(g, now, 0.015);
       }
     });
-    this.storedParamPoints.forEach((pt, idx) => {
-      this.applyParamNode(idx, pt);
+    this.paramFilters.forEach((filter, idx) => {
+      const point = this.storedParamPoints[idx];
+      if (point) {
+        this.applyParamNode(idx, point);
+      } else {
+        filter.gain.setTargetAtTime(0, now, 0.015);
+      }
     });
     if (this.subsonicFilter) {
       this.subsonicFilter.type = this.storedSubsonicFreq > 0 ? 'highpass' : 'allpass';
@@ -902,16 +909,16 @@ export class AudioDspEngine {
       );
     }
     if (this.subBassFilter) {
-      this.subBassFilter.gain.setTargetAtTime(this.storedSubBassGain, now, 0.015);
+      this.subBassFilter.gain.setTargetAtTime(this.mixerToneEnabled.subbass ? this.storedSubBassGain : 0, now, 0.015);
     }
     if (this.toneLowFilter) {
-      this.toneLowFilter.gain.setTargetAtTime(this.storedToneLowDb, now, 0.015);
+      this.toneLowFilter.gain.setTargetAtTime(this.mixerToneEnabled.low ? this.storedToneLowDb : 0, now, 0.015);
     }
     if (this.toneMidFilter) {
-      this.toneMidFilter.gain.setTargetAtTime(this.storedToneMidDb, now, 0.015);
+      this.toneMidFilter.gain.setTargetAtTime(this.mixerToneEnabled.mid ? this.storedToneMidDb : 0, now, 0.015);
     }
     if (this.toneHighFilter) {
-      this.toneHighFilter.gain.setTargetAtTime(this.storedToneHighDb, now, 0.015);
+      this.toneHighFilter.gain.setTargetAtTime(this.mixerToneEnabled.high ? this.storedToneHighDb : 0, now, 0.015);
     }
     if (this.compressorNode) {
       this.compressorNode.threshold.setTargetAtTime(this.storedCompThreshold, now, 0.015);
@@ -1107,22 +1114,45 @@ export class AudioDspEngine {
 
     if (!this.ctx || !this.masterDspOn || this.abCompareMode !== 'A') return;
     const now = this.ctx.currentTime;
+    const effectiveGain = this.mixerToneEnabled[band] ? gainDb : 0;
     if (band === 'low' && this.toneLowFilter) {
-      this.toneLowFilter.gain.setTargetAtTime(gainDb, now, 0.02);
+      this.toneLowFilter.gain.setTargetAtTime(effectiveGain, now, 0.02);
     } else if (band === 'mid' && this.toneMidFilter) {
-      this.toneMidFilter.gain.setTargetAtTime(gainDb, now, 0.02);
+      this.toneMidFilter.gain.setTargetAtTime(effectiveGain, now, 0.02);
     } else if (band === 'high' && this.toneHighFilter) {
-      this.toneHighFilter.gain.setTargetAtTime(gainDb, now, 0.02);
+      this.toneHighFilter.gain.setTargetAtTime(effectiveGain, now, 0.02);
     } else if (band === 'subbass' && this.subBassFilter) {
-      this.subBassFilter.gain.setTargetAtTime(gainDb, now, 0.02);
+      this.subBassFilter.gain.setTargetAtTime(effectiveGain, now, 0.02);
     }
     this.updateAutoMakeupGain();
+  }
+
+  public setMixerToneEnabled(band: 'low' | 'mid' | 'high' | 'subbass', enabled: boolean): void {
+    this.mixerToneEnabled[band] = enabled;
+    if (!this.ctx || !this.masterDspOn || this.abCompareMode !== 'A') return;
+    const now = this.ctx.currentTime;
+    const gain = enabled
+      ? band === 'low' ? this.storedToneLowDb
+        : band === 'mid' ? this.storedToneMidDb
+          : band === 'high' ? this.storedToneHighDb : this.storedSubBassGain
+      : 0;
+    const node = band === 'low' ? this.toneLowFilter
+      : band === 'mid' ? this.toneMidFilter
+        : band === 'high' ? this.toneHighFilter : this.subBassFilter;
+    node?.gain.setTargetAtTime(gain, now, 0.015);
+    this.updateAutoMakeupGain();
+  }
+
+  public setParametricEnabled(enabled: boolean): void {
+    this.parametricEnabled = enabled;
+    if (!this.ctx) return;
+    this.storedParamPoints.forEach((point, index) => this.applyParamNode(index, point));
   }
 
   private applyParamNode(index: number, point: ParametricPoint): void {
     if (!this.ctx || !this.paramFilters[index]) return;
     const filter = this.paramFilters[index];
-    const active = this.masterDspOn && this.abCompareMode === 'A' && point.enabled;
+    const active = this.masterDspOn && this.abCompareMode === 'A' && this.parametricEnabled && point.enabled;
 
     filter.frequency.setTargetAtTime(point.freq, this.ctx.currentTime, 0.02);
     filter.Q.setTargetAtTime(point.q, this.ctx.currentTime, 0.02);
