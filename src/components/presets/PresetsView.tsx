@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { AudioPreset, BUILTIN_PRESETS, ParametricPoint, PresetCategory } from '../../types/dsp';
+import type { MbcBandConfig } from '../../types/mbc';
 import { FrequencyGraph } from '../common/FrequencyGraph';
 import { TranslationDictionary } from '../../i18n/translations';
 import { Check, Download, Trash2, RotateCcw, Share2, Upload, QrCode, Play, Square, Volume2 } from 'lucide-react';
@@ -43,6 +44,8 @@ interface PresetsViewProps {
     ratio: number;
     kneeDb: number;
     attackMs: number;
+    releaseMs?: number;
+    bands?: MbcBandConfig[];
   };
   currentSpatial: {
     enabled: boolean;
