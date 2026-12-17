@@ -249,19 +249,19 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
       <section className="rounded-lg border border-[#293243] bg-[#111722] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-[10px] font-bold tracking-wider text-slate-300">
-            GLOBAL · SESSION {globalDspStatus.sessionId >= 0 ? globalDspStatus.sessionId : '—'} · {globalDspStatus.controlOk ? 'CONTROL OK' : 'CONTROL NOT CONFIRMED'}
+            GLOBAL · SESSION {globalDspStatus.sessionId >= 0 ? globalDspStatus.sessionId : '—'} · {globalDspStatus.controlOk ? 'EFFECT HANDLE ACQUIRED' : 'EFFECT HANDLE NOT CONFIRMED'}
           </div>
           <span className={`text-[9px] px-2 py-1 rounded-full border ${globalDspStatus.controlOk ? 'text-emerald-300 border-emerald-700 bg-emerald-950/30' : 'text-amber-300 border-amber-700 bg-amber-950/20'}`}>
-            {globalDspStatus.equalizerEnabled ? 'GLOBAL EQ ACTIVE' : 'GLOBAL EQ NOT CONFIRMED'}
+            {globalDspStatus.equalizerEnabled ? 'GLOBAL EQ HANDLE ACTIVE' : 'GLOBAL EQ NOT CONFIRMED'}
           </span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 text-[9px] text-slate-400">
-          <div>Equalizer: {globalDspStatus.equalizerControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
-          <div>Bass Boost: {globalDspStatus.bassBoostControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
-          <div>Virtualizer: {globalDspStatus.virtualizerControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
-          <div>Dynamics: {globalDspStatus.dynamicsControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
+          <div>Equalizer: {globalDspStatus.equalizerControl ? 'HANDLE' : 'UNAVAILABLE'}</div>
+          <div>Bass Boost: {globalDspStatus.bassBoostControl ? 'HANDLE' : 'UNAVAILABLE'}</div>
+          <div>Virtualizer: {globalDspStatus.virtualizerControl ? 'HANDLE' : 'UNAVAILABLE'}</div>
+          <div>Dynamics: {globalDspStatus.dynamicsControl ? 'HANDLE' : 'UNAVAILABLE'}</div>
         </div>
-        <p className="text-[9px] text-slate-500 mt-2">{globalDspStatus.note} · Native EQ bands: {globalDspStatus.nativeBandCount}</p>
+        <p className="text-[9px] text-slate-500 mt-2">{globalDspStatus.note} · Session-0 handle does not prove that YouTube or every app is routed through this effect. Native EQ bands: {globalDspStatus.nativeBandCount}</p>
       </section>
 
       <LineInPanel
