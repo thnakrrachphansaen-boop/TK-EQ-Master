@@ -148,17 +148,10 @@ class AudioDspWebFallback implements AudioDspPluginInterface {
     };
   }
 
-  async setCompressor(options: {
-    enabled: boolean;
-    threshold: number;
-    ratio: number;
-    knee: number;
-    attack: number;
-    release: number;
-  }): Promise<{ success: boolean }> {
-    this.engine.setMbcEnabled(options.enabled);
-    this.engine.updateDynamics(options.threshold, options.ratio, options.knee, options.attack);
-    return { success: true };
+  async setCompressor(): Promise<{ success: boolean }> {
+    // Legacy broadband endpoint is intentionally inert. Use setNativeMbc or
+    // AudioDspEngine.setMbcBands for the real ten-independent-band processors.
+    return { success: false };
   }
 
   async setLimiter(options: { enabled: boolean }): Promise<{ success: boolean }> {
