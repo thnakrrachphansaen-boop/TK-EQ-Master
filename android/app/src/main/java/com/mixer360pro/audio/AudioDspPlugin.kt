@@ -274,37 +274,43 @@ class AudioDspPlugin : Plugin() {
         val dynamicsControl = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             safeControl(dynamicsProcessing)
         } else false
-        val controlOk = eqControl && bassControl && virtualizerControl && dynamicsControl
+        val eqEnabled = try { equalizer?.enabled == true } catch (_: Exception) { false }
+        // This status describes only the session-0 EQ handle. Android does not
+        // guarantee that session 0 receives every app's output audio.
+        val controlOk = eqControl && eqEnabled
         call.resolve(
             JSObject()
                 .put("sessionId", AUDIO_SESSION_GLOBAL)
                 .put("global", true)
                 .put("controlOk", controlOk)
+                .put("systemWideGuaranteed", false)
                 .put("equalizerControl", eqControl)
                 .put("bassBoostControl", bassControl)
                 .put("virtualizerControl", virtualizerControl)
                 .put("dynamicsControl", dynamicsControl)
-                .put("equalizerEnabled", try { equalizer?.enabled == true } catch (_: Exception) { false })
+                .put("equalizerEnabled", eqEnabled)
                 .put("dspEnabled", isDspActive)
                 .put("nativeBandCount", try { equalizer?.numberOfBands?.toInt() ?: 0 } catch (_: Exception) { 0 })
-                .put("note", if (controlOk) "Session-0 effects report control" else "One or more session-0 effects are unavailable or do not have control")
+                .put("note", if (controlOk) "Session-0 EQ control acquired; system-wide audio routing is not guaranteed" else "Session-0 EQ control unavailable or disabled")
         )
     }
 
     @PluginMethod
     fun setVolume(call: PluginCall) {
-        val channel = call.getString("channel", "BOTH")
+        val channel = call.getString("channel", "BOTH") ?: "BOTH"
         val gainDb = call.getDouble("gainDb", 0.0) ?: 0.0
 
-        try {
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            audioManager?.let {
-                Log.d(TAG, "Volume adjust for channel $channel to $gainDb dB")
-            }
-            call.resolve(JSObject().put("success", true))
-        } catch (e: Exception) {
-            call.reject("Failed to adjust channel volume: ${e.message}")
-        }
+        // Android AudioManager has no supported per-channel L/R gain API for the
+        // global output mix. The real channel faders live in AudioDspEngine's
+        // Web Audio graph and must not be reported as applied by this native stub.
+        Log.d(TAG, "Native per-channel volume unavailable; channel=$channel gainDb=$gainDb")
+        call.resolve(
+            JSObject()
+                .put("success", false)
+                .put("applied", false)
+                .put("scope", "web_audio_processed_monitor")
+                .put("note", "Native global L/R volume is unavailable; AudioDspEngine owns processed-monitor channel gain")
+        )
     }
 
     @PluginMethod
@@ -332,13 +338,24 @@ class AudioDspPlugin : Plugin() {
                         }
                     }
                 }
-                call.resolve(JSObject().put("success", true))
+                call.resolve(
+                    JSObject()
+                        .put("success", false)
+                        .put("applied", false)
+                        .put("scope", "web_audio_dynamics")
+                        .put("note", "Native session-0 compressor is not authoritative; use AudioDspEngine for the processed monitor")
+                )
                 return
             } catch (e: Exception) {
                 Log.w(TAG, "DynamicsProcessing compressor update warning: ${e.message}")
             }
         }
-        call.resolve(JSObject().put("success", true).put("note", "Dynamics simulated or standard audiofx fallback"))
+        call.resolve(
+            JSObject()
+                .put("success", false)
+                .put("applied", false)
+                .put("note", "Native DynamicsProcessing unavailable; no native compressor change was applied")
+        )
     }
 
     @PluginMethod
@@ -360,13 +377,24 @@ class AudioDspPlugin : Plugin() {
                         }
                     }
                 }
-                call.resolve(JSObject().put("success", true))
+                call.resolve(
+                    JSObject()
+                        .put("success", false)
+                        .put("applied", false)
+                        .put("scope", "web_audio_limiter")
+                        .put("note", "Native session-0 limiter is not authoritative; AudioDspEngine owns the processed-monitor limiter")
+                )
                 return
             } catch (e: Exception) {
                 Log.w(TAG, "Limiter configuration warning: ${e.message}")
             }
         }
-        call.resolve(JSObject().put("success", true))
+        call.resolve(
+            JSObject()
+                .put("success", false)
+                .put("applied", false)
+                .put("note", "Native DynamicsProcessing limiter unavailable; no native limiter change was applied")
+        )
     }
 
     @PluginMethod
@@ -379,7 +407,13 @@ class AudioDspPlugin : Plugin() {
             // Web Audio graph. The Android session-0 effect is global and would stack
             // a second bass processor on the processed-monitor output.
             bassBoost?.enabled = false
-            call.resolve(JSObject().put("success", true))
+            call.resolve(
+                JSObject()
+                    .put("success", false)
+                    .put("applied", false)
+                    .put("scope", "web_audio")
+                    .put("note", "Native BassBoost is intentionally disabled; AudioDspEngine applies Bass Boost in its Web Audio graph")
+            )
         } catch (e: Exception) {
             Log.e(TAG, "setBassBoost error: ${e.message}")
             call.reject("Failed to set Bass Boost: ${e.message}")
