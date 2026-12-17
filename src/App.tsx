@@ -1268,7 +1268,17 @@ export default function App() {
     engine.setMbcEnabled(nextVal);
     if (mbcProcessorMode === 'NATIVE_SESSION_0') {
       void AudioDspPlugin.setNativeMbc({ enabled: nextVal, bands: mbcBands })
-        .then((result) => setNativeMbcStatus(result.note || result.mode));
+        .then((result) => {
+          setNativeMbcStatus(result.note || result.mode);
+          if (!result.configured) {
+            setMbcProcessorMode('APP_DSP');
+            engine.setMbcProcessorMode('APP_DSP');
+            const fallbackEnabled = nextVal && crossoverValidation?.passed === true;
+            setMbcEnabled(fallbackEnabled);
+            engine.setMbcEnabled(fallbackEnabled);
+            showAppToast('Native MBC ไม่พร้อมใช้งาน — เปลี่ยนเป็น App DSP ตามผลตรวจ LR4');
+          }
+        });
     }
     recordSnapshot({ ...getCurrentStateSnapshot(), mbcEnabled: nextVal }, true);
   };
@@ -1299,7 +1309,17 @@ export default function App() {
     }
     if (mbcProcessorMode === 'NATIVE_SESSION_0') {
       void AudioDspPlugin.setNativeMbc({ enabled: mbcEnabled, bands: next })
-        .then((result) => setNativeMbcStatus(result.note || result.mode));
+        .then((result) => {
+          setNativeMbcStatus(result.note || result.mode);
+          if (!result.configured) {
+            setMbcProcessorMode('APP_DSP');
+            engine.setMbcProcessorMode('APP_DSP');
+            const fallbackEnabled = mbcEnabled && crossoverValidation?.passed === true;
+            setMbcEnabled(fallbackEnabled);
+            engine.setMbcEnabled(fallbackEnabled);
+            showAppToast('Native MBC ตั้งค่าไม่สำเร็จ — สลับเป็น App DSP ตามผลตรวจ LR4');
+          }
+        });
     }
     recordSnapshot({ ...getCurrentStateSnapshot(), mbcBands: next }, false);
   };
@@ -1635,9 +1655,19 @@ export default function App() {
     }
     if (mbcProcessorMode === 'NATIVE_SESSION_0') {
       void AudioDspPlugin.setNativeMbc({
-        enabled: preset.dynamics.mbcEnabled,
+        enabled: applyMbcEnabled,
         bands: nextMbcBands
-      }).then((result) => setNativeMbcStatus(result.note || result.mode));
+      }).then((result) => {
+        setNativeMbcStatus(result.note || result.mode);
+        if (!result.configured) {
+          setMbcProcessorMode('APP_DSP');
+          engine.setMbcProcessorMode('APP_DSP');
+          const fallbackEnabled = applyMbcEnabled && !crossoverChanged && crossoverValidation?.passed === true;
+          setMbcEnabled(fallbackEnabled);
+          engine.setMbcEnabled(fallbackEnabled);
+          showAppToast('Native MBC ตั้งค่าไม่สำเร็จ — ใช้ App DSP เมื่อ LR4 ผ่านการตรวจเท่านั้น');
+        }
+      });
     }
 
     // 6. Spatial parameters
