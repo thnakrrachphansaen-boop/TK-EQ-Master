@@ -24,6 +24,8 @@ export class Mbc10BandProcessor {
   private readonly compressors: DynamicsCompressorNode[] = [];
   private readonly makeup: GainNode[] = [];
   private readonly sum: GainNode;
+  private readonly dryGain: GainNode;
+  private readonly wetGain: GainNode;
   private bands: MbcBandConfig[];
   private enabled = false;
   private sampleRate: number;
@@ -33,6 +35,14 @@ export class Mbc10BandProcessor {
     this.input = context.createGain();
     this.output = context.createGain();
     this.sum = context.createGain();
+    this.dryGain = context.createGain();
+    this.wetGain = context.createGain();
+    this.dryGain.gain.value = 1;
+    this.wetGain.gain.value = 0;
+    this.input.connect(this.dryGain);
+    this.dryGain.connect(this.output);
+    this.wetGain.connect(this.output);
+    this.sum.connect(this.wetGain);
     this.bands = cloneMbcBands(initialBands);
 
     let remaining: AudioNode = this.input;
@@ -65,7 +75,6 @@ export class Mbc10BandProcessor {
     }
 
     this.createBandPath(context, remaining, BAND_COUNT - 1);
-    this.sum.connect(this.output);
     this.setBands(this.bands);
     this.setEnabled(false);
   }
@@ -152,6 +161,8 @@ export class Mbc10BandProcessor {
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     const now = this.output.context.currentTime;
+    this.dryGain.gain.setTargetAtTime(enabled ? 0 : 1, now, 0.01);
+    this.wetGain.gain.setTargetAtTime(enabled ? 1 : 0, now, 0.01);
     this.compressors.forEach((compressor, index) => {
       const band = this.bands[index];
       compressor.ratio.setTargetAtTime(
