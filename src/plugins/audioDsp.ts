@@ -1,6 +1,7 @@
 import { registerPlugin, PluginListenerHandle } from '@capacitor/core';
 import { AudioDspEngine } from '../services/audioDspEngine';
 import { SystemCaptureStatus } from '../types/dsp';
+import type { MbcBandConfig } from '../types/mbc';
 
 export interface SystemAudioPcmEvent {
   sampleRate: number;
@@ -13,6 +14,21 @@ export interface SystemAudioPcmEvent {
 export interface SystemAudioStatusEvent {
   status: SystemCaptureStatus;
   reason?: string;
+}
+
+export interface NativeMbcResult {
+  configured: boolean;
+  active: boolean;
+  mode: string;
+  channelsConfigured?: number;
+  bandsConfigured?: number;
+  readBackVerified?: boolean;
+  outputSampleRate?: number;
+  appDspFallbackAvailable?: boolean;
+  gainReductionAvailable: boolean;
+  routingVerified: boolean;
+  reason?: string;
+  note?: string;
 }
 
 export interface AudioRoutingDevice {
@@ -48,6 +64,7 @@ export interface AudioDspPluginInterface {
   setBandGain(options: { channel: string; bandIndex: number; gainDb: number }): Promise<{ success: boolean }>;
   setAllBands(options: { channel: string; gains: number[] }): Promise<{ success: boolean }>;
   setVolume(options: { channel: string; gainDb: number }): Promise<{ success: boolean }>;
+  setNativeMbc(options: { enabled: boolean; bands: MbcBandConfig[] }): Promise<NativeMbcResult>;
   setCompressor(options: {
     enabled: boolean;
     threshold: number;
@@ -117,6 +134,18 @@ class AudioDspWebFallback implements AudioDspPluginInterface {
       this.engine.setChannelVolume(options.channel, options.gainDb);
     }
     return { success: true };
+  }
+
+  async setNativeMbc(): Promise<NativeMbcResult> {
+    return {
+      configured: false,
+      active: false,
+      mode: 'native_api_unavailable',
+      appDspFallbackAvailable: true,
+      gainReductionAvailable: false,
+      routingVerified: false,
+      note: 'Native DynamicsProcessing is Android API 28+ only. App DSP LR4 MBC is available separately.'
+    };
   }
 
   async setCompressor(options: {
