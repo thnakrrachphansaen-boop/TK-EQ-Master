@@ -1413,12 +1413,16 @@ export default function App() {
     setSubsonicFreq(preset.mixer.subsonicHz);
     engine.setSubsonic(preset.mixer.subsonicHz);
 
-    // Keep Bass Boost strictly under explicit user control so presets never force-enable or pump bass
-    engine.setBassBoost(bassBoostFreq, bassBoostGain, bassBoostEnabled);
-    engine.syncStoredTuning(nextBands, nextBands, bassBoostGain, bassBoostEnabled);
+    // Preset owns its Bass Boost profile. Convert the saved percentage to the engine's 0-12 dB range.
+    const nextBassBoostGain = Math.max(0, Math.min(12, (preset.mixer.bassBoostPct / 100) * 12));
+    const nextBassBoostEnabled = nextBassBoostGain > 0;
+    setBassBoostGain(nextBassBoostGain);
+    setBassBoostEnabled(nextBassBoostEnabled);
+    engine.setBassBoost(bassBoostFreq, nextBassBoostGain, nextBassBoostEnabled);
+    engine.syncStoredTuning(nextBands, nextBands, nextBassBoostGain, nextBassBoostEnabled);
     AudioDspPlugin.setBassBoost({
-      enabled: bassBoostEnabled && bassBoostGain > 0,
-      strength: (bassBoostGain / 12) * 1000
+      enabled: nextBassBoostEnabled,
+      strength: (nextBassBoostGain / 12) * 1000
     });
 
     setLimiterEnabled(preset.mixer.limiterEnabled);
@@ -1456,26 +1460,36 @@ export default function App() {
       strength: (width / 200) * 1000
     });
 
-    // 7. FX bus parameters if defined in preset
-    if (preset.fx) {
-      const virt = typeof preset.fx.virtualizerEnabled === 'boolean' ? preset.fx.virtualizerEnabled : virtualizerEnabled;
-      setVirtualizerEnabled(virt);
-      setFxEnabled(preset.fx.enabled);
-      setFxPreset(preset.fx.preset);
-      setReverbTime(preset.fx.reverbTime);
-      setEchoDelay(preset.fx.echoDelayMs);
-      setEchoFeedback(preset.fx.echoFeedbackPct);
-      setFxMix(preset.fx.fxMixPct);
-      engine.setFxState({
-        enabled: preset.fx.enabled,
-        virtualizerEnabled: virt,
-        preset: preset.fx.preset,
-        reverbTime: preset.fx.reverbTime,
-        echoDelayMs: preset.fx.echoDelayMs,
-        echoFeedbackPct: preset.fx.echoFeedbackPct,
-        fxMixPct: preset.fx.fxMixPct
-      });
-    }
+    // 7. Always apply a complete FX state. Missing legacy FX data resets to a neutral, deterministic profile
+    // instead of leaking reverb/delay settings from the previously selected preset.
+    const nextFx = preset.fx ?? {
+      enabled: false,
+      virtualizerEnabled: false,
+      preset: 'STUDIO' as const,
+      reverbTime: 1.2,
+      echoDelayMs: 120,
+      echoFeedbackPct: 20,
+      fxMixPct: 0
+    };
+    const nextVirtualizer = nextFx.virtualizerEnabled === true;
+    setVirtualizerEnabled(nextVirtualizer);
+    setFxEnabled(nextFx.enabled);
+    setFxPreset(nextFx.preset);
+    setReverbTime(nextFx.reverbTime);
+    setEchoDelay(nextFx.echoDelayMs);
+    setEchoFeedback(nextFx.echoFeedbackPct);
+    setFxMix(nextFx.fxMixPct);
+    engine.setFxState({
+      enabled: nextFx.enabled,
+      virtualizerEnabled: nextVirtualizer,
+      preset: nextFx.preset,
+      reverbTime: nextFx.reverbTime,
+      echoDelayMs: nextFx.echoDelayMs,
+      echoFeedbackPct: nextFx.echoFeedbackPct,
+      fxMixPct: nextFx.fxMixPct
+    });
+    // Stereo width is processed in the shared Web Audio graph; avoid stacking a global Android effect.
+    AudioDspPlugin.setVirtualizer({ enabled: false, strength: 0 });
 
     // 8. Initialize AudioContext cleanly without auto-playing demo or test tracks
     void engine.initContext();
@@ -2018,6 +2032,16 @@ export default function App() {
     widthPct: Math.max(0, stereoWidth - 100)
   };
 
+  const currentFx: NonNullable<AudioPreset['fx']> = {
+    enabled: fxEnabled,
+    virtualizerEnabled,
+    preset: fxPreset,
+    reverbTime,
+    echoDelayMs: echoDelay,
+    echoFeedbackPct: echoFeedback,
+    fxMixPct: fxMix
+  };
+
   const handleRunHealthCheck = useCallback(async () => {
     const report = await engine.runDiagnosticsAndRecover();
     setDiagnostics(report);
@@ -2332,6 +2356,7 @@ export default function App() {
             currentMixer={currentMixer}
             currentDynamics={currentDynamics}
             currentSpatial={currentSpatial}
+            currentFx={currentFx}
             onApplyPreset={handleApplyPreset}
             onApplyDecodedConfig={handleApplyDecodedConfig}
             onSavePreset={handleSavePreset}
