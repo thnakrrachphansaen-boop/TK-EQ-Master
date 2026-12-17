@@ -2611,6 +2611,19 @@ export class AudioDspEngine {
     if (!this.nativeStatusListener) {
       this.nativeStatusListener = await AudioDspPlugin.addListener('systemAudioStatus', (ev) => {
         this.systemCaptureStatus = ev.status;
+        // Android can stop MediaProjection outside the app (for example, from
+        // the system privacy chip). Never leave Analysis mode muting later
+        // internal playback after the capture session has ended.
+        if (
+          ev.status === 'idle' ||
+          ev.status === 'error' ||
+          ev.status === 'permission_denied' ||
+          ev.status === 'restricted_browser'
+        ) {
+          if (this.monitorOutputGainNode && this.ctx) {
+            this.monitorOutputGainNode.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
+          }
+        }
         this.notifyStateChange();
       });
     }
