@@ -315,85 +315,38 @@ class AudioDspPlugin : Plugin() {
 
     @PluginMethod
     fun setCompressor(call: PluginCall) {
-        val enabled = call.getBoolean("enabled", true) ?: true
-        val threshold = call.getDouble("threshold", -18.0)?.toFloat() ?: -18f
-        val ratio = call.getDouble("ratio", 3.0)?.toFloat() ?: 3f
-        val knee = call.getDouble("knee", 6.0)?.toFloat() ?: 6f
-        val attack = call.getDouble("attack", 30.0)?.toFloat() ?: 30f
-        val release = call.getDouble("release", 250.0)?.toFloat() ?: 250f
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                dynamicsProcessing?.let { dp ->
-                    dp.enabled = enabled
-                    for (ch in 0..1) {
-                        val mbcBand = dp.getMbcBandByChannelIndex(ch, 0)
-                        if (mbcBand != null) {
-                            mbcBand.threshold = threshold
-                            mbcBand.ratio = ratio
-                            mbcBand.kneeWidth = knee
-                            mbcBand.attackTime = attack
-                            mbcBand.releaseTime = release
-                            dp.setMbcBandByChannelIndex(ch, 0, mbcBand)
-                        }
-                    }
-                }
-                call.resolve(
-                    JSObject()
-                        .put("success", false)
-                        .put("applied", false)
-                        .put("scope", "web_audio_dynamics")
-                        .put("note", "Native session-0 compressor is not authoritative; use AudioDspEngine for the processed monitor")
-                )
-                return
-            } catch (e: Exception) {
-                Log.w(TAG, "DynamicsProcessing compressor update warning: ${e.message}")
-            }
+        // Compression is implemented once in AudioDspEngine's Web Audio graph.
+        // Do not enable Android session-0 DynamicsProcessing here: it is not a
+        // reliable system-wide insert and can double-process the monitor signal.
+        try {
+            dynamicsProcessing?.enabled = false
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to keep native DynamicsProcessing disabled: ${e.message}")
         }
         call.resolve(
             JSObject()
                 .put("success", false)
                 .put("applied", false)
-                .put("note", "Native DynamicsProcessing unavailable; no native compressor change was applied")
+                .put("scope", "web_audio_dynamics")
+                .put("note", "Native compressor intentionally disabled; AudioDspEngine applies the broadband compressor")
         )
     }
 
     @PluginMethod
     fun setLimiter(call: PluginCall) {
-        val enabled = call.getBoolean("enabled", true) ?: true
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                dynamicsProcessing?.let { dp ->
-                    for (ch in 0..1) {
-                        val limiter = dp.getLimiterByChannelIndex(ch)
-                        if (limiter != null) {
-                            limiter.isEnabled = enabled
-                            limiter.threshold = -0.5f
-                            limiter.ratio = 20.0f
-                            limiter.attackTime = 1.0f
-                            limiter.releaseTime = 50.0f
-                            dp.setLimiterByChannelIndex(ch, limiter)
-                        }
-                    }
-                }
-                call.resolve(
-                    JSObject()
-                        .put("success", false)
-                        .put("applied", false)
-                        .put("scope", "web_audio_limiter")
-                        .put("note", "Native session-0 limiter is not authoritative; AudioDspEngine owns the processed-monitor limiter")
-                )
-                return
-            } catch (e: Exception) {
-                Log.w(TAG, "Limiter configuration warning: ${e.message}")
-            }
+        // The real limiter is the Web Audio DynamicsCompressorNode in the
+        // processed-monitor graph. Keep the native session-0 limiter out of path.
+        try {
+            dynamicsProcessing?.enabled = false
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to keep native limiter disabled: ${e.message}")
         }
         call.resolve(
             JSObject()
                 .put("success", false)
                 .put("applied", false)
-                .put("note", "Native DynamicsProcessing limiter unavailable; no native limiter change was applied")
+                .put("scope", "web_audio_limiter")
+                .put("note", "Native limiter intentionally disabled; AudioDspEngine applies the processed-monitor limiter")
         )
     }
 
@@ -951,7 +904,13 @@ class AudioDspPlugin : Plugin() {
                 val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Live Studio Output"
                 val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "Mixer-360 DSP Stream"
                 val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "Hardware Mastering"
-                val appName = activeController.packageName
+                val packageName = activeController.packageName
+                val appName = try {
+                    val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
+                    context.packageManager.getApplicationLabel(appInfo).toString()
+                } catch (_: Exception) {
+                    packageName
+                }
 
                 ret.put("title", title)
                 ret.put("artist", artist)
