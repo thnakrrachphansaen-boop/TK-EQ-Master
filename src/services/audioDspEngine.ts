@@ -765,6 +765,7 @@ export class AudioDspEngine {
     eq35: 100,
     eq45: 100,
     eq60: 100,
+    eq100: 100,
     param: 100,
     xover: 100
   };
@@ -792,7 +793,7 @@ export class AudioDspEngine {
     let scale = Math.max(0, Math.min(1, graphicPct / 100));
     const modeChannel: Record<string, string> = {
       'EQ 5': 'eq5', 'EQ 10': 'eq10', 'EQ 15': 'eq15',
-      'EQ 31': 'eq31', 'EQ 35': 'eq35', 'EQ 45': 'eq45', 'EQ 60': 'eq60'
+      'EQ 31': 'eq31', 'EQ 35': 'eq35', 'EQ 45': 'eq45', 'EQ 60': 'eq60', 'EQ 100': 'eq100'
     };
     const selectedChannel = modeChannel[this.storedEqBandMode];
     if (selectedChannel) {
