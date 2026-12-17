@@ -420,7 +420,20 @@ class AudioDspPlugin : Plugin() {
                         kotlin.math.abs(actual.threshold - expected.threshold) < 0.1f &&
                         kotlin.math.abs(actual.ratio - expected.ratio) < 0.01f &&
                         kotlin.math.abs(actual.attackTime - expected.attackTime) < 0.1f &&
-                        kotlin.math.abs(actual.releaseTime - expected.releaseTime) < 0.1f
+                        kotlin.math.abs(actual.releaseTime - expected.releaseTime) < 0.1f &&
+                        kotlin.math.abs(actual.kneeWidth - expected.kneeWidth) < 0.1f &&
+                        kotlin.math.abs(actual.postGain - expected.postGain) < 0.1f
+                }
+            }
+
+            if (!verified) {
+                nativeMbcEnabled = false
+                effect.enabled = false
+                for (channel in 0 until channels) {
+                    val disabledStage = DynamicsProcessing.Mbc(
+                        effect.getMbcByChannelIndex(channel)
+                    ).apply { setEnabled(false) }
+                    effect.setMbcByChannelIndex(channel, disabledStage)
                 }
             }
 
