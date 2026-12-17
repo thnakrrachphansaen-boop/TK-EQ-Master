@@ -116,7 +116,7 @@ function loadPersistedAppState(): Partial<PersistedAppState> {
         : undefined;
     const sanitizeMbcBands = (arr: unknown): MbcBandConfig[] | undefined => {
       if (!Array.isArray(arr) || arr.length !== 10) return undefined;
-      return arr.map((raw, index) => {
+      const sanitized = arr.map((raw, index) => {
         const value = raw && typeof raw === 'object' ? raw as Partial<MbcBandConfig> : {};
         const fallback = DEFAULT_MBC_BANDS[index];
         return {
@@ -131,6 +131,9 @@ function loadPersistedAppState(): Partial<PersistedAppState> {
           makeupGainDb: clampNum(value.makeupGainDb, -24, 24, fallback.makeupGainDb)
         };
       });
+      return sanitized.every((band, index) => index === 0 || band.cutoffHz > sanitized[index - 1].cutoffHz)
+        ? sanitized
+        : undefined;
     };
 
     return {
@@ -523,11 +526,10 @@ export default function App() {
       engine.setChannelVolume('L', st.lVol);
       engine.setChannelVolume('R', st.rVol);
       st.paramPoints.forEach((p, idx) => engine.updateParamPoint(idx, p));
-      engine.setMbcEnabled(st.mbcEnabled);
-      if (st.mbcBands) engine.setMbcBands(st.mbcBands);
+      engine.setMbcBands(restoredBands);
       engine.setMbcEnabled(restoredMbcEnabled);
-      if (mbcProcessorMode === 'NATIVE_SESSION_0' && st.mbcBands) {
-        void AudioDspPlugin.setNativeMbc({ enabled: restoredMbcEnabled, bands: st.mbcBands });
+      if (mbcProcessorMode === 'NATIVE_SESSION_0') {
+        void AudioDspPlugin.setNativeMbc({ enabled: restoredMbcEnabled, bands: restoredBands });
       }
       engine.setLimiterEnabled(st.limiterEnabled);
       engine.setCrossover(st.crossoverFreq, crossoverActive ? 'LOWPASS' : 'BYPASS');
@@ -549,7 +551,7 @@ export default function App() {
         strength: (st.bassBoostGain / 12) * 1000
       });
     },
-    [engine, crossoverActive]
+    [engine, crossoverActive, mbcBands, mbcProcessorMode, crossoverValidation]
   );
 
   const handleUndo = () => {
@@ -1600,7 +1602,7 @@ export default function App() {
 
     // 5. Apply ten independent MBC bands. Legacy presets are expanded to ten
     // independent compressor configs; no broadband compressor receives these values.
-    const nextMbcBands = preset.dynamics.bands?.length === 10
+    const candidateMbcBands = preset.dynamics.bands?.length === 10
       ? cloneMbcBands(preset.dynamics.bands)
       : DEFAULT_MBC_BANDS.map((band) => ({
           ...band,
@@ -1610,6 +1612,14 @@ export default function App() {
           attackMs: preset.dynamics.attackMs,
           releaseMs: preset.dynamics.releaseMs ?? 250
         }));
+    const candidateValid = candidateMbcBands.length === 10 &&
+      candidateMbcBands.every((band, index) =>
+        band.cutoffHz > 0 &&
+        (index === 0 || band.cutoffHz > candidateMbcBands[index - 1].cutoffHz) &&
+        band.cutoffHz < engine.getSampleRate() / 2
+      );
+    const nextMbcBands = candidateValid ? candidateMbcBands : cloneMbcBands(DEFAULT_MBC_BANDS);
+    if (!candidateValid) showAppToast('Preset มีค่า MBC/Crossover ไม่ถูกต้อง จึงใช้ค่าเริ่มต้นที่ปลอดภัย');
     const crossoverChanged = nextMbcBands.some((band, index) => band.cutoffHz !== mbcBands[index]?.cutoffHz);
     if (crossoverChanged) setCrossoverValidation(null);
     const applyMbcEnabled = preset.dynamics.mbcEnabled &&
