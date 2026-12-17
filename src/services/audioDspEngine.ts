@@ -10,6 +10,8 @@ import {
   SystemCaptureStatus,
   InputMeterLevels
 } from '../types/dsp';
+import { MbcBandConfig, MbcProcessorMode, DEFAULT_MBC_BANDS, cloneMbcBands } from '../types/mbc';
+import { Mbc10BandProcessor } from './mbc10BandProcessor';
 
 export const ISO_FREQUENCIES_30 = [
   25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200,
@@ -54,7 +56,9 @@ export class AudioDspEngine {
   private paramFilters: BiquadFilterNode[] = [];
 
   // Dynamics & Limiter
-  private compressorNode: DynamicsCompressorNode | null = null;
+  private mbcProcessor: Mbc10BandProcessor | null = null;
+  private storedMbcBands: MbcBandConfig[] = cloneMbcBands();
+  private mbcProcessorMode: MbcProcessorMode = 'APP_DSP';
   private makeupGainNode: GainNode | null = null;
   private limiterNode: DynamicsCompressorNode | null = null;
   private mbcEnabled = false;
@@ -434,13 +438,9 @@ export class AudioDspEngine {
       prevParam = pf;
     }
 
-    // 7. Multi-band Dynamics Compressor
-    this.compressorNode = this.ctx.createDynamicsCompressor();
-    this.compressorNode.threshold.value = this.storedCompThreshold;
-    this.compressorNode.knee.value = this.storedCompKnee;
-    this.compressorNode.ratio.value = this.mbcEnabled ? this.storedCompRatio : 1.0;
-    this.compressorNode.attack.value = this.storedCompAttackMs / 1000;
-    this.compressorNode.release.value = 0.25;
+    // 7. True 10-band LR4 MBC. Each band owns an independent compressor and GR meter.
+    // The existing Makeup -> Stereo Width -> FX -> Limiter chain remains unchanged.
+    this.mbcProcessor = new Mbc10BandProcessor(this.ctx, this.storedMbcBands);
 
     // 8. Automatic Makeup / Headroom Compensation Gain
     this.makeupGainNode = this.ctx.createGain();
@@ -598,8 +598,9 @@ export class AudioDspEngine {
     this.superDspLowShelf!.connect(this.superDspPresenceFilter!);
     this.superDspPresenceFilter!.connect(this.superDspAirShelf!);
     this.superDspAirShelf!.connect(this.crossoverFilter);
-    this.crossoverFilter.connect(this.compressorNode);
-    this.compressorNode.connect(this.makeupGainNode);
+    if (!this.mbcProcessor) throw new Error('MBC processor was not initialized');
+    this.crossoverFilter.connect(this.mbcProcessor.input);
+    this.mbcProcessor.output.connect(this.makeupGainNode);
 
     // Connect MakeupGain -> M/S Stereo Width Matrix
     this.makeupGainNode.connect(this.widthSplitter);
@@ -1037,7 +1038,7 @@ export class AudioDspEngine {
     if (this.superDspLowShelf) this.superDspLowShelf.gain.setTargetAtTime(0, now, 0.015);
     if (this.superDspPresenceFilter) this.superDspPresenceFilter.gain.setTargetAtTime(0, now, 0.015);
     if (this.superDspAirShelf) this.superDspAirShelf.gain.setTargetAtTime(0, now, 0.015);
-    if (this.compressorNode) this.compressorNode.ratio.setTargetAtTime(1.0, now, 0.015);
+    this.mbcProcessor?.setEnabled(false);
     if (this.limiterNode) this.limiterNode.ratio.setTargetAtTime(1.0, now, 0.015);
     if (this.makeupGainNode) this.makeupGainNode.gain.setTargetAtTime(1.0, now, 0.015);
     this.applyStereoWidthGains(100);
@@ -1084,11 +1085,6 @@ export class AudioDspEngine {
         netMakeupDb -= Math.min(2.5, (stackedLowDb - 9.0) * 0.22);
       }
 
-      // Compensate compressor gain reduction gently so MBC never drops overall volume
-      if (this.mbcEnabled && this.storedCompRatio > 1.2 && this.storedCompThreshold < -6) {
-        const compEst = Math.min(2.5, Math.max(0, (-6 - this.storedCompThreshold) * 0.1 * (1 - 1 / this.storedCompRatio)));
-        netMakeupDb += compEst;
-      }
     }
 
     const clampedDb = Math.max(-4.5, Math.min(4.0, netMakeupDb));
@@ -1177,12 +1173,10 @@ export class AudioDspEngine {
       );
     }
     this.applySuperDspNodes();
-    if (this.compressorNode) {
-      this.compressorNode.threshold.setTargetAtTime(this.storedCompThreshold, now, 0.015);
-      this.compressorNode.knee.setTargetAtTime(this.storedCompKnee, now, 0.015);
-      this.compressorNode.attack.setTargetAtTime(this.storedCompAttackMs / 1000, now, 0.015);
-      this.compressorNode.ratio.setTargetAtTime(this.mbcEnabled ? this.storedCompRatio : 1.0, now, 0.015);
-    }
+    this.mbcProcessor?.setBands(this.storedMbcBands);
+    this.mbcProcessor?.setEnabled(
+      this.mbcEnabled && this.mbcProcessorMode === 'APP_DSP' && this.masterDspOn && this.abCompareMode === 'A'
+    );
     if (this.limiterNode) {
       this.limiterNode.ratio.setTargetAtTime(this.limiterEnabled ? 6.0 : 1.0, now, 0.015);
     }
@@ -1213,6 +1207,7 @@ export class AudioDspEngine {
     rVol: number;
     paramPoints: ParametricPoint[];
     mbcEnabled: boolean;
+    mbcBands?: MbcBandConfig[];
     limiterEnabled: boolean;
     autoMakeupEnabled: boolean;
     headroomTrimDb: number;
@@ -1251,6 +1246,7 @@ export class AudioDspEngine {
     this.storedRVol = state.rVol;
     this.storedParamPoints = state.paramPoints.map((p) => ({ ...p }));
     this.mbcEnabled = state.mbcEnabled;
+    if (state.mbcBands) this.storedMbcBands = cloneMbcBands(state.mbcBands);
     this.limiterEnabled = state.limiterEnabled;
     this.autoMakeupEnabled = state.autoMakeupEnabled;
     this.headroomTrimDb = state.headroomTrimDb;
@@ -1444,30 +1440,62 @@ export class AudioDspEngine {
     this.applyParamNode(index, point);
   }
 
-  // Dynamics Compressor controls
-  public updateDynamics(threshold: number, ratio: number, knee: number, attackMs: number): void {
+  // Legacy preset adapter: older presets expose one dynamics profile. Apply it to
+  // ten separate compressors, while new presets store independent per-band values.
+  public updateDynamics(threshold: number, ratio: number, knee: number, attackMs: number, releaseMs = 250): void {
     this.storedCompThreshold = threshold;
     this.storedCompRatio = ratio;
     this.storedCompKnee = knee;
     this.storedCompAttackMs = attackMs;
-    if (!this.ctx || !this.compressorNode) return;
-    this.compressorNode.threshold.setTargetAtTime(threshold, this.ctx.currentTime, 0.02);
-    this.compressorNode.ratio.setTargetAtTime(
-      this.mbcEnabled && this.masterDspOn && this.abCompareMode === 'A' ? ratio : 1.0,
-      this.ctx.currentTime,
-      0.02
+    this.setMbcBands(this.storedMbcBands.map((band) => ({
+      ...band,
+      thresholdDb: threshold,
+      ratio,
+      kneeDb: knee,
+      attackMs,
+      releaseMs
+    })));
+  }
+
+  public setMbcBands(bands: MbcBandConfig[]): void {
+    this.storedMbcBands = cloneMbcBands(bands);
+    this.mbcProcessor?.setBands(this.storedMbcBands);
+    this.notifyStateChange();
+  }
+
+  public updateMbcBand(index: number, patch: Partial<MbcBandConfig>): MbcBandConfig[] {
+    if (index < 0 || index >= 10) throw new Error('Invalid MBC band index');
+    const next = this.storedMbcBands.map((band, i) => i === index ? { ...band, ...patch } : band);
+    this.setMbcBands(next);
+    return this.getMbcBands();
+  }
+
+  public getMbcBands(): MbcBandConfig[] {
+    return cloneMbcBands(this.storedMbcBands);
+  }
+
+  public getMbcGainReduction(): number[] {
+    return this.mbcProcessor?.getMeters().map((meter) => meter.gainReductionDb) ?? [];
+  }
+
+  public async validateMbcCrossover(): Promise<Awaited<ReturnType<Mbc10BandProcessor['validateCrossover']>> | null> {
+    if (!this.mbcProcessor) return null;
+    return this.mbcProcessor.validateCrossover();
+  }
+
+  public setMbcProcessorMode(mode: MbcProcessorMode): void {
+    this.mbcProcessorMode = mode;
+    this.mbcProcessor?.setEnabled(
+      this.mbcEnabled && mode === 'APP_DSP' && this.masterDspOn && this.abCompareMode === 'A'
     );
-    this.compressorNode.knee.setTargetAtTime(knee, this.ctx.currentTime, 0.02);
-    this.compressorNode.attack.setTargetAtTime(attackMs / 1000, this.ctx.currentTime, 0.02);
-    this.updateAutoMakeupGain();
+    this.notifyStateChange();
   }
 
   public setMbcEnabled(enabled: boolean): void {
     this.mbcEnabled = enabled;
-    if (this.compressorNode && this.ctx) {
-      const targetRatio = enabled && this.masterDspOn && this.abCompareMode === 'A' ? this.storedCompRatio : 1.0;
-      this.compressorNode.ratio.setTargetAtTime(targetRatio, this.ctx.currentTime, 0.02);
-    }
+    this.mbcProcessor?.setEnabled(
+      enabled && this.mbcProcessorMode === 'APP_DSP' && this.masterDspOn && this.abCompareMode === 'A'
+    );
     this.updateAutoMakeupGain();
   }
 
@@ -2144,8 +2172,8 @@ export class AudioDspEngine {
       : 0;
 
     const limiterReductionDb = this.limiterNode ? Number(this.limiterNode.reduction.toFixed(1)) : 0;
-    const compressorReductionDb = this.compressorNode
-      ? Number(this.compressorNode.reduction.toFixed(1))
+    const compressorReductionDb = this.mbcProcessor
+      ? Number(this.mbcProcessor.getMeters().reduce((most, meter) => Math.min(most, meter.gainReductionDb), 0).toFixed(1))
       : 0;
     const clippingDetected = Date.now() - this.lastClipTimestamp < 2500 || this.latestPeakDb >= -0.2;
     const peakHeadroomDb = Number(Math.max(0, -this.latestPeakDb).toFixed(1));
