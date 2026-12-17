@@ -774,15 +774,31 @@ export class AudioDspEngine {
     return this.storedChannelMutes[id] !== true;
   }
 
+  // EQ 5/10/15/30/31/35/45/60/100 are alternative views of the same
+  // graphic-EQ bank, not serial processors. Apply only the selected view's
+  // channel send together with the master Graphic EQ send.
+  private storedEqBandMode = 'EQ 30';
+
+  public setEqBandMode(mode: string): void {
+    this.storedEqBandMode = mode;
+    if (this.ctx && this.masterDspOn && this.abCompareMode === 'A') {
+      this.restoreActiveTuning();
+    }
+  }
+
   private getEffectiveGraphicScale(): number {
-    const keys = ['graphic', 'eq5', 'eq10', 'eq15', 'eq31', 'eq35', 'eq45', 'eq60'];
-    let scale = 1.0;
-    for (const key of keys) {
-      if (!this.isChannelActive(key)) return 0;
-      const pct = this.storedChannelSends[key];
-      if (typeof pct === 'number') {
-        scale *= Math.max(0, Math.min(1, pct / 100));
-      }
+    if (!this.isChannelActive('graphic')) return 0;
+    const graphicPct = this.storedChannelSends.graphic ?? 100;
+    let scale = Math.max(0, Math.min(1, graphicPct / 100));
+    const modeChannel: Record<string, string> = {
+      'EQ 5': 'eq5', 'EQ 10': 'eq10', 'EQ 15': 'eq15',
+      'EQ 31': 'eq31', 'EQ 35': 'eq35', 'EQ 45': 'eq45', 'EQ 60': 'eq60'
+    };
+    const selectedChannel = modeChannel[this.storedEqBandMode];
+    if (selectedChannel) {
+      if (!this.isChannelActive(selectedChannel)) return 0;
+      const selectedPct = this.storedChannelSends[selectedChannel] ?? 100;
+      scale *= Math.max(0, Math.min(1, selectedPct / 100));
     }
     return scale;
   }
@@ -1492,7 +1508,7 @@ export class AudioDspEngine {
     this.storedBassBoostEnabled = enabled;
     if (this.bassBoostFilter && this.ctx) {
       this.bassBoostFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.02);
-      const effectiveGain = this.masterDspOn && this.abCompareMode === 'A' && enabled ? gainDb : 0;
+      const effectiveGain = this.masterDspOn && this.abCompareMode === 'A' && enabled && this.isChannelActive('bass') ? gainDb : 0;
       this.bassBoostFilter.gain.setTargetAtTime(effectiveGain, this.ctx.currentTime, 0.02);
     }
     this.updateAutoMakeupGain();
