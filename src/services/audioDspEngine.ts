@@ -162,6 +162,7 @@ export class AudioDspEngine {
   private micStream: MediaStream | null = null;
   private micSource: MediaStreamAudioSourceNode | null = null;
   private micGainNode: GainNode | null = null;
+  private micRequestGeneration = 0;
   private storedMicLevelDb = -18.0;
   private storedMicMuted = false;
 
@@ -1598,6 +1599,7 @@ export class AudioDspEngine {
   // Connect Audio File (MP3 / WAV) reusing existing MediaElementAudioSourceNode when possible
   public async playAudioFile(file: File): Promise<void> {
     await this.initContext();
+    this.releaseMicrophoneInput();
     this.stopSynth();
     this.stopLineIn();
     await this.stopSystemCapture();
@@ -1639,6 +1641,7 @@ export class AudioDspEngine {
 
   public async playTestTone(type: 'sub_sweep' | 'sub_40hz' | 'groove' | 'kick_808' | 'edm'): Promise<void> {
     await this.initContext();
+    this.releaseMicrophoneInput();
     this.stopSynth();
     this.stopLineIn();
     await this.stopSystemCapture();
@@ -1808,6 +1811,7 @@ export class AudioDspEngine {
 
 
   public stopAudio(): void {
+    this.releaseMicrophoneInput();
     if (this.audioElement) {
       this.audioElement.pause();
     }
@@ -1816,6 +1820,7 @@ export class AudioDspEngine {
   }
 
   public pauseAudio(): void {
+    this.releaseMicrophoneInput();
     if (this.audioElement && !this.audioElement.paused) {
       this.audioElement.pause();
     }
@@ -2246,42 +2251,58 @@ export class AudioDspEngine {
     return this.getDiagnostics();
   }
 
-  // Request Microphone Input for acoustic analysis & adjustable live MIC LEVEL preamp
+  // Disconnect and release every microphone resource. A generation token also
+  // prevents a pending permission request from re-opening the mic after playback starts.
+  private releaseMicrophoneInput(): void {
+    this.micRequestGeneration++;
+    const stream = this.micStream;
+    this.micStream = null;
+    if (stream) {
+      stream.getTracks().forEach((track) => {
+        try { track.stop(); } catch { /* Ignore an already-ended track */ }
+      });
+    }
+    try { this.micSource?.disconnect(); } catch { /* Ignore a disconnected node */ }
+    this.micSource = null;
+    try { this.micGainNode?.disconnect(); } catch { /* Ignore a disconnected node */ }
+    this.micGainNode = null;
+    this.lastAudioError = null;
+    this.notifyStateChange();
+  }
+
+  // Request Microphone Input for acoustic analysis & adjustable live MIC LEVEL preamp.
+  // The microphone is a live audio source, not a passive meter: it is connected to
+  // the main splitter and must be stopped before local playback to avoid noise/feedback.
   public async toggleMicrophone(): Promise<boolean> {
     await this.initContext();
     if (this.micStream) {
-      this.micStream.getTracks().forEach((t) => t.stop());
-      this.micStream = null;
-      if (this.micSource) {
-        this.micSource.disconnect();
-        this.micSource = null;
-      }
-      if (this.micGainNode) {
-        this.micGainNode.disconnect();
-        this.micGainNode = null;
-      }
-      this.lastAudioError = null;
-      this.notifyStateChange();
+      this.releaseMicrophoneInput();
       return false;
-    } else {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        this.micStream = stream;
-        this.micSource = this.ctx!.createMediaStreamSource(stream);
-        this.micGainNode = this.ctx!.createGain();
-        const linear = this.storedMicMuted ? 0 : Math.pow(10, this.storedMicLevelDb / 20);
-        this.micGainNode.gain.setValueAtTime(linear, this.ctx!.currentTime);
-        this.micSource.connect(this.micGainNode);
-        this.micGainNode.connect(this.splitter!);
-        this.lastAudioError = null;
-        this.notifyStateChange();
-        return true;
-      } catch (err) {
-        console.error('Microphone permission denied or unavailable:', err);
-        this.lastAudioError = 'mic_permission_denied';
-        this.notifyStateChange();
+    }
+
+    const requestGeneration = ++this.micRequestGeneration;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (requestGeneration !== this.micRequestGeneration) {
+        stream.getTracks().forEach((track) => track.stop());
         return false;
       }
+      this.micStream = stream;
+      this.micSource = this.ctx!.createMediaStreamSource(stream);
+      this.micGainNode = this.ctx!.createGain();
+      const linear = this.storedMicMuted ? 0 : Math.pow(10, this.storedMicLevelDb / 20);
+      this.micGainNode.gain.setValueAtTime(linear, this.ctx!.currentTime);
+      this.micSource.connect(this.micGainNode);
+      this.micGainNode.connect(this.splitter!);
+      this.lastAudioError = null;
+      this.notifyStateChange();
+      return true;
+    } catch (err) {
+      if (requestGeneration !== this.micRequestGeneration) return false;
+      console.error('Microphone permission denied or unavailable:', err);
+      this.lastAudioError = 'mic_permission_denied';
+      this.notifyStateChange();
+      return false;
     }
   }
 
