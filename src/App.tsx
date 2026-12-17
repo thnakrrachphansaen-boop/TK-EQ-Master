@@ -30,7 +30,7 @@ import { PresetQrModal } from './components/presets/PresetQrModal';
 import { SignalVuView } from './components/signal/SignalVuView';
 import { CrossoverView } from './components/xover/CrossoverView';
 import { SubLabView } from './components/sublab/SubLabView';
-import { ExtIoView } from './components/extio/ExtIoView';
+import { RoutingView } from './components/routing/RoutingView';
 import { RtaSpeed } from './utils/rtaAnalyzer';
 import { getTranslation, LanguageCode } from './i18n/translations';
 import { DecodedDspConfig, decodeSharedDspInput } from './utils/presetShareCodec';
@@ -81,14 +81,18 @@ interface PersistedAppState {
   echoDelay: number;
   echoFeedback: number;
   fxMix: number;
+  superDspOn: boolean;
+  micLevelDb: number;
+  channelSends: Record<string, number>;
+  channelMutes: Record<string, boolean>;
 }
 
 const VALID_TABS: ConsoleTab[] = [
   'MIXER', 'EQ 30', 'PARAM', 'CONSOLE', 'PRESETS', 'FX / DSP',
-  'DYNAMICS', 'SPATIAL', 'VU / SIGNAL', 'XOVER', 'SUB LAB', 'EXT / IO'
+  'DYNAMICS', 'SPATIAL', 'VU / SIGNAL', 'XOVER', 'SUB LAB', 'ROUTING'
 ];
 
-const VALID_BAND_MODES: BandMode[] = ['EQ 5', 'EQ 10', 'EQ 15', 'EQ 30', 'EQ 31', 'EQ 45'];
+const VALID_BAND_MODES: BandMode[] = ['EQ 5', 'EQ 10', 'EQ 15', 'EQ 30', 'EQ 31', 'EQ 35', 'EQ 45', 'EQ 60', 'EQ 100'];
 
 function clampNum(v: unknown, min: number, max: number, fallback: number): number {
   const n = typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -152,7 +156,17 @@ function loadPersistedAppState(): Partial<PersistedAppState> {
       reverbTime: typeof parsed.reverbTime === 'number' ? clampNum(parsed.reverbTime, 0.2, 8, 1.2) : undefined,
       echoDelay: typeof parsed.echoDelay === 'number' ? clampNum(parsed.echoDelay, 50, 800, 120) : undefined,
       echoFeedback: typeof parsed.echoFeedback === 'number' ? clampNum(parsed.echoFeedback, 0, 80, 20) : undefined,
-      fxMix: typeof parsed.fxMix === 'number' ? clampNum(parsed.fxMix, 0, 100, 28) : undefined
+      fxMix: typeof parsed.fxMix === 'number' ? clampNum(parsed.fxMix, 0, 100, 28) : undefined,
+      superDspOn: typeof parsed.superDspOn === 'boolean' ? parsed.superDspOn : undefined,
+      micLevelDb: typeof parsed.micLevelDb === 'number' ? clampNum(parsed.micLevelDb, -36, 12, -18) : undefined,
+      channelSends:
+        parsed.channelSends && typeof parsed.channelSends === 'object'
+          ? (parsed.channelSends as Record<string, number>)
+          : undefined,
+      channelMutes:
+        parsed.channelMutes && typeof parsed.channelMutes === 'object'
+          ? (parsed.channelMutes as Record<string, boolean>)
+          : undefined
     };
   } catch {
     return {};
@@ -196,6 +210,7 @@ export default function App() {
   }, []);
 
   const [masterDspOn, setMasterDspOn] = useState<boolean>(() => savedInit.masterDspOn ?? true);
+  const [superDspOn, setSuperDspOn] = useState<boolean>(() => savedInit.superDspOn ?? false);
   const [linkLR, setLinkLR] = useState<boolean>(() => savedInit.linkLR ?? true);
   const [eqBandMode, setEqBandMode] = useState<BandMode>(() => savedInit.eqBandMode ?? 'EQ 30');
   const [eqFineTune, setEqFineTune] = useState<boolean>(() => savedInit.eqFineTune ?? false);
@@ -292,6 +307,25 @@ export default function App() {
   const [echoDelay, setEchoDelay] = useState<number>(() => savedInit.echoDelay ?? 120);
   const [echoFeedback, setEchoFeedback] = useState<number>(() => savedInit.echoFeedback ?? 20);
   const [fxMix, setFxMix] = useState<number>(() => savedInit.fxMix ?? 28);
+  const [micLevelDb, setMicLevelDb] = useState<number>(() => savedInit.micLevelDb ?? -18);
+  const [channelSends, setChannelSends] = useState<Record<string, number>>(
+    () =>
+      savedInit.channelSends ?? {
+        graphic: 100,
+        eq5: 100,
+        eq10: 100,
+        eq15: 100,
+        eq31: 100,
+        eq35: 100,
+        eq45: 100,
+        eq60: 100,
+        param: 100,
+        xover: 100
+      }
+  );
+  const [channelMutes, setChannelMutes] = useState<Record<string, boolean>>(
+    () => savedInit.channelMutes ?? {}
+  );
 
   // Presets Bank initialized with BUILTIN_PRESETS + persisted user custom presets below
   const [presets, setPresets] = useState<AudioPreset[]>(() => {
@@ -332,7 +366,12 @@ export default function App() {
     lowTrimDb,
     midTrimDb,
     highTrimDb,
-    stereoWidth
+    stereoWidth,
+    superDspOn,
+    micLevelDb,
+    fxMixPct: fxMix,
+    channelSends,
+    channelMutes
   };
 
   const { canUndo, canRedo, undo, redo, recordSnapshot } = useConsoleHistory(initialHistoryState);
@@ -357,7 +396,12 @@ export default function App() {
       lowTrimDb,
       midTrimDb,
       highTrimDb,
-      stereoWidth
+      stereoWidth,
+      superDspOn,
+      micLevelDb,
+      fxMixPct: fxMix,
+      channelSends: { ...channelSends },
+      channelMutes: { ...channelMutes }
     };
   }, [
     bandsL,
@@ -377,7 +421,12 @@ export default function App() {
     lowTrimDb,
     midTrimDb,
     highTrimDb,
-    stereoWidth
+    stereoWidth,
+    superDspOn,
+    micLevelDb,
+    fxMix,
+    channelSends,
+    channelMutes
   ]);
 
   // Apply restored snapshot from Undo/Redo into UI and AudioDsp engine
@@ -401,6 +450,29 @@ export default function App() {
       setMidTrimDb(st.midTrimDb);
       setHighTrimDb(st.highTrimDb);
       setStereoWidth(st.stereoWidth);
+      if (typeof st.superDspOn === 'boolean') {
+        setSuperDspOn(st.superDspOn);
+        engine.setSuperDsp(st.superDspOn);
+      }
+      if (typeof st.micLevelDb === 'number') {
+        setMicLevelDb(st.micLevelDb);
+        engine.setMicLevel(st.micLevelDb, st.channelMutes?.mic_level !== true);
+      }
+      if (typeof st.fxMixPct === 'number') {
+        setFxMix(st.fxMixPct);
+      }
+      if (st.channelSends) {
+        setChannelSends({ ...st.channelSends });
+        Object.entries(st.channelSends).forEach(([id, pct]) => {
+          engine.setChannelSend(id, pct, st.channelMutes?.[id] !== true);
+        });
+      }
+      if (st.channelMutes) {
+        setChannelMutes({ ...st.channelMutes });
+        Object.entries(st.channelMutes).forEach(([id, muted]) => {
+          engine.setChannelMute(id, muted);
+        });
+      }
 
       // Push restored values to AudioDsp engine immediately
       st.bandsL.forEach((g, idx) => engine.setBandGain('L', idx, g));
@@ -599,7 +671,11 @@ export default function App() {
       fxReverbTime: reverbTime,
       fxEchoDelayMs: echoDelay,
       fxEchoFeedbackPct: echoFeedback,
-      fxMixPct: fxMix
+      fxMixPct: fxMix,
+      superDspOn,
+      micLevelDb,
+      channelSends,
+      channelMutes
     });
 
     AudioDspPlugin.setMasterDsp({ enabled: masterDspOn });
@@ -668,7 +744,11 @@ export default function App() {
     reverbTime,
     echoDelay,
     echoFeedback,
-    fxMix
+    fxMix,
+    superDspOn,
+    micLevelDb,
+    channelSends,
+    channelMutes
   };
   latestPersistedStateRef.current = currentPersistedPayload;
 
@@ -723,7 +803,11 @@ export default function App() {
     reverbTime,
     echoDelay,
     echoFeedback,
-    fxMix
+    fxMix,
+    superDspOn,
+    micLevelDb,
+    channelSends,
+    channelMutes
   ]);
 
   // Automatic AudioContext & DSP recovery on focus return, background resume, or screen unlock + flush persistence
@@ -744,11 +828,15 @@ export default function App() {
         flushPersistedState();
         return;
       }
-      void engine.ensureResumed().then(refreshDiagnostics);
+      void engine.ensureResumed().then(() => {
+        void engine.tryAutoResumeSystemCapture().finally(refreshDiagnostics);
+      });
     };
 
     const handleForceResume = () => {
-      void engine.ensureResumed().then(refreshDiagnostics);
+      void engine.ensureResumed().then(() => {
+        void engine.tryAutoResumeSystemCapture().finally(refreshDiagnostics);
+      });
     };
 
     document.addEventListener('visibilitychange', handleVisibilityOrResume);
@@ -909,6 +997,16 @@ export default function App() {
     recordSnapshot(getCurrentStateSnapshot(), true);
   }, [engine, getCurrentStateSnapshot, recordSnapshot]);
 
+  // SUPER DSP Harmonic / Air Contour Toggle
+  const handleToggleSuperDsp = useCallback(() => {
+    setSuperDspOn((prev) => {
+      const nextVal = !prev;
+      engine.setSuperDsp(nextVal);
+      recordSnapshot({ ...getCurrentStateSnapshot(), superDspOn: nextVal }, true);
+      return nextVal;
+    });
+  }, [engine, getCurrentStateSnapshot, recordSnapshot]);
+
   // Band Gain Change
   const handleBandGainChange = (channel: 'L' | 'R' | 'BOTH', index: number, value: number) => {
     let nextBandsL = bandsL;
@@ -933,6 +1031,50 @@ export default function App() {
     engine.syncStoredTuning(nextBandsL, nextBandsR, bassBoostGain, bassBoostEnabled);
 
     // Debounced history record
+    recordSnapshot(
+      {
+        ...getCurrentStateSnapshot(),
+        bandsL: nextBandsL,
+        bandsR: nextBandsR
+      },
+      false
+    );
+  };
+
+  // Batch Band Gain Change (used by interpolated multi-band modes like EQ 31..EQ 100)
+  const handleBatchBandGainChange = (
+    channel: 'L' | 'R' | 'BOTH',
+    updates: Array<{ index: number; value: number }>
+  ) => {
+    let nextBandsL = bandsL;
+    let nextBandsR = bandsR;
+
+    if (channel === 'L' || channel === 'BOTH') {
+      nextBandsL = [...bandsL];
+      updates.forEach(({ index, value }) => {
+        if (index >= 0 && index < nextBandsL.length) {
+          nextBandsL[index] = value;
+        }
+      });
+      setBandsL(nextBandsL);
+      engine.setAllBands('L', nextBandsL);
+      AudioDspPlugin.setAllBands({ channel: 'L', gains: nextBandsL });
+    }
+
+    if (channel === 'R' || channel === 'BOTH') {
+      nextBandsR = [...bandsR];
+      updates.forEach(({ index, value }) => {
+        if (index >= 0 && index < nextBandsR.length) {
+          nextBandsR[index] = value;
+        }
+      });
+      setBandsR(nextBandsR);
+      engine.setAllBands('R', nextBandsR);
+      AudioDspPlugin.setAllBands({ channel: 'R', gains: nextBandsR });
+    }
+
+    engine.syncStoredTuning(nextBandsL, nextBandsR, bassBoostGain, bassBoostEnabled);
+
     recordSnapshot(
       {
         ...getCurrentStateSnapshot(),
@@ -1125,39 +1267,71 @@ export default function App() {
 
   const handleToggleFx = () => {
     void engine.initContext();
-    setFxEnabled((prev) => !prev);
+    const nextEnabled = !fxEnabled;
+    setFxEnabled(nextEnabled);
+    engine.setFxState({
+      enabled: nextEnabled,
+      virtualizerEnabled,
+      preset: fxPreset,
+      reverbTime,
+      echoDelayMs: echoDelay,
+      echoFeedbackPct: echoFeedback,
+      fxMixPct: fxMix
+    });
   };
 
   const handleToggleVirtualizer = () => {
     void engine.initContext();
-    setVirtualizerEnabled((prev) => !prev);
+    const nextVirt = !virtualizerEnabled;
+    setVirtualizerEnabled(nextVirt);
+    engine.setFxState({
+      enabled: fxEnabled,
+      virtualizerEnabled: nextVirt,
+      preset: fxPreset,
+      reverbTime,
+      echoDelayMs: echoDelay,
+      echoFeedbackPct: echoFeedback,
+      fxMixPct: fxMix
+    });
   };
 
   const handleSelectFxPreset = (preset: 'STUDIO' | 'CLUB_DELAY' | 'STADIUM_REVERB' | 'VOCAL_AIR') => {
     void engine.initContext();
+    let nextRev = 1.2;
+    let nextDelay = 120;
+    let nextFb = 20;
+    let nextMix = 26;
+    if (preset === 'CLUB_DELAY') {
+      nextRev = 2.0;
+      nextDelay = 320;
+      nextFb = 45;
+      nextMix = 40;
+    } else if (preset === 'STADIUM_REVERB') {
+      nextRev = 4.2;
+      nextDelay = 450;
+      nextFb = 30;
+      nextMix = 46;
+    } else if (preset === 'VOCAL_AIR') {
+      nextRev = 1.8;
+      nextDelay = 180;
+      nextFb = 15;
+      nextMix = 28;
+    }
     setFxPreset(preset);
     setFxEnabled(true);
-    if (preset === 'STUDIO') {
-      setReverbTime(1.2);
-      setEchoDelay(120);
-      setEchoFeedback(20);
-      setFxMix(26);
-    } else if (preset === 'CLUB_DELAY') {
-      setReverbTime(2.0);
-      setEchoDelay(320);
-      setEchoFeedback(45);
-      setFxMix(40);
-    } else if (preset === 'STADIUM_REVERB') {
-      setReverbTime(4.5);
-      setEchoDelay(450);
-      setEchoFeedback(30);
-      setFxMix(46);
-    } else if (preset === 'VOCAL_AIR') {
-      setReverbTime(1.8);
-      setEchoDelay(180);
-      setEchoFeedback(15);
-      setFxMix(28);
-    }
+    setReverbTime(nextRev);
+    setEchoDelay(nextDelay);
+    setEchoFeedback(nextFb);
+    setFxMix(nextMix);
+    engine.setFxState({
+      enabled: true,
+      virtualizerEnabled,
+      preset,
+      reverbTime: nextRev,
+      echoDelayMs: nextDelay,
+      echoFeedbackPct: nextFb,
+      fxMixPct: nextMix
+    });
   };
 
   const handleUpdateFxParams = (patch: {
@@ -1167,16 +1341,28 @@ export default function App() {
     fxMix?: number;
   }) => {
     void engine.initContext();
+    const nextRev = typeof patch.reverbTime === 'number' ? patch.reverbTime : reverbTime;
+    const nextDelay = typeof patch.echoDelay === 'number' ? patch.echoDelay : echoDelay;
+    const nextFb = typeof patch.echoFeedback === 'number' ? patch.echoFeedback : echoFeedback;
+    const nextMix = typeof patch.fxMix === 'number' ? patch.fxMix : fxMix;
+    const nextEnabled = typeof patch.fxMix === 'number' ? (patch.fxMix > 0 ? true : fxEnabled) : true;
+
     setFxPreset('CUSTOM');
-    if (typeof patch.reverbTime === 'number') setReverbTime(patch.reverbTime);
-    if (typeof patch.echoDelay === 'number') setEchoDelay(patch.echoDelay);
-    if (typeof patch.echoFeedback === 'number') setEchoFeedback(patch.echoFeedback);
-    if (typeof patch.fxMix === 'number') {
-      setFxMix(patch.fxMix);
-      if (patch.fxMix > 0) setFxEnabled(true);
-    } else if (!fxEnabled) {
-      setFxEnabled(true);
-    }
+    if (typeof patch.reverbTime === 'number') setReverbTime(nextRev);
+    if (typeof patch.echoDelay === 'number') setEchoDelay(nextDelay);
+    if (typeof patch.echoFeedback === 'number') setEchoFeedback(nextFb);
+    if (typeof patch.fxMix === 'number') setFxMix(nextMix);
+    if (nextEnabled !== fxEnabled) setFxEnabled(nextEnabled);
+
+    engine.setFxState({
+      enabled: nextEnabled,
+      virtualizerEnabled,
+      preset: 'CUSTOM',
+      reverbTime: nextRev,
+      echoDelayMs: nextDelay,
+      echoFeedbackPct: nextFb,
+      fxMixPct: nextMix
+    });
   };
 
   // Presets Application with full AudioPreset schema (30-band L/R + Parametric + Mixer + Dynamics + Spatial)
@@ -1227,17 +1413,12 @@ export default function App() {
     setSubsonicFreq(preset.mixer.subsonicHz);
     engine.setSubsonic(preset.mixer.subsonicHz);
 
-    const boostGain = Number(((preset.mixer.bassBoostPct / 100) * 12).toFixed(1));
-    const boostOn = boostGain > 0;
-    const nextBoostFreq = preset.category === 'CarAudio' ? 63 : bassBoostFreq;
-    setBassBoostEnabled(boostOn);
-    setBassBoostGain(boostGain);
-    setBassBoostFreq(nextBoostFreq);
-    engine.setBassBoost(nextBoostFreq, boostGain, boostOn);
-    engine.syncStoredTuning(nextBands, nextBands, boostGain, boostOn);
+    // Keep Bass Boost strictly under explicit user control so presets never force-enable or pump bass
+    engine.setBassBoost(bassBoostFreq, bassBoostGain, bassBoostEnabled);
+    engine.syncStoredTuning(nextBands, nextBands, bassBoostGain, bassBoostEnabled);
     AudioDspPlugin.setBassBoost({
-      enabled: boostOn,
-      strength: (boostGain / 12) * 1000
+      enabled: bassBoostEnabled && bassBoostGain > 0,
+      strength: (bassBoostGain / 12) * 1000
     });
 
     setLimiterEnabled(preset.mixer.limiterEnabled);
@@ -1312,9 +1493,9 @@ export default function App() {
         limiterEnabled: preset.mixer.limiterEnabled,
         crossoverFreq,
         subsonicFreq: preset.mixer.subsonicHz,
-        bassBoostEnabled: boostOn,
-        bassBoostGain: boostGain,
-        bassBoostFreq: nextBoostFreq,
+        bassBoostEnabled,
+        bassBoostGain,
+        bassBoostFreq,
         subBassDb: preset.mixer.subBassDb,
         lowTrimDb: preset.mixer.lowDb,
         midTrimDb: preset.mixer.midDb,
@@ -1675,8 +1856,11 @@ export default function App() {
           flushPersistedState();
         } else {
           void engine.ensureResumed().then(() => {
-            setDiagnostics(engine.getDiagnostics());
-            setIsAudioPlaying(engine.isAudioPlaying());
+            void engine.tryAutoResumeSystemCapture().finally(() => {
+              setDiagnostics(engine.getDiagnostics());
+              setIsAudioPlaying(engine.isAudioPlaying());
+              setSystemCaptureStatus(engine.getSystemCaptureStatus());
+            });
           });
         }
       }).then((h) => {
@@ -1722,7 +1906,31 @@ export default function App() {
   };
 
   const handleFaderChange = (channelId: string, val: number) => {
-    if (channelId === 'low') {
+    if (channelId === 'mic_level') {
+      setMicLevelDb(val);
+      engine.setMicLevel(val, channelMutes.mic_level !== true);
+      recordSnapshot({ ...getCurrentStateSnapshot(), micLevelDb: val }, false);
+    } else if (
+      channelId === 'graphic' ||
+      channelId === 'eq5' ||
+      channelId === 'eq10' ||
+      channelId === 'eq15' ||
+      channelId === 'eq31' ||
+      channelId === 'eq35' ||
+      channelId === 'eq45' ||
+      channelId === 'eq60' ||
+      channelId === 'param' ||
+      channelId === 'xover'
+    ) {
+      const nextSends = { ...channelSends, [channelId]: val };
+      setChannelSends(nextSends);
+      engine.setChannelSend(channelId, val, channelMutes[channelId] !== true);
+      if (channelId === 'xover' && val < 99 && !crossoverActive) {
+        setCrossoverActive(true);
+        engine.setCrossover(crossoverFreq, 'LOWPASS');
+      }
+      recordSnapshot({ ...getCurrentStateSnapshot(), channelSends: nextSends }, false);
+    } else if (channelId === 'low') {
       setLowTrimDb(val);
       engine.setMixerTone('low', val);
       recordSnapshot({ ...getCurrentStateSnapshot(), lowTrimDb: val }, false);
@@ -1742,7 +1950,32 @@ export default function App() {
       setSubBassDb(val);
       engine.setMixerTone('subbass', val);
       recordSnapshot({ ...getCurrentStateSnapshot(), subBassDb: val }, false);
+    } else if (channelId === 'width') {
+      handleUpdateStereoWidth(val);
+    } else if (channelId === 'fx_mix') {
+      handleUpdateFxParams({ fxMix: val });
     }
+  };
+
+  const handleToggleChannelMute = (channelId: string) => {
+    const nextMuted = !(channelMutes[channelId] === true);
+    const nextMutes = { ...channelMutes, [channelId]: nextMuted };
+    setChannelMutes(nextMutes);
+    engine.setChannelMute(channelId, nextMuted);
+
+    if (channelId === 'bass') {
+      const nextBassActive = !nextMuted;
+      setBassBoostEnabled(nextBassActive);
+      engine.setBassBoost(bassBoostFreq, bassBoostGain, nextBassActive);
+    } else if (channelId === 'xover') {
+      const nextXover = !nextMuted;
+      setCrossoverActive(nextXover);
+      engine.setCrossover(crossoverFreq, nextXover ? 'LOWPASS' : 'BYPASS');
+    } else if (channelId === 'fx_mix') {
+      setFxEnabled(!nextMuted);
+    }
+
+    recordSnapshot({ ...getCurrentStateSnapshot(), channelMutes: nextMutes }, true);
   };
 
   // Notification Media Listener Request
@@ -1841,12 +2074,13 @@ export default function App() {
         </div>
       )}
 
-      {/* Persistent Studio Console Header with Language Switcher, A/B, Undo/Redo, RTA 60, LED BAR, Touch Lock */}
+      {/* Persistent Studio Console Header with Language Switcher, A/B, Undo/Redo, RTA 60, LED BAR, Touch Lock, SUPER DSP */}
       <ConsoleHeader
         activeTab={activeTab}
         language={language}
         t={t}
         masterDspOn={masterDspOn}
+        superDspOn={superDspOn}
         mbcActive={mbcEnabled}
         fftData={fftData}
         abCompareMode={abCompareMode}
@@ -1861,6 +2095,7 @@ export default function App() {
         onSelectTab={handleSelectTab}
         onChangeLanguage={handleChangeLanguage}
         onToggleMasterDsp={handleToggleMasterDsp}
+        onToggleSuperDsp={handleToggleSuperDsp}
         onToggleAbCompare={handleToggleAbCompare}
         onUndo={handleUndo}
         onRedo={handleRedo}
@@ -1891,6 +2126,13 @@ export default function App() {
               subsonicFreq,
               subBassDb
             }}
+            micLevelDb={micLevelDb}
+            fxMixPct={fxMix}
+            stereoWidth={stereoWidth}
+            crossoverActive={crossoverActive}
+            eqBandMode={eqBandMode}
+            channelSends={channelSends}
+            channelMutes={channelMutes}
             limiterActive={limiterEnabled}
             headroomMode={headroomMode}
             masterDspOn={masterDspOn && abCompareMode === 'A'}
@@ -1910,6 +2152,8 @@ export default function App() {
             onUploadAudioFile={handleUploadAudioFile}
             onChangeRtaSpeed={handleChangeRtaSpeed}
             onFaderChange={handleFaderChange}
+            onToggleChannelMute={handleToggleChannelMute}
+            onSelectEqBandMode={setEqBandMode}
             onToggleBassBoost={handleToggleBassBoost}
             onUpdateBassBoost={handleUpdateBassBoost}
             onUpdateSubsonic={handleUpdateSubsonic}
@@ -1949,6 +2193,7 @@ export default function App() {
             onChangeBandMode={setEqBandMode}
             onToggleFineTune={() => setEqFineTune((prev) => !prev)}
             onBandChange={handleBandGainChange}
+            onBatchBandChange={handleBatchBandGainChange}
             onVolumeChange={handleVolumeChange}
             onToggleLinkLR={() => {
               setLinkLR(!linkLR);
@@ -1988,6 +2233,13 @@ export default function App() {
               subsonicFreq,
               subBassDb
             }}
+            micLevelDb={micLevelDb}
+            fxMixPct={fxMix}
+            stereoWidth={stereoWidth}
+            crossoverActive={crossoverActive}
+            eqBandMode={eqBandMode}
+            channelSends={channelSends}
+            channelMutes={channelMutes}
             masterDspOn={masterDspOn && abCompareMode === 'A'}
             ledBarEnabled={ledBarEnabled}
             rtaOverlayEnabled={rtaOverlayEnabled}
@@ -2003,6 +2255,8 @@ export default function App() {
             onUploadAudioFile={handleUploadAudioFile}
             onChangeRtaSpeed={handleChangeRtaSpeed}
             onFaderChange={handleFaderChange}
+            onToggleChannelMute={handleToggleChannelMute}
+            onSelectEqBandMode={setEqBandMode}
             engine={engine}
             abCompareMode={abCompareMode}
             dspGraphConnected={diagnostics.dspGraphConnected}
@@ -2131,11 +2385,18 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'EXT / IO' && (
-          <ExtIoView
-            sampleRate={nowPlaying.sampleRate}
-            bitDepth={nowPlaying.bitDepth}
-            channels={nowPlaying.channels}
+        {activeTab === 'ROUTING' && (
+          <RoutingView
+            language={language}
+            diagnostics={diagnostics}
+            masterDspOn={masterDspOn}
+            abCompareMode={abCompareMode}
+            isLineInActive={isLineInActive}
+            engine={engine}
+            isAudioPlaying={isAudioPlaying}
+            onTogglePlayDemo={handleTogglePlayDemo}
+            onUploadAudioFile={handleUploadAudioFile}
+            onShowToast={showAppToast}
           />
         )}
       </main>

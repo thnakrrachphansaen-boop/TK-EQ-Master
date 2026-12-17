@@ -6,7 +6,7 @@ import { FrequencyGraph } from '../common/FrequencyGraph';
 import { RotaryKnob } from '../common/RotaryKnob';
 import { Rta60Overlay } from '../common/Rta60Overlay';
 import { RtaSpeed } from '../../utils/rtaAnalyzer';
-import { AudioLevels, AbCompareMode, AudioSourceKind, InputMeterLevels, SystemCaptureStatus } from '../../types/dsp';
+import { AudioLevels, AbCompareMode, AudioSourceKind, BandMode, InputMeterLevels, SystemCaptureStatus } from '../../types/dsp';
 import { TranslationDictionary } from '../../i18n/translations';
 import { BassBoostPanel } from '../common/BassBoostPanel';
 import { OutdoorProPanel } from '../common/OutdoorProPanel';
@@ -27,6 +27,16 @@ interface MixerChannelData {
   active: boolean;
 }
 
+const CHANNEL_TO_BAND_MODE: Partial<Record<string, BandMode>> = {
+  graphic: 'EQ 30',
+  eq5: 'EQ 5',
+  eq15: 'EQ 15',
+  eq10: 'EQ 10',
+  eq35: 'EQ 35',
+  eq45: 'EQ 45',
+  eq60: 'EQ 60'
+};
+
 interface MixerViewProps {
   t: TranslationDictionary;
   levels: AudioLevels;
@@ -44,6 +54,13 @@ interface MixerViewProps {
     subsonicFreq: number;
     subBassDb: number;
   };
+  micLevelDb?: number;
+  fxMixPct?: number;
+  stereoWidth?: number;
+  crossoverActive?: boolean;
+  eqBandMode?: BandMode;
+  channelSends?: Record<string, number>;
+  channelMutes?: Record<string, boolean>;
   limiterActive: boolean;
   headroomMode: boolean;
   masterDspOn: boolean;
@@ -63,6 +80,8 @@ interface MixerViewProps {
   onUploadAudioFile: (file: File) => void;
   onChangeRtaSpeed: (speed: RtaSpeed) => void;
   onFaderChange: (channelId: string, value: number) => void;
+  onToggleChannelMute?: (channelId: string) => void;
+  onSelectEqBandMode?: (mode: BandMode) => void;
   onToggleBassBoost: () => void;
   onUpdateBassBoost: (freq: number, gain: number, enabled?: boolean) => void;
   onUpdateSubsonic: (freq: number) => void;
@@ -91,6 +110,13 @@ export const MixerView: React.FC<MixerViewProps> = ({
   sampleRate,
   graphicGainsL,
   mixerLevels,
+  micLevelDb = -18,
+  fxMixPct = 28,
+  stereoWidth = 100,
+  crossoverActive = false,
+  eqBandMode = 'EQ 30',
+  channelSends = {},
+  channelMutes = {},
   limiterActive,
   headroomMode,
   masterDspOn,
@@ -110,6 +136,8 @@ export const MixerView: React.FC<MixerViewProps> = ({
   onUploadAudioFile,
   onChangeRtaSpeed,
   onFaderChange,
+  onToggleChannelMute,
+  onSelectEqBandMode,
   onToggleBassBoost,
   onUpdateBassBoost,
   onUpdateSubsonic,
@@ -135,38 +163,60 @@ export const MixerView: React.FC<MixerViewProps> = ({
   const [selectedChannelId, setSelectedChannelId] = useState<string>('graphic');
   const [vuFastMode, setVuFastMode] = useState<boolean>(true);
 
-  // Channels state matching the hardware console (with EQ 5, EQ 10, EQ 15, EQ 31, EQ 45, PARAM, XOVER, LOW, MID, HIGH, BASS, SUBSONIC, SUB BASS)
-  const [channels, setChannels] = useState<MixerChannelData[]>([
-    { id: 'graphic', label: 'GRAPHIC', subLabel: '30 BAND SEND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq5', label: 'EQ 5', subLabel: '5 BAND SEND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq10', label: 'EQ 10', subLabel: '10 BAND SEND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq15', label: 'EQ 15', subLabel: '15 BAND SEND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq31', label: 'EQ 31', subLabel: '31 BAND SEND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq45', label: 'EQ 45', subLabel: '45 BAND SEND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'param', label: 'PARAM', subLabel: 'FILTER SEND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'xover', label: 'XOVER', subLabel: 'TONE SEND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'low', label: 'LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'mid', label: 'MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'high', label: 'HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'bass', label: 'BASS', subLabel: 'LOW EQ', value: mixerLevels.bassBoostGain, min: 0, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.bassBoostEnabled },
-    { id: 'subsonic', label: 'SUBSONIC', subLabel: 'HPF CUT', value: mixerLevels.subsonicFreq, min: 0, max: 50, step: 1, unit: 'Hz', active: mixerLevels.subsonicFreq > 0 },
-    { id: 'subbass', label: 'SUB BASS', subLabel: 'EXTREME SUB', value: mixerLevels.subBassDb, min: 0, max: 15, step: 0.2, unit: 'dB', active: true }
-  ]);
+  const buildInitialChannels = (): MixerChannelData[] => [
+    { id: 'mic_level', label: 'MIC LEVEL', subLabel: 'PREAMP', value: micLevelDb, min: -36, max: 12, step: 0.5, unit: 'dB', active: channelMutes.mic_level !== true },
+    { id: 'graphic', label: '1 GRAPHIC', subLabel: '30 BAND SEND', value: channelSends.graphic ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.graphic !== true },
+    { id: 'eq5', label: '2 EQ 5', subLabel: '5 BAND SEND', value: channelSends.eq5 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq5 !== true },
+    { id: 'eq15', label: '3 EQ 15', subLabel: '15 BAND SEND', value: channelSends.eq15 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq15 !== true },
+    { id: 'eq10', label: '4 EQ 10', subLabel: '10 BAND SEND', value: channelSends.eq10 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq10 !== true },
+    { id: 'eq35', label: '5 EQ 35', subLabel: '35 BAND SEND', value: channelSends.eq35 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq35 !== true },
+    { id: 'eq45', label: '6 EQ 45', subLabel: '45 BAND SEND', value: channelSends.eq45 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq45 !== true },
+    { id: 'eq60', label: '7 EQ 60', subLabel: '60 BAND SEND', value: channelSends.eq60 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq60 !== true },
+    { id: 'param', label: '8 PARAM', subLabel: 'FILTER SEND', value: channelSends.param ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.param !== true },
+    { id: 'xover', label: '9 XOVER', subLabel: 'TONE SEND', value: channelSends.xover ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.xover !== undefined ? channelMutes.xover !== true : crossoverActive || true },
+    { id: 'low', label: '10 LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: channelMutes.low !== true },
+    { id: 'mid', label: '11 MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: channelMutes.mid !== true },
+    { id: 'high', label: '12 HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: channelMutes.high !== true },
+    { id: 'bass', label: '13 BASS', subLabel: 'LOW EQ', value: mixerLevels.bassBoostGain, min: 0, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.bassBoostEnabled && channelMutes.bass !== true },
+    { id: 'subsonic', label: '14 SUBSONIC', subLabel: 'HPF CUT', value: mixerLevels.subsonicFreq, min: 0, max: 50, step: 1, unit: 'Hz', active: mixerLevels.subsonicFreq > 0 && channelMutes.subsonic !== true },
+    { id: 'subbass', label: '15 SUB BASS', subLabel: 'EXTREME SUB', value: mixerLevels.subBassDb, min: 0, max: 15, step: 0.2, unit: 'dB', active: channelMutes.subbass !== true },
+    { id: 'width', label: '16 WIDTH', subLabel: 'STEREO M/S', value: stereoWidth, min: 0, max: 200, step: 1, unit: '%', active: channelMutes.width !== true },
+    { id: 'fx_mix', label: '17 FX MIX', subLabel: 'REVERB/ECHO', value: fxMixPct, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.fx_mix !== true }
+  ];
 
-  // Sync preset/undo mixer level changes into channel faders
+  // Channels state matching the hardware console (MIC LEVEL + 1..17 numbered channels)
+  const [channels, setChannels] = useState<MixerChannelData[]>(buildInitialChannels);
+
+  // Sync preset/undo/props changes into channel faders
   useEffect(() => {
     setChannels((prev) =>
       prev.map((ch) => {
-        if (ch.id === 'low') return { ...ch, value: mixerLevels.lowDb };
-        if (ch.id === 'mid') return { ...ch, value: mixerLevels.midDb };
-        if (ch.id === 'high') return { ...ch, value: mixerLevels.highDb };
-        if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain, active: mixerLevels.bassBoostEnabled };
-        if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq, active: mixerLevels.subsonicFreq > 0 };
-        if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb };
+        const isUnmuted = channelMutes[ch.id] !== true;
+        if (ch.id === 'mic_level') return { ...ch, value: micLevelDb, active: isUnmuted };
+        if (ch.id === 'graphic' || ch.id === 'eq5' || ch.id === 'eq15' || ch.id === 'eq10' || ch.id === 'eq35' || ch.id === 'eq45' || ch.id === 'eq60' || ch.id === 'param') {
+          return { ...ch, value: channelSends[ch.id] ?? ch.value, active: isUnmuted };
+        }
+        if (ch.id === 'xover') {
+          return { ...ch, value: channelSends.xover ?? ch.value, active: isUnmuted };
+        }
+        if (ch.id === 'low') return { ...ch, value: mixerLevels.lowDb, active: isUnmuted };
+        if (ch.id === 'mid') return { ...ch, value: mixerLevels.midDb, active: isUnmuted };
+        if (ch.id === 'high') return { ...ch, value: mixerLevels.highDb, active: isUnmuted };
+        if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain, active: mixerLevels.bassBoostEnabled && isUnmuted };
+        if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq, active: mixerLevels.subsonicFreq > 0 && isUnmuted };
+        if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb, active: isUnmuted };
+        if (ch.id === 'width') return { ...ch, value: stereoWidth, active: isUnmuted };
+        if (ch.id === 'fx_mix') return { ...ch, value: fxMixPct, active: isUnmuted };
         return ch;
       })
     );
   }, [
+    micLevelDb,
+    fxMixPct,
+    stereoWidth,
+    crossoverActive,
+    channelSends,
+    channelMutes,
     mixerLevels.lowDb,
     mixerLevels.midDb,
     mixerLevels.highDb,
@@ -175,6 +225,14 @@ export const MixerView: React.FC<MixerViewProps> = ({
     mixerLevels.subsonicFreq,
     mixerLevels.subBassDb
   ]);
+
+  const handleSelectChannel = (id: string) => {
+    setSelectedChannelId(id);
+    const mappedMode = CHANNEL_TO_BAND_MODE[id];
+    if (mappedMode && onSelectEqBandMode) {
+      onSelectEqBandMode(mappedMode);
+    }
+  };
 
   const handleChannelValueChange = (id: string, val: number) => {
     setChannels((prev) =>
@@ -187,6 +245,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
     setChannels((prev) =>
       prev.map((ch) => (ch.id === id ? { ...ch, active: !ch.active } : ch))
     );
+    onToggleChannelMute?.(id);
   };
 
   const selectedChannel = channels.find((ch) => ch.id === selectedChannelId) || channels[0];
@@ -355,6 +414,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
       <div className="relative flex-1 min-h-0 flex flex-col gap-2">
         {rtaOverlayEnabled && (
           <Rta60Overlay
+            t={t}
             fftData={rtaFftData}
             sampleRate={sampleRate}
             levels={levels}
@@ -374,7 +434,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
         {viewMode === 'CONSOLE_VU' && (
           <div className="flex flex-wrap items-center gap-2 p-2 bg-[#181B22] border border-[#2A2F3A] rounded-md shrink-0 shadow-lg">
             {/* CH 1 Graphic Curve Preview */}
-            <div className="flex-1 min-w-[220px] max-w-[320px]">
+            <div className="flex-1 min-w-[210px] max-w-[300px]">
               <FrequencyGraph
                 title={t.mixer.chCurveTitle}
                 graphicGains={graphicGainsL}
@@ -384,26 +444,48 @@ export const MixerView: React.FC<MixerViewProps> = ({
               />
             </div>
 
-            {/* Dual Analog VU Meters */}
-            <div className="flex items-center gap-2">
+            {/* Dual Main Analog VU Meters */}
+            <div className="flex items-center gap-1.5">
               <AnalogVuMeter
                 channel="L"
                 needlePosition={levels.leftVuNeedle}
                 dbValue={levels.leftRms}
-                width={140}
+                peakDb={levels.leftPeak}
+                width={126}
                 height={98}
               />
               <AnalogVuMeter
                 channel="R"
                 needlePosition={levels.rightVuNeedle}
                 dbValue={levels.rightRms}
-                width={140}
+                peakDb={levels.rightPeak}
+                width={126}
+                height={98}
+              />
+            </div>
+
+            {/* Dual SUB VU 25–80 Hz Analog Meters */}
+            <div className="flex items-center gap-1.5">
+              <AnalogVuMeter
+                channel="L"
+                title={t.mixer.subVuTitle}
+                needlePosition={levels.subLeftVuNeedle ?? 0}
+                dbValue={levels.subLeftRms ?? -60}
+                width={126}
+                height={98}
+              />
+              <AnalogVuMeter
+                channel="R"
+                title={t.mixer.subVuTitle}
+                needlePosition={levels.subRightVuNeedle ?? 0}
+                dbValue={levels.subRightRms ?? -60}
+                width={126}
                 height={98}
               />
             </div>
 
             {/* Digital Peak / RMS Meter */}
-            <div className="flex-1 min-w-[180px]">
+            <div className="flex-1 min-w-[165px]">
               <DigitalPeakMeter
                 rmsL={levels.leftRms}
                 rmsR={levels.rightRms}
@@ -504,12 +586,15 @@ export const MixerView: React.FC<MixerViewProps> = ({
               const channelLevel = Math.max(0, Math.min(100, rawChannelLevel));
               const peakLevel = Math.max(0, Math.min(100, Math.max(channelLevel, ((levels.leftPeak + 60) / 66) * 100 * (liveSignal > 2 ? 1 : 0))));
 
+              const mappedMode = CHANNEL_TO_BAND_MODE[ch.id];
+              const subText = mappedMode && mappedMode === eqBandMode ? `${ch.subLabel} • LIVE` : ch.subLabel;
+
               return (
                 <VerticalFader
                   key={ch.id}
                   id={ch.id}
                   label={ch.label}
-                  subLabel={ch.subLabel}
+                  subLabel={subText}
                   value={ch.value}
                   min={ch.min}
                   max={ch.max}
@@ -521,7 +606,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
                   selected={ch.id === selectedChannelId}
                   active={ch.active}
                   fillHeight={true}
-                  onSelect={() => setSelectedChannelId(ch.id)}
+                  onSelect={() => handleSelectChannel(ch.id)}
                   onToggleActive={() => handleToggleChannelMute(ch.id)}
                   onChange={(val) => handleChannelValueChange(ch.id, val)}
                 />

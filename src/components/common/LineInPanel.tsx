@@ -21,13 +21,15 @@ interface LineInPanelProps {
   t: TranslationDictionary;
   engine: AudioDspEngine;
   isLineInActive: boolean;
-  systemCaptureStatus: SystemCaptureStatus;
-  activeSource: AudioSourceKind;
-  inputLevels: InputMeterLevels;
+  systemCaptureStatus?: SystemCaptureStatus;
+  activeSource?: AudioSourceKind;
+  inputLevels?: InputMeterLevels;
   isAudioPlaying: boolean;
   onTogglePlayDemo?: () => void;
   onUploadAudioFile?: (file: File) => void;
   onOutputDeviceChanged?: (label: string) => void;
+  onStopSystemAudio?: () => Promise<void>;
+  hideSystemBanner?: boolean;
   onShowToast: (msg: string) => void;
 }
 
@@ -42,12 +44,17 @@ export const LineInPanel: React.FC<LineInPanelProps> = ({
   t,
   engine,
   isLineInActive,
-  systemCaptureStatus,
-  activeSource,
-  inputLevels,
+  systemCaptureStatus: propSystemCaptureStatus,
+  activeSource: propActiveSource,
+  inputLevels: propInputLevels,
   onOutputDeviceChanged,
+  onStopSystemAudio,
+  hideSystemBanner = false,
   onShowToast
 }) => {
+  const systemCaptureStatus = propSystemCaptureStatus ?? engine.getSystemCaptureStatus();
+  const activeSource = propActiveSource ?? engine.getActiveSourceKind();
+  const inputLevels = propInputLevels ?? engine.getInputMeterLevels();
   const savedPrefs = engine.getSavedIoPrefs();
   const [inputDevices, setInputDevices] = useState<MediaDeviceInfo[]>([]);
   const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
@@ -101,6 +108,9 @@ export const LineInPanel: React.FC<LineInPanelProps> = ({
     setIsMuted(false);
     engine.stopLineIn();
     await engine.stopSystemCapture();
+    if (onStopSystemAudio) {
+      await onStopSystemAudio();
+    }
   };
 
   const handleStartLineIn = async (deviceId: string = selectedDeviceId) => {
@@ -123,14 +133,27 @@ export const LineInPanel: React.FC<LineInPanelProps> = ({
   const handleStartSystemCapture = async () => {
     setSelectedModeIntent('system_capture');
     setIsMuted(false);
-    const ok = await engine.startSystemCapture(trimDb, monoSum);
+    const ok = await engine.startSystemCapture(trimDb, monoSum, false);
     if (ok) {
       onShowToast(t.lineIn.systemBadge);
+    } else {
+      setSelectedModeIntent('internal');
+      const notice = engine.getLastSystemCaptureNotice();
+      if (notice === 'restricted_browser') {
+        onShowToast(t.lineIn.statusBrowserRestricted);
+      } else if (notice === 'permission_denied') {
+        onShowToast(t.lineIn.statusPermissionDenied);
+      } else if (notice === 'blocked_by_app') {
+        onShowToast(t.lineIn.statusBlockedByApp);
+      }
     }
   };
 
   const handleStopSystemCapture = async () => {
     await engine.stopSystemCapture();
+    if (onStopSystemAudio) {
+      await onStopSystemAudio();
+    }
     setSelectedModeIntent('internal');
   };
 
@@ -167,7 +190,7 @@ export const LineInPanel: React.FC<LineInPanelProps> = ({
   };
 
   const showSystemBanner =
-    effectiveMode === 'system_capture' || systemCaptureStatus !== 'idle';
+    !hideSystemBanner && systemCaptureStatus === 'active';
 
   const systemStatusMessage =
     systemCaptureStatus === 'starting'

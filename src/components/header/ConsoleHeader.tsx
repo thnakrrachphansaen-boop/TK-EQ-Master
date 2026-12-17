@@ -32,6 +32,7 @@ interface ConsoleHeaderProps {
   language: LanguageCode;
   t: TranslationDictionary;
   masterDspOn: boolean;
+  superDspOn?: boolean;
   mbcActive: boolean;
   fftData: Uint8Array<ArrayBuffer> | null;
   abCompareMode: AbCompareMode;
@@ -46,6 +47,7 @@ interface ConsoleHeaderProps {
   onSelectTab: (tab: ConsoleTab) => void;
   onChangeLanguage: (lang: LanguageCode) => void;
   onToggleMasterDsp: () => void;
+  onToggleSuperDsp?: () => void;
   onToggleAbCompare: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -61,6 +63,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
   language,
   t,
   masterDspOn,
+  superDspOn = false,
   mbcActive,
   fftData,
   abCompareMode,
@@ -75,6 +78,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
   onSelectTab,
   onChangeLanguage,
   onToggleMasterDsp,
+  onToggleSuperDsp,
   onToggleAbCompare,
   onUndo,
   onRedo,
@@ -366,23 +370,43 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
             </button>
           </div>
 
-          {/* 6. Master DSP ON Switch - Always pinned visibly at far right */}
-          <button
-            type="button"
-            onClick={onToggleMasterDsp}
-            className={`px-2 sm:px-2.5 py-0.5 sm:py-1 landscape:py-0.5 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 sm:gap-1.5 transition-all shadow-md whitespace-nowrap shrink-0 ${
-              masterDspOn
-                ? 'bg-[#15231D] border-[#00E676] text-emerald-300 shadow-[0_0_8px_rgba(0,230,118,0.3)]'
-                : 'bg-[#1C1818] border-[#3D2525] text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full transition-all ${
-                masterDspOn ? 'bg-emerald-400 led-glow-green' : 'bg-slate-700'
+          {/* 6. Master DSP ON & SUPER DSP Switches - Always pinned visibly at far right */}
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleMasterDsp}
+              className={`px-2 sm:px-2.5 py-0.5 sm:py-1 landscape:py-0.5 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 sm:gap-1.5 transition-all shadow-md whitespace-nowrap shrink-0 cursor-pointer ${
+                masterDspOn
+                  ? 'bg-[#15231D] border-[#00E676] text-emerald-300 shadow-[0_0_8px_rgba(0,230,118,0.3)]'
+                  : 'bg-[#1C1818] border-[#3D2525] text-slate-400 hover:text-slate-200'
               }`}
-            />
-            <span>{masterDspOn ? 'DSP ON' : t.headerStatus.offBtn}</span>
-          </button>
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full transition-all ${
+                  masterDspOn ? 'bg-emerald-400 led-glow-green' : 'bg-slate-700'
+                }`}
+              />
+              <span>{masterDspOn ? 'DSP ON' : t.headerStatus.offBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleSuperDsp}
+              className={`px-2 sm:px-2.5 py-0.5 sm:py-1 landscape:py-0.5 rounded border text-[9px] font-mono-console font-bold uppercase flex items-center gap-1 transition-all shadow-md whitespace-nowrap shrink-0 cursor-pointer ${
+                superDspOn
+                  ? 'bg-[#10242B] border-cyan-400 text-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.38)]'
+                  : 'bg-[#141822] border-[#2A3447] text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full transition-all ${
+                  superDspOn ? 'bg-cyan-400 shadow-[0_0_6px_#22D3EE]' : 'bg-slate-700'
+                }`}
+              />
+              <Sparkles className={`w-3 h-3 shrink-0 ${superDspOn ? 'text-cyan-300' : 'text-slate-500'}`} />
+              <span>{superDspOn ? `${t.headerStatus.superDsp} ON` : t.headerStatus.superDsp}</span>
+            </button>
+          </div>
         </div>
       </div>
 

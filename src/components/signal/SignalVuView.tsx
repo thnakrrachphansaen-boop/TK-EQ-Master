@@ -380,6 +380,7 @@ export const SignalVuView: React.FC<SignalVuViewProps> = ({
           {/* High-Resolution 60-Band 1/6-Octave RTA Spectrum Analyzer (2 Columns) */}
           <div className="md:col-span-2 min-h-[160px]">
             <Rta60Overlay
+              t={t}
               fftData={rtaFftData}
               sampleRate={sampleRate}
               levels={levels}

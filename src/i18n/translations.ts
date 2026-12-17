@@ -38,6 +38,7 @@ export interface TranslationDictionary {
     offBtn: string;
     languageLabel: string;
     qrShareShort: string;
+    superDsp: string;
   };
   tabs: Record<ConsoleTab, string>;
   audioQuick: {
@@ -55,6 +56,7 @@ export interface TranslationDictionary {
     head: string;
     chCurveTitle: string;
     masterEncoder: string;
+    subVuTitle: string;
   };
   consoleView: {
     subtitle: string;
@@ -281,6 +283,13 @@ export interface TranslationDictionary {
     exitPrompt: string;
     exitPromptAudioActive: string;
   };
+  rtaStyle: {
+    button: string;
+    modalTitle: string;
+    palettesTitle: string;
+    stylesTitle: string;
+    confirm: string;
+  };
   presetCatalog: Record<string, PresetTranslation>;
 }
 
@@ -303,7 +312,8 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       locked: 'ล็อกอยู่',
       offBtn: 'ปิด',
       languageLabel: 'ภาษา',
-      qrShareShort: 'แชร์ QR'
+      qrShareShort: 'แชร์ QR',
+      superDsp: 'SUPER DSP'
     },
     tabs: {
       MIXER: 'มิกเซอร์',
@@ -333,7 +343,8 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       standardMode: 'มุมมองมาตรฐาน',
       head: 'HEAD',
       chCurveTitle: 'CH 1 • กราฟ EQ 30 แบนด์',
-      masterEncoder: 'ปุ่มหมุนหลัก'
+      masterEncoder: 'ปุ่มหมุนหลัก',
+      subVuTitle: 'SUB VU 25–80 Hz'
     },
     consoleView: {
       subtitle: 'ชุดมอนิเตอร์คอนโซล • เชื่อมปุ่ม SEL กับปุ่มหมุนหลัก',
@@ -636,6 +647,13 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     navigation: {
       exitPrompt: 'กดย้อนกลับอีกครั้งเพื่อออกจากแอป',
       exitPromptAudioActive: 'กำลังเล่นเสียงอยู่ — กดย้อนกลับอีกครั้งเพื่อพับหน้าจอโดยไม่ตัดเสียง'
+    },
+    rtaStyle: {
+      button: 'RTA STYLE',
+      modalTitle: 'รูปแบบ & สีสันกราฟ RTA 60 แบนด์',
+      palettesTitle: 'ชุดสีกราฟ (10 โทนสี)',
+      stylesTitle: 'สไตล์แท่งความถี่ (4 รูปแบบ)',
+      confirm: 'ตกลง'
     }
   },
   en: {
@@ -656,7 +674,8 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       locked: 'LOCKED',
       offBtn: 'OFF',
       languageLabel: 'Language',
-      qrShareShort: 'QR Share'
+      qrShareShort: 'QR Share',
+      superDsp: 'SUPER DSP'
     },
     tabs: {
       MIXER: 'MIXER',
@@ -686,7 +705,8 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       standardMode: 'STANDARD VIEW',
       head: 'HEAD',
       chCurveTitle: 'CH 1 • GRAPHIC EQ CURVE',
-      masterEncoder: 'MASTER ENCODER'
+      masterEncoder: 'MASTER ENCODER',
+      subVuTitle: 'SUB VU 25–80 Hz'
     },
     consoleView: {
       subtitle: 'MONITOR DECK • LINK SEL PUSHBUTTONS TO ENCODER',
@@ -989,6 +1009,13 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     navigation: {
       exitPrompt: 'Press Back again to exit',
       exitPromptAudioActive: 'Audio is playing — press Back again to minimize without stopping audio'
+    },
+    rtaStyle: {
+      button: 'RTA STYLE',
+      modalTitle: 'RTA 60 Visual Style & Color Palette',
+      palettesTitle: 'Color Palettes (10 Presets)',
+      stylesTitle: 'Bar Display Style (4 Modes)',
+      confirm: 'OK'
     }
   },
   lo: {
@@ -1009,7 +1036,8 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       locked: 'ລັອກຢູ່',
       offBtn: 'ປິດ',
       languageLabel: 'ພາສາ',
-      qrShareShort: 'ແຊຣ໌ QR'
+      qrShareShort: 'ແຊຣ໌ QR',
+      superDsp: 'SUPER DSP'
     },
     tabs: {
       MIXER: 'ມິກເຊີ',
@@ -1039,7 +1067,8 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       standardMode: 'ມຸມມອງມາດຕະຖານ',
       head: 'HEAD',
       chCurveTitle: 'CH 1 • ເສັ້ນສະແດງ EQ 30 ແບນ',
-      masterEncoder: 'ປຸ່ມໝຸນຫຼັກ'
+      masterEncoder: 'ປຸ່ມໝຸນຫຼັກ',
+      subVuTitle: 'SUB VU 25–80 Hz'
     },
     consoleView: {
       subtitle: 'ແຜງມອນິເຕີຄອນໂຊນ • ເຊື່ອມປຸ່ມ SEL ກັບປຸ່ມໝຸນຫຼັກ',
@@ -1342,6 +1371,13 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     navigation: {
       exitPrompt: 'ກົດກັບຄືນອີກຄັ້ງເພື່ອອອກຈາກແອັບ',
       exitPromptAudioActive: 'ກຳລັງຫຼິ້ນສຽງຢູ່ — ກົດກັບຄືນອີກຄັ້ງເພື່ອຫຍໍ້ໜ້າຈໍໂດຍບໍ່ຕັດສຽງ'
+    },
+    rtaStyle: {
+      button: 'RTA STYLE',
+      modalTitle: 'ຮູບແບບ & ສີສັນກຣາຟ RTA 60 ແບນ',
+      palettesTitle: 'ຊຸດສີກຣາຟ (10 ໂທນສີ)',
+      stylesTitle: 'ສະໄຕລ໌ແທ່ງຄວາມຖີ່ (4 ຮູບແບບ)',
+      confirm: 'ຕົກລົງ'
     }
   }
 };

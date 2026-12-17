@@ -76,6 +76,8 @@ jobs:
           test -f android/app/src/main/AndroidManifest.xml
           test -f android/app/src/main/java/com/mixer360pro/audio/MainActivity.java
           test -f android/app/src/main/java/com/mixer360pro/audio/AudioDspPlugin.kt
+          test -f android/app/src/main/java/com/mixer360pro/audio/SystemAudioCapturePlugin.kt
+          test -f android/app/src/main/java/com/mixer360pro/audio/PlaybackCaptureService.kt
           test -f android/app/src/main/java/com/mixer360pro/audio/NotificationMediaService.java
           test -f android/app/src/main/res/drawable-nodpi/tk_eq_master_icon.jpg
 
@@ -186,7 +188,7 @@ jobs:
             echo "::error::Unable to extract readable strings from DEX files."
             exit 1
           fi
-          for CLASS_NAME in AudioDspPlugin MainActivity NotificationMediaService; do
+          for CLASS_NAME in AudioDspPlugin SystemAudioCapturePlugin PlaybackCaptureService MainActivity NotificationMediaService; do
             if ! grep -F "$CLASS_NAME" "$DEX_DIR/dex-strings.txt" >/dev/null; then
               echo "::error::Required native class name not found in APK DEX: $CLASS_NAME"
               echo "Nearby DEX strings containing 'Plugin', 'Activity', or 'Service':"

@@ -8,18 +8,21 @@ import {
   computeRta60Bands,
   formatFreqHz
 } from '../../utils/rtaAnalyzer';
-import { AudioLevels } from '../../types/dsp';
+import { AudioLevels, RtaColorPaletteId, RtaVisualStyleId } from '../../types/dsp';
+import { TranslationDictionary } from '../../i18n/translations';
 import {
   Activity,
   Eye,
   Maximize2,
   Minimize2,
   Mic,
+  Palette,
   RotateCcw,
   X
 } from 'lucide-react';
 
 interface Rta60OverlayProps {
+  t?: TranslationDictionary;
   fftData: Uint8Array<ArrayBuffer> | null;
   sampleRate: number;
   levels: AudioLevels;
@@ -37,12 +40,121 @@ interface Rta60OverlayProps {
 const FREQ_GRID_MARKS = [20, 50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000];
 const DB_GRID_MARKS = [0, -12, -24, -36, -48, -60, -72];
 
+interface PaletteDef {
+  id: RtaColorPaletteId;
+  stops: [string, string, string, string]; // top -> high -> mid -> base
+  capHot: string;
+  capNormal: string;
+  curveStroke: string;
+  curveFillTop: string;
+  swatchColors: string[];
+}
+
+const PALETTES: PaletteDef[] = [
+  {
+    id: 'CLASSIC',
+    stops: ['#EF4444', '#F59E0B', '#10B981', '#065F46'],
+    capHot: '#FCA5A5',
+    capNormal: '#6EE7B7',
+    curveStroke: '#34D399',
+    curveFillTop: 'rgba(16, 185, 129, 0.32)',
+    swatchColors: ['#10B981', '#34D399', '#84CC16', '#FACC15', '#F97316', '#EF4444']
+  },
+  {
+    id: 'ICE',
+    stops: ['#F8FAFC', '#7DD3FC', '#0284C7', '#082F49'],
+    capHot: '#FFFFFF',
+    capNormal: '#BAE6FD',
+    curveStroke: '#38BDF8',
+    curveFillTop: 'rgba(56, 189, 248, 0.34)',
+    swatchColors: ['#0369A1', '#0284C7', '#0EA5E9', '#38BDF8', '#7DD3FC', '#E0F2FE']
+  },
+  {
+    id: 'EMBER',
+    stops: ['#FEF08A', '#FB923C', '#EA580C', '#450A0A'],
+    capHot: '#FEF9C3',
+    capNormal: '#FDBA74',
+    curveStroke: '#FB923C',
+    curveFillTop: 'rgba(251, 146, 60, 0.32)',
+    swatchColors: ['#7F1D1D', '#B91C1C', '#DC2626', '#EA580C', '#F97316', '#FACC15']
+  },
+  {
+    id: 'AURORA',
+    stops: ['#A7F3D0', '#2DD4BF', '#0EA5E9', '#1E1B4B'],
+    capHot: '#ECFDF5',
+    capNormal: '#5EEAD4',
+    curveStroke: '#2DD4BF',
+    curveFillTop: 'rgba(45, 212, 191, 0.30)',
+    swatchColors: ['#312E81', '#0284C7', '#0D9488', '#14B8A6', '#34D399', '#A7F3D0']
+  },
+  {
+    id: 'VIOLET',
+    stops: ['#F5D0FE', '#E879F9', '#9333EA', '#2E1065'],
+    capHot: '#FAE8FF',
+    capNormal: '#F0ABFC',
+    curveStroke: '#E879F9',
+    curveFillTop: 'rgba(232, 121, 249, 0.32)',
+    swatchColors: ['#3B0764', '#6B21A8', '#9333EA', '#C026D3', '#E879F9', '#F5D0FE']
+  },
+  {
+    id: 'AMBER',
+    stops: ['#FEF3C7', '#FBBF24', '#D97706', '#451A03'],
+    capHot: '#FFFBEB',
+    capNormal: '#FDE68A',
+    curveStroke: '#FBBF24',
+    curveFillTop: 'rgba(251, 191, 36, 0.32)',
+    swatchColors: ['#78350F', '#92400E', '#B45309', '#D97706', '#F59E0B', '#FDE047']
+  },
+  {
+    id: 'NEON',
+    stops: ['#FACC15', '#EC4899', '#22D3EE', '#1E1B4B'],
+    capHot: '#FEF08A',
+    capNormal: '#67E8F9',
+    curveStroke: '#22D3EE',
+    curveFillTop: 'rgba(34, 211, 238, 0.34)',
+    swatchColors: ['#06B6D4', '#3B82F6', '#A855F7', '#EC4899', '#F43F5E', '#A3E635']
+  },
+  {
+    id: 'FIRE',
+    stops: ['#FEF08A', '#F97316', '#DC2626', '#2B0909'],
+    capHot: '#FFFFFF',
+    capNormal: '#FDE047',
+    curveStroke: '#F97316',
+    curveFillTop: 'rgba(249, 115, 22, 0.35)',
+    swatchColors: ['#450A0A', '#991B1B', '#DC2626', '#EF4444', '#F97316', '#FDE047']
+  },
+  {
+    id: 'SILVER',
+    stops: ['#FFFFFF', '#CBD5E1', '#64748B', '#1E293B'],
+    capHot: '#FFFFFF',
+    capNormal: '#E2E8F0',
+    curveStroke: '#E2E8F0',
+    curveFillTop: 'rgba(226, 232, 240, 0.25)',
+    swatchColors: ['#1E293B', '#334155', '#475569', '#64748B', '#94A3B8', '#E2E8F0']
+  },
+  {
+    id: 'PRISM',
+    stops: ['#F43F5E', '#FACC15', '#22D3EE', '#3B0764'],
+    capHot: '#FFFFFF',
+    capNormal: '#A5F3FC',
+    curveStroke: '#FDE047',
+    curveFillTop: 'rgba(250, 204, 21, 0.26)',
+    swatchColors: ['#EF4444', '#F97316', '#FACC15', '#22C55E', '#06B6D4', '#A855F7']
+  }
+];
+
+const VISUAL_STYLES: RtaVisualStyleId[] = ['LENS', 'DOT', 'SLIT', 'TWIN'];
+
 function pctToDb(pct: number): number {
   if (pct <= 0.5) return -84;
   return -84 + (pct / 100) * 84;
 }
 
+const PALETTE_STORAGE_KEY = 'mixer360_rta_palette';
+const VISUAL_STYLE_STORAGE_KEY = 'mixer360_rta_visual_style';
+
 export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
+  t,
   fftData,
   sampleRate,
   levels,
@@ -66,7 +178,16 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
   const [weighting, setWeighting] = useState<RtaWeighting>('FLAT');
   const [speed, setSpeed] = useState<RtaSpeed>('FAST');
   const [renderMode, setRenderMode] = useState<RtaRenderMode>('HYBRID');
-  const [colorTheme, setColorTheme] = useState<'STUDIO' | 'CAR BASS' | 'EDM BEAT'>('EDM BEAT');
+  const [paletteId, setPaletteId] = useState<RtaColorPaletteId>(() => {
+    const saved = localStorage.getItem(PALETTE_STORAGE_KEY) as RtaColorPaletteId | null;
+    return saved && PALETTES.some((p) => p.id === saved) ? saved : 'CLASSIC';
+  });
+  const [visualStyle, setVisualStyle] = useState<RtaVisualStyleId>(() => {
+    const saved = localStorage.getItem(VISUAL_STYLE_STORAGE_KEY) as RtaVisualStyleId | null;
+    return saved && VISUAL_STYLES.includes(saved) ? saved : 'LENS';
+  });
+  const [styleModalOpen, setStyleModalOpen] = useState<boolean>(false);
+
   const [peakHoldEnabled, setPeakHoldEnabled] = useState<boolean>(true);
   const [peakDecayDbPerSec, setPeakDecayDbPerSec] = useState<number>(() => {
     const saved = localStorage.getItem('mixer360_rta_peak_decay');
@@ -75,6 +196,21 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
   });
   const [ghostMode, setGhostMode] = useState<boolean>(false);
   const [hoverBandIdx, setHoverBandIdx] = useState<number | null>(null);
+
+  const activePalette = useMemo(
+    () => PALETTES.find((p) => p.id === paletteId) || PALETTES[0],
+    [paletteId]
+  );
+
+  const handleSelectPalette = (id: RtaColorPaletteId) => {
+    setPaletteId(id);
+    localStorage.setItem(PALETTE_STORAGE_KEY, id);
+  };
+
+  const handleSelectVisualStyle = (style: RtaVisualStyleId) => {
+    setVisualStyle(style);
+    localStorage.setItem(VISUAL_STYLE_STORAGE_KEY, style);
+  };
 
   const handleChangePeakDecay = (val: number) => {
     const clamped = Math.max(0, Math.min(48, Math.round(val)));
@@ -92,6 +228,18 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
     () => computeRta60Bands(fftData, sampleRate, weighting, masterDspOn, idlePhase),
     [fftData, sampleRate, weighting, masterDspOn, idlePhase]
   );
+
+  // Close RTA style modal on Escape key cleanly
+  useEffect(() => {
+    if (!styleModalOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setStyleModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [styleModalOpen]);
 
   // Compute smoothed values, time-accurate peak-hold decay trace, and dominant peak frequency
   const { dominantIdx, dominantPct, hoverCurrentDb, hoverPeakDb } = useMemo(() => {
@@ -165,18 +313,12 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
     setRenderMode((prev) => (prev === 'HYBRID' ? 'BARS' : prev === 'BARS' ? 'CURVE' : 'HYBRID'));
   };
 
-  const handleCycleColorTheme = () => {
-    setColorTheme((prev) =>
-      prev === 'EDM BEAT' ? 'CAR BASS' : prev === 'CAR BASS' ? 'STUDIO' : 'EDM BEAT'
-    );
-  };
-
   const handleClearPeaks = () => {
     peakHoldRef.current.fill(0);
     peakCaptureTimeRef.current.fill(0);
   };
 
-  // High-DPI Canvas rendering for crisp 60-band spectrum graphics
+  // High-DPI Canvas rendering for crisp 60-band spectrum graphics with 10 palettes & 4 bar styles
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -254,63 +396,83 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
     const barGap = stepW > 6 ? 1.5 : 0.8;
     const barW = Math.max(1.5, stepW - barGap);
 
-    // Compute live low-end sub/kick energy (20Hz-80Hz, bands 0..11) from genuine audio signal only
+    // Compute live low-end sub energy from genuine audio signal only
     let subBassSum = 0;
     for (let i = 0; i < 12; i++) {
       subBassSum += smoothedRef.current[i];
     }
-    const subEnergy = Math.max(0, Math.min(1, (subBassSum / 12) / 72));
+    const subEnergy = Math.max(0, Math.min(1, subBassSum / 12 / 72));
 
-    // Spectrum gradient fill for bars (Studio / Car Bass / Beat-Synced EDM)
     const barGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-    if (colorTheme === 'CAR BASS') {
-      barGrad.addColorStop(0.0, subEnergy > 0.65 ? '#FF5722' : '#FB923C');
-      barGrad.addColorStop(0.3, '#38BDF8');
-      barGrad.addColorStop(0.65, '#0284C7');
-      barGrad.addColorStop(1.0, '#0C4A6E');
-    } else if (colorTheme === 'EDM BEAT') {
-      barGrad.addColorStop(0.0, subEnergy > 0.6 ? '#FACC15' : '#F43F5E');
-      barGrad.addColorStop(0.28, subEnergy > 0.45 ? '#E879F9' : '#A855F7');
-      barGrad.addColorStop(0.62, '#22D3EE');
-      barGrad.addColorStop(1.0, '#1E1B4B');
-    } else {
-      barGrad.addColorStop(0.0, '#EF4444'); // Crimson peak
-      barGrad.addColorStop(0.18, '#FF9800'); // Amber warm
-      barGrad.addColorStop(0.42, '#10B981'); // Emerald body
-      barGrad.addColorStop(1.0, '#065F46'); // Deep emerald floor
-    }
+    barGrad.addColorStop(0.0, activePalette.stops[0]);
+    barGrad.addColorStop(0.24, activePalette.stops[1]);
+    barGrad.addColorStop(0.55, activePalette.stops[2]);
+    barGrad.addColorStop(1.0, activePalette.stops[3]);
 
-    // Draw 60 frequency bars
+    const getBarFillStyle = (bandIdx: number): string | CanvasGradient => {
+      if (paletteId === 'PRISM') {
+        const hue = Math.round((bandIdx / RTA_BAND_COUNT) * 300);
+        return `hsl(${hue}, 90%, 58%)`;
+      }
+      return barGrad;
+    };
+
+    // Draw 60 frequency bars styled by LENS / DOT / SLIT / TWIN
     if (renderMode === 'BARS' || renderMode === 'HYBRID') {
+      const centerY = padT + plotH * 0.5;
       for (let i = 0; i < RTA_BAND_COUNT; i++) {
         const val = smoothedRef.current[i];
         if (val <= 0.25) continue;
         const barH = Math.max(1.5, (val / 100) * plotH);
         const x = padL + i * stepW + barGap * 0.5;
-        const y = padT + plotH - barH;
+        const fillStyle = getBarFillStyle(i);
 
-        ctx.fillStyle = barGrad;
-        ctx.globalAlpha = renderMode === 'HYBRID' ? 0.82 + subEnergy * 0.14 : 0.95;
-        ctx.fillRect(x, y, barW, barH);
+        ctx.globalAlpha = renderMode === 'HYBRID' ? 0.86 + subEnergy * 0.12 : 0.96;
 
-        // Crisp illuminated cap
-        if (val > 4) {
-          ctx.fillStyle =
-            colorTheme === 'EDM BEAT'
-              ? subEnergy > 0.6
-                ? '#FEF08A'
-                : '#F5D0FE'
-              : colorTheme === 'CAR BASS'
-              ? val > 78
-                ? '#FDBA74'
-                : '#7DD3FC'
-              : val > 84
-              ? '#FCA5A5'
-              : val > 62
-              ? '#FCD34D'
-              : '#6EE7B7';
-          ctx.globalAlpha = 0.95;
-          ctx.fillRect(x, y, barW, 1.5);
+        if (visualStyle === 'DOT') {
+          const dotRadius = Math.max(1.3, Math.min(barW * 0.48, 3.2));
+          const pitch = Math.max(4.5, dotRadius * 2.5);
+          const steps = Math.max(1, Math.floor(barH / pitch));
+          ctx.fillStyle = fillStyle;
+          for (let s = 0; s < steps; s++) {
+            const cy = padT + plotH - (s * pitch + dotRadius + 1);
+            if (cy < padT) break;
+            ctx.beginPath();
+            ctx.arc(x + barW * 0.5, cy, dotRadius, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (visualStyle === 'SLIT') {
+          const segH = 2.6;
+          const segGap = 1.8;
+          const pitch = segH + segGap;
+          const steps = Math.max(1, Math.floor(barH / pitch));
+          ctx.fillStyle = fillStyle;
+          for (let s = 0; s < steps; s++) {
+            const sy = padT + plotH - (s + 1) * pitch + segGap * 0.5;
+            if (sy < padT) break;
+            ctx.fillRect(x, sy, barW, segH);
+          }
+        } else if (visualStyle === 'TWIN') {
+          const halfH = Math.max(1.5, barH * 0.5);
+          ctx.fillStyle = fillStyle;
+          ctx.fillRect(x, centerY - halfH, barW, halfH);
+          ctx.globalAlpha = (renderMode === 'HYBRID' ? 0.86 : 0.95) * 0.72;
+          ctx.fillRect(x, centerY + 0.5, barW, halfH);
+        } else {
+          // LENS (glowing bevel bar with luminous top cap)
+          const y = padT + plotH - barH;
+          ctx.fillStyle = fillStyle;
+          ctx.fillRect(x, y, barW, barH);
+          // Subtle glass lens inner highlight strip
+          if (barW >= 3 && barH >= 4) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+            ctx.fillRect(x + 0.5, y, Math.max(1, barW * 0.28), barH);
+          }
+          if (val > 4) {
+            ctx.fillStyle = val > 78 ? activePalette.capHot : activePalette.capNormal;
+            ctx.globalAlpha = 0.95;
+            ctx.fillRect(x, y, barW, 1.8);
+          }
         }
       }
       ctx.globalAlpha = 1;
@@ -342,21 +504,20 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
         ctx.lineTo(padL, padT + plotH);
         ctx.closePath();
         const curveFill = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-        curveFill.addColorStop(0, 'rgba(56, 189, 248, 0.35)');
-        curveFill.addColorStop(1, 'rgba(16, 185, 129, 0.04)');
+        curveFill.addColorStop(0, activePalette.curveFillTop);
+        curveFill.addColorStop(1, 'rgba(15, 23, 42, 0.04)');
         ctx.fillStyle = curveFill;
         ctx.fill();
         ctx.restore();
       }
 
-      ctx.strokeStyle = '#38BDF8';
+      ctx.strokeStyle = activePalette.curveStroke;
       ctx.lineWidth = renderMode === 'CURVE' ? 2 : 1.35;
       ctx.stroke();
     }
 
     // Draw continuous peak-hold decay line + subtle area trace + per-band caps
     if (peakHoldEnabled) {
-      // Translucent peak envelope under-fill
       ctx.save();
       ctx.beginPath();
       for (let i = 0; i < RTA_BAND_COUNT; i++) {
@@ -379,7 +540,6 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
       ctx.fill();
       ctx.restore();
 
-      // Continuous glowing peak-hold decay line across all 60 center frequencies
       ctx.save();
       ctx.beginPath();
       for (let i = 0; i < RTA_BAND_COUNT; i++) {
@@ -401,7 +561,6 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
       ctx.stroke();
       ctx.restore();
 
-      // Crisp per-band peak-hold tick caps
       for (let i = 0; i < RTA_BAND_COUNT; i++) {
         const pVal = peakHoldRef.current[i];
         if (pVal < 3) continue;
@@ -434,7 +593,7 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
     }
 
     ctx.restore();
-  }, [bands, renderMode, colorTheme, peakHoldEnabled, peakDecayDbPerSec, hoverBandIdx, expanded, speed]);
+  }, [bands, renderMode, activePalette, paletteId, visualStyle, peakHoldEnabled, peakDecayDbPerSec, hoverBandIdx, expanded, speed]);
 
   const handlePointerInspect = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -550,14 +709,18 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
             {renderMode}
           </button>
 
-          {/* Beat-Synced Color Theme */}
+          {/* RTA STYLE Picker Trigger (10 Palettes + 4 Styles) */}
           <button
             type="button"
-            onClick={handleCycleColorTheme}
-            className="px-2 py-0.5 text-[9px] font-mono-console font-bold rounded bg-[#151A24] hover:bg-[#1E2534] text-fuchsia-300 border border-[#293246] whitespace-nowrap shrink-0 transition-colors"
-            title="Cycle RTA color theme (EDM BEAT / CAR BASS / STUDIO)"
+            onClick={() => setStyleModalOpen(true)}
+            className="px-2 py-0.5 text-[9px] font-mono-console font-bold rounded bg-[#102029] hover:bg-[#16303D] text-cyan-200 border border-cyan-500/70 flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors shadow-[0_0_8px_rgba(34,211,238,0.2)] cursor-pointer"
+            title={t?.rtaStyle.modalTitle || 'RTA Style & Color Palette'}
           >
-            {colorTheme}
+            <Palette className="w-2.5 h-2.5 text-cyan-400 shrink-0" />
+            <span>{t?.rtaStyle.button || 'RTA STYLE'}</span>
+            <span className="text-[8px] text-amber-300">
+              ({paletteId} · {visualStyle})
+            </span>
           </button>
 
           {/* Peak Hold Line Toggle + Adjustable Decay Speed Control + Reset */}
@@ -668,6 +831,185 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {/* Hardware RTA Style & Color Palette Picker Modal */}
+      {styleModalOpen && (
+        <div
+          className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setStyleModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-xl border border-[#3B4861] bg-[#121721] shadow-[0_24px_60px_rgba(0,0,0,0.9)] p-3 sm:p-4 flex flex-col gap-3 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#232D3F]">
+              <div className="flex items-center gap-2">
+                <Palette className="w-4 h-4 text-cyan-400 shrink-0" />
+                <h3 className="text-xs sm:text-sm font-ui-i18n font-bold text-slate-100">
+                  {t?.rtaStyle.modalTitle || 'รูปแบบ & สีสันกราฟ RTA 60 แบนด์'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStyleModalOpen(false)}
+                className="p-1 rounded bg-[#1A2130] text-slate-400 hover:text-white border border-[#2D384D] cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* 10 Color Palettes (2 rows x 5 cols) */}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[10px] font-ui-i18n font-bold text-slate-400 uppercase tracking-wider">
+                {t?.rtaStyle.palettesTitle || 'ชุดสีกราฟ (10 โทนสี)'}
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {PALETTES.map((p) => {
+                  const isSelected = paletteId === p.id;
+                  const heights = [42, 68, 86, 60, 78, 92, 54, 72, 48, 64];
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handleSelectPalette(p.id)}
+                      className={`flex flex-col items-center p-2 rounded-lg border transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#172636] border-cyan-400 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
+                          : 'bg-[#0B0F17] border-[#253042] hover:border-[#3E506E]'
+                      }`}
+                    >
+                      {/* Miniature Live Swatch Preview Bars */}
+                      <div className="w-full h-9 bg-[#070A0F] rounded border border-[#1E2736] px-1.5 py-1 flex items-end justify-between gap-[2px] mb-1.5">
+                        {heights.map((bh, idx) => {
+                          const color =
+                            p.id === 'PRISM'
+                              ? p.swatchColors[idx % p.swatchColors.length]
+                              : `linear-gradient(to top, ${p.stops[3]}, ${p.stops[2]}, ${p.stops[1]}, ${p.stops[0]})`;
+                          return (
+                            <span
+                              key={idx}
+                              className="flex-1 rounded-t-[1px]"
+                              style={{
+                                height: `${bh}%`,
+                                background: color
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                      <span
+                        className={`text-[10px] font-mono-console font-bold tracking-wider ${
+                          isSelected ? 'text-cyan-300' : 'text-slate-300'
+                        }`}
+                      >
+                        {p.id}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 4 Render Styles: LENS, DOT, SLIT, TWIN */}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[10px] font-ui-i18n font-bold text-slate-400 uppercase tracking-wider">
+                {t?.rtaStyle.stylesTitle || 'สไตล์แท่งความถี่ (4 รูปแบบ)'}
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {VISUAL_STYLES.map((st) => {
+                  const isSelected = visualStyle === st;
+                  const sampleHeights = [55, 80, 92, 68, 84, 52, 74, 44];
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => handleSelectVisualStyle(st)}
+                      className={`flex flex-col items-center p-2 rounded-lg border transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#1D2534] border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
+                          : 'bg-[#0B0F17] border-[#253042] hover:border-[#3E506E]'
+                      }`}
+                    >
+                      <div className="w-full h-9 bg-[#070A0F] rounded border border-[#1E2736] px-2 py-1 flex items-center justify-between gap-1 mb-1.5 overflow-hidden">
+                        {st === 'DOT' &&
+                          sampleHeights.map((bh, idx) => (
+                            <div key={idx} className="flex-1 h-full flex flex-col justify-end items-center gap-[2px]">
+                              {Array.from({ length: Math.max(2, Math.round(bh / 25)) }, (_, k) => (
+                                <span
+                                  key={k}
+                                  className="w-1.5 h-1.5 rounded-full"
+                                  style={{ backgroundColor: activePalette.stops[k === 0 ? 0 : 1] }}
+                                />
+                              ))}
+                            </div>
+                          ))}
+                        {st === 'SLIT' &&
+                          sampleHeights.map((bh, idx) => (
+                            <div key={idx} className="flex-1 h-full flex flex-col justify-end gap-[2px]">
+                              {Array.from({ length: Math.max(2, Math.round(bh / 22)) }, (_, k) => (
+                                <span
+                                  key={k}
+                                  className="w-full h-[3px] rounded-[0.5px]"
+                                  style={{ backgroundColor: activePalette.stops[k === 0 ? 0 : 2] }}
+                                />
+                              ))}
+                            </div>
+                          ))}
+                        {st === 'TWIN' &&
+                          sampleHeights.map((bh, idx) => (
+                            <div key={idx} className="flex-1 h-full flex flex-col items-center justify-center">
+                              <span
+                                className="w-full rounded-[1px]"
+                                style={{
+                                  height: `${bh * 0.8}%`,
+                                  background: `linear-gradient(to bottom, ${activePalette.stops[0]}, ${activePalette.stops[2]}, ${activePalette.stops[0]})`
+                                }}
+                              />
+                            </div>
+                          ))}
+                        {st === 'LENS' &&
+                          sampleHeights.map((bh, idx) => (
+                            <div key={idx} className="flex-1 h-full flex items-end">
+                              <span
+                                className="w-full rounded-t-[1px] border-t border-white/60"
+                                style={{
+                                  height: `${bh}%`,
+                                  background: `linear-gradient(to top, ${activePalette.stops[3]}, ${activePalette.stops[1]}, ${activePalette.stops[0]})`
+                                }}
+                              />
+                            </div>
+                          ))}
+                      </div>
+                      <span
+                        className={`text-[10px] font-mono-console font-bold tracking-wider ${
+                          isSelected ? 'text-amber-300' : 'text-slate-300'
+                        }`}
+                      >
+                        {st}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Footer Confirm Button */}
+            <div className="flex items-center justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setStyleModalOpen(false)}
+                className="px-5 py-1.5 rounded-md bg-gradient-to-b from-[#FF6D33] to-[#E64A19] hover:brightness-110 text-white text-xs font-ui-i18n font-bold border border-orange-300/40 shadow-md cursor-pointer"
+              >
+                {t?.rtaStyle.confirm || 'ตกลง'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 });

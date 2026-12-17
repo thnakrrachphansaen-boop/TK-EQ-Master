@@ -59,6 +59,11 @@ export interface AudioDspPluginInterface {
   startSystemCapture(): Promise<{ started: boolean; status: SystemCaptureStatus; reason?: string }>;
   stopSystemCapture(): Promise<{ stopped: boolean }>;
   getSystemCaptureStatus(): Promise<{ status: SystemCaptureStatus; active: boolean }>;
+  resumeSystemCaptureIfAuthorized(): Promise<{
+    resumed: boolean;
+    requiresPrompt?: boolean;
+    status: SystemCaptureStatus;
+  }>;
   addListener(
     eventName: 'systemAudioPcm',
     listenerFunc: (event: SystemAudioPcmEvent) => void
@@ -209,6 +214,14 @@ class AudioDspWebFallback implements AudioDspPluginInterface {
   async getSystemCaptureStatus(): Promise<{ status: SystemCaptureStatus; active: boolean }> {
     const status = this.engine.getSystemCaptureStatus();
     return { status, active: status === 'active' };
+  }
+
+  async resumeSystemCaptureIfAuthorized(): Promise<{
+    resumed: boolean;
+    requiresPrompt?: boolean;
+    status: SystemCaptureStatus;
+  }> {
+    return { resumed: false, requiresPrompt: false, status: 'idle' };
   }
 
   async addListener(): Promise<PluginListenerHandle> {

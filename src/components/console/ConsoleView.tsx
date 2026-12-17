@@ -6,7 +6,7 @@ import { FrequencyGraph } from '../common/FrequencyGraph';
 import { RotaryKnob } from '../common/RotaryKnob';
 import { Rta60Overlay } from '../common/Rta60Overlay';
 import { RtaSpeed } from '../../utils/rtaAnalyzer';
-import { AudioLevels, AbCompareMode, AudioSourceKind, InputMeterLevels, SystemCaptureStatus } from '../../types/dsp';
+import { AudioLevels, AbCompareMode, AudioSourceKind, BandMode, InputMeterLevels, SystemCaptureStatus } from '../../types/dsp';
 import { TranslationDictionary } from '../../i18n/translations';
 import { LineInPanel } from '../common/LineInPanel';
 import { SignalRoutingBar } from '../common/SignalRoutingBar';
@@ -25,6 +25,16 @@ interface ConsoleChannelItem {
   active: boolean;
 }
 
+const CHANNEL_TO_BAND_MODE: Partial<Record<string, BandMode>> = {
+  graphic: 'EQ 30',
+  eq5: 'EQ 5',
+  eq15: 'EQ 15',
+  eq10: 'EQ 10',
+  eq35: 'EQ 35',
+  eq45: 'EQ 45',
+  eq60: 'EQ 60'
+};
+
 interface ConsoleViewProps {
   t: TranslationDictionary;
   levels: AudioLevels;
@@ -41,6 +51,13 @@ interface ConsoleViewProps {
     subsonicFreq: number;
     subBassDb: number;
   };
+  micLevelDb?: number;
+  fxMixPct?: number;
+  stereoWidth?: number;
+  crossoverActive?: boolean;
+  eqBandMode?: BandMode;
+  channelSends?: Record<string, number>;
+  channelMutes?: Record<string, boolean>;
   masterDspOn: boolean;
   ledBarEnabled: boolean;
   rtaOverlayEnabled: boolean;
@@ -56,6 +73,8 @@ interface ConsoleViewProps {
   onUploadAudioFile: (file: File) => void;
   onChangeRtaSpeed: (speed: RtaSpeed) => void;
   onFaderChange: (channelId: string, value: number) => void;
+  onToggleChannelMute?: (channelId: string) => void;
+  onSelectEqBandMode?: (mode: BandMode) => void;
   engine: AudioDspEngine;
   abCompareMode: AbCompareMode;
   dspGraphConnected: boolean;
@@ -76,6 +95,13 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   sampleRate,
   graphicGainsL,
   mixerLevels,
+  micLevelDb = -18,
+  fxMixPct = 28,
+  stereoWidth = 100,
+  crossoverActive = false,
+  eqBandMode = 'EQ 30',
+  channelSends = {},
+  channelMutes = {},
   masterDspOn,
   ledBarEnabled,
   rtaOverlayEnabled,
@@ -91,6 +117,8 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   onUploadAudioFile,
   onChangeRtaSpeed,
   onFaderChange,
+  onToggleChannelMute,
+  onSelectEqBandMode,
   engine,
   abCompareMode,
   dspGraphConnected,
@@ -103,37 +131,55 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   onShowToast
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [selectedChannelId, setSelectedChannelId] = useState<string>('low');
+  const [selectedChannelId, setSelectedChannelId] = useState<string>('graphic');
 
-  const [channels, setChannels] = useState<ConsoleChannelItem[]>([
-    { id: 'eq5', label: 'EQ 5', subLabel: '5 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq10', label: 'EQ 10', subLabel: '10 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq15', label: 'EQ 15', subLabel: '15 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq31', label: 'EQ 31', subLabel: '31 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'eq45', label: 'EQ 45', subLabel: '45 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'param', label: 'PARAM', subLabel: 'FILTER', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'xover', label: 'XOVER', subLabel: 'CROSSOVER', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
-    { id: 'low', label: 'LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'mid', label: 'MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'high', label: 'HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
-    { id: 'bass', label: 'BASS', subLabel: 'LOW BOOST', value: mixerLevels.bassBoostGain, min: 0, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0 },
-    { id: 'subsonic', label: 'SUBSONIC', subLabel: 'HPF CUT', value: mixerLevels.subsonicFreq, min: 0, max: 50, step: 1, unit: 'Hz', active: mixerLevels.subsonicFreq > 0 },
-    { id: 'subbass', label: 'SUB BASS', subLabel: 'SUB GAIN', value: mixerLevels.subBassDb, min: 0, max: 15, step: 0.2, unit: 'dB', active: true }
+  const [channels, setChannels] = useState<ConsoleChannelItem[]>(() => [
+    { id: 'mic_level', label: 'MIC LEVEL', subLabel: 'PREAMP', value: micLevelDb, min: -36, max: 12, step: 0.5, unit: 'dB', active: channelMutes.mic_level !== true },
+    { id: 'graphic', label: '1 GRAPHIC', subLabel: '30 BAND', value: channelSends.graphic ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.graphic !== true },
+    { id: 'eq5', label: '2 EQ 5', subLabel: '5 BAND', value: channelSends.eq5 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq5 !== true },
+    { id: 'eq15', label: '3 EQ 15', subLabel: '15 BAND', value: channelSends.eq15 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq15 !== true },
+    { id: 'eq10', label: '4 EQ 10', subLabel: '10 BAND', value: channelSends.eq10 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq10 !== true },
+    { id: 'eq35', label: '5 EQ 35', subLabel: '35 BAND', value: channelSends.eq35 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq35 !== true },
+    { id: 'eq45', label: '6 EQ 45', subLabel: '45 BAND', value: channelSends.eq45 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq45 !== true },
+    { id: 'eq60', label: '7 EQ 60', subLabel: '60 BAND', value: channelSends.eq60 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq60 !== true },
+    { id: 'param', label: '8 PARAM', subLabel: 'FILTER', value: channelSends.param ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.param !== true },
+    { id: 'xover', label: '9 XOVER', subLabel: 'CROSSOVER', value: channelSends.xover ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.xover !== true },
+    { id: 'low', label: '10 LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: channelMutes.low !== true },
+    { id: 'mid', label: '11 MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: channelMutes.mid !== true },
+    { id: 'high', label: '12 HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: channelMutes.high !== true },
+    { id: 'bass', label: '13 BASS', subLabel: 'LOW BOOST', value: mixerLevels.bassBoostGain, min: 0, max: 12, step: 0.5, unit: 'dB', active: (mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0) && channelMutes.bass !== true },
+    { id: 'subsonic', label: '14 SUBSONIC', subLabel: 'HPF CUT', value: mixerLevels.subsonicFreq, min: 0, max: 50, step: 1, unit: 'Hz', active: mixerLevels.subsonicFreq > 0 && channelMutes.subsonic !== true },
+    { id: 'subbass', label: '15 SUB BASS', subLabel: 'SUB GAIN', value: mixerLevels.subBassDb, min: 0, max: 15, step: 0.2, unit: 'dB', active: channelMutes.subbass !== true },
+    { id: 'width', label: '16 WIDTH', subLabel: 'STEREO M/S', value: stereoWidth, min: 0, max: 200, step: 1, unit: '%', active: channelMutes.width !== true },
+    { id: 'fx_mix', label: '17 FX MIX', subLabel: 'REVERB/ECHO', value: fxMixPct, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.fx_mix !== true }
   ]);
 
   useEffect(() => {
     setChannels((prev) =>
       prev.map((ch) => {
-        if (ch.id === 'low') return { ...ch, value: mixerLevels.lowDb };
-        if (ch.id === 'mid') return { ...ch, value: mixerLevels.midDb };
-        if (ch.id === 'high') return { ...ch, value: mixerLevels.highDb };
-        if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain, active: mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0 };
-        if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq, active: mixerLevels.subsonicFreq > 0 };
-        if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb };
+        const isUnmuted = channelMutes[ch.id] !== true;
+        if (ch.id === 'mic_level') return { ...ch, value: micLevelDb, active: isUnmuted };
+        if (ch.id === 'graphic' || ch.id === 'eq5' || ch.id === 'eq15' || ch.id === 'eq10' || ch.id === 'eq35' || ch.id === 'eq45' || ch.id === 'eq60' || ch.id === 'param' || ch.id === 'xover') {
+          return { ...ch, value: channelSends[ch.id] ?? ch.value, active: isUnmuted };
+        }
+        if (ch.id === 'low') return { ...ch, value: mixerLevels.lowDb, active: isUnmuted };
+        if (ch.id === 'mid') return { ...ch, value: mixerLevels.midDb, active: isUnmuted };
+        if (ch.id === 'high') return { ...ch, value: mixerLevels.highDb, active: isUnmuted };
+        if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain, active: (mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0) && isUnmuted };
+        if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq, active: mixerLevels.subsonicFreq > 0 && isUnmuted };
+        if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb, active: isUnmuted };
+        if (ch.id === 'width') return { ...ch, value: stereoWidth, active: isUnmuted };
+        if (ch.id === 'fx_mix') return { ...ch, value: fxMixPct, active: isUnmuted };
         return ch;
       })
     );
   }, [
+    micLevelDb,
+    fxMixPct,
+    stereoWidth,
+    crossoverActive,
+    channelSends,
+    channelMutes,
     mixerLevels.lowDb,
     mixerLevels.midDb,
     mixerLevels.highDb,
@@ -143,6 +189,14 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     mixerLevels.subBassDb
   ]);
 
+  const handleSelectChannel = (id: string) => {
+    setSelectedChannelId(id);
+    const mappedMode = CHANNEL_TO_BAND_MODE[id];
+    if (mappedMode && onSelectEqBandMode) {
+      onSelectEqBandMode(mappedMode);
+    }
+  };
+
   const handleChannelValueChange = (id: string, val: number) => {
     setChannels((prev) => prev.map((ch) => (ch.id === id ? { ...ch, value: val } : ch)));
     onFaderChange(id, val);
@@ -150,6 +204,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
 
   const handleToggleChannelMute = (id: string) => {
     setChannels((prev) => prev.map((ch) => (ch.id === id ? { ...ch, active: !ch.active } : ch)));
+    onToggleChannelMute?.(id);
   };
 
   const selectedChannel = channels.find((ch) => ch.id === selectedChannelId) || channels[0];
@@ -242,6 +297,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
       <div className="relative flex-1 min-h-0 flex flex-col gap-2">
         {rtaOverlayEnabled && (
           <Rta60Overlay
+            t={t}
             fftData={rtaFftData}
             sampleRate={sampleRate}
             levels={levels}
@@ -257,10 +313,10 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
           />
         )}
 
-        {/* Top Monitor Deck: Mini EQ Curve Preview + Dual Analog VU + LED Level Bar + SELECTED CONTROL Knob */}
+        {/* Top Monitor Deck: Mini EQ Curve Preview + Dual Main & Sub Analog VU + LED Level Bar + SELECTED CONTROL Knob */}
         <div className="flex flex-wrap items-center gap-2 p-2.5 bg-[#181B22] border border-[#2A2F3A] rounded-md shrink-0 shadow-lg">
           {/* Mini EQ Curve Preview */}
-          <div className="flex-1 min-w-[210px] max-w-[320px]">
+          <div className="flex-1 min-w-[200px] max-w-[300px]">
             <FrequencyGraph
               title={t.consoleView.chCurveTitle}
               graphicGains={graphicGainsL}
@@ -270,26 +326,48 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
             />
           </div>
 
-          {/* Dual Animated Analog VU Meters */}
-          <div className="flex items-center gap-2">
+          {/* Dual Animated Main Analog VU Meters */}
+          <div className="flex items-center gap-1.5">
             <AnalogVuMeter
               channel="L"
               needlePosition={levels.leftVuNeedle}
               dbValue={levels.leftRms}
-              width={142}
+              peakDb={levels.leftPeak}
+              width={128}
               height={102}
             />
             <AnalogVuMeter
               channel="R"
               needlePosition={levels.rightVuNeedle}
               dbValue={levels.rightRms}
-              width={142}
+              peakDb={levels.rightPeak}
+              width={128}
+              height={102}
+            />
+          </div>
+
+          {/* Dual SUB VU 25–80 Hz Analog Meters */}
+          <div className="flex items-center gap-1.5">
+            <AnalogVuMeter
+              channel="L"
+              title={t.mixer.subVuTitle}
+              needlePosition={levels.subLeftVuNeedle ?? 0}
+              dbValue={levels.subLeftRms ?? -60}
+              width={128}
+              height={102}
+            />
+            <AnalogVuMeter
+              channel="R"
+              title={t.mixer.subVuTitle}
+              needlePosition={levels.subRightVuNeedle ?? 0}
+              dbValue={levels.subRightRms ?? -60}
+              width={128}
               height={102}
             />
           </div>
 
           {/* LED Level Bar */}
-          <div className="flex-1 min-w-[180px]">
+          <div className="flex-1 min-w-[165px]">
             <DigitalPeakMeter
               rmsL={levels.leftRms}
               rmsR={levels.rightRms}
@@ -382,12 +460,15 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
                   )
                 );
 
+                const mappedMode = CHANNEL_TO_BAND_MODE[ch.id];
+                const subText = mappedMode && mappedMode === eqBandMode ? `${ch.subLabel} • LIVE` : ch.subLabel;
+
                 return (
                   <VerticalFader
                     key={ch.id}
                     id={ch.id}
                     label={ch.label}
-                    subLabel={ch.subLabel}
+                    subLabel={subText}
                     value={ch.value}
                     min={ch.min}
                     max={ch.max}
@@ -399,7 +480,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
                     selected={ch.id === selectedChannelId}
                     active={ch.active}
                     height={138}
-                    onSelect={() => setSelectedChannelId(ch.id)}
+                    onSelect={() => handleSelectChannel(ch.id)}
                     onToggleActive={() => handleToggleChannelMute(ch.id)}
                     onChange={(val) => handleChannelValueChange(ch.id, val)}
                   />

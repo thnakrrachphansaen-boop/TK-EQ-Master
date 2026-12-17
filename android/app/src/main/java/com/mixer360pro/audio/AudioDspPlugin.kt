@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
@@ -22,12 +23,14 @@ import android.media.projection.MediaProjectionManager
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
 import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -584,6 +587,181 @@ class AudioDspPlugin : Plugin() {
                 .put("status", captureStatus)
                 .put("active", isCapturingSystemAudio && captureStatus == "active")
         )
+    }
+
+    @PluginMethod
+    fun resumeSystemCaptureIfAuthorized(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            call.resolve(
+                JSObject()
+                    .put("resumed", false)
+                    .put("requiresPrompt", false)
+                    .put("status", "idle")
+            )
+            return
+        }
+
+        val hasRecordAudio = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!hasRecordAudio) {
+            call.resolve(
+                JSObject()
+                    .put("resumed", false)
+                    .put("requiresPrompt", true)
+                    .put("status", "idle")
+            )
+            return
+        }
+
+        if (isCapturingSystemAudio && audioRecord != null && mediaProjection != null) {
+            emitSystemStatus("active", "AudioPlaybackCapture already active")
+            call.resolve(
+                JSObject()
+                    .put("resumed", true)
+                    .put("requiresPrompt", false)
+                    .put("status", "active")
+            )
+            return
+        }
+
+        // Only resume silently if Android already has an active MediaProjection token (never force unsolicited dialog)
+        val existingProjection = mediaProjection
+        if (existingProjection == null) {
+            call.resolve(
+                JSObject()
+                    .put("resumed", false)
+                    .put("requiresPrompt", true)
+                    .put("status", "idle")
+            )
+            return
+        }
+
+        call.resolve(
+            JSObject()
+                .put("resumed", false)
+                .put("requiresPrompt", true)
+                .put("status", "idle")
+        )
+    }
+
+    @PluginMethod
+    fun getAudioRoutingStatus(call: PluginCall) {
+        try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            val inputList = JSArray()
+            val outputList = JSArray()
+            var btConnected = false
+            var usbOrWiredConnected = false
+            var routeLabel = "Android System Speaker / Default"
+
+            if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val inputs = am.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                for (dev in inputs) {
+                    val kind = describeAudioDeviceType(dev.type)
+                    if (isBluetoothDevice(dev.type)) btConnected = true
+                    if (isWiredOrUsbDevice(dev.type)) usbOrWiredConnected = true
+                    inputList.put(
+                        JSObject()
+                            .put("name", dev.productName?.toString() ?: kind)
+                            .put("kind", kind)
+                    )
+                }
+
+                val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                for (dev in outputs) {
+                    val kind = describeAudioDeviceType(dev.type)
+                    val devName = dev.productName?.toString() ?: kind
+                    if (isBluetoothDevice(dev.type)) {
+                        btConnected = true
+                        routeLabel = "$devName ($kind)"
+                    } else if (isWiredOrUsbDevice(dev.type)) {
+                        usbOrWiredConnected = true
+                        if (!btConnected) routeLabel = "$devName ($kind)"
+                    }
+                    outputList.put(
+                        JSObject()
+                            .put("name", devName)
+                            .put("kind", kind)
+                    )
+                }
+            }
+
+            call.resolve(
+                JSObject()
+                    .put("bluetoothConnected", btConnected)
+                    .put("wiredUsbConnected", usbOrWiredConnected)
+                    .put("inputDevices", inputList)
+                    .put("outputDevices", outputList)
+                    .put("outputRoute", routeLabel)
+                    .put("native", true)
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "getAudioRoutingStatus error: ${e.message}")
+            call.resolve(
+                JSObject()
+                    .put("bluetoothConnected", false)
+                    .put("wiredUsbConnected", false)
+                    .put("inputDevices", JSArray())
+                    .put("outputDevices", JSArray())
+                    .put("outputRoute", "Android System Audio")
+                    .put("native", true)
+            )
+        }
+    }
+
+    private fun isBluetoothDevice(type: Int): Boolean {
+        return type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+            type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+    }
+
+    private fun isWiredOrUsbDevice(type: Int): Boolean {
+        return type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+            type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+            type == AudioDeviceInfo.TYPE_USB_ACCESSORY ||
+            type == AudioDeviceInfo.TYPE_AUX_LINE ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && type == AudioDeviceInfo.TYPE_USB_HEADSET)
+    }
+
+    private fun describeAudioDeviceType(type: Int): String {
+        return when (type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth A2DP"
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth SCO"
+            AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired Headset"
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired Headphones"
+            AudioDeviceInfo.TYPE_USB_DEVICE -> "USB Audio"
+            AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB Accessory"
+            AudioDeviceInfo.TYPE_AUX_LINE -> "AUX / Line"
+            AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Built-in Mic"
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Built-in Speaker"
+            else -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && type == AudioDeviceInfo.TYPE_USB_HEADSET) {
+                    "USB Headset"
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                ) {
+                    "Bluetooth LE Audio"
+                } else {
+                    "Android Audio Device"
+                }
+            }
+        }
+    }
+
+    @PluginMethod
+    fun openPermissionSettings(call: PluginCall) {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            call.resolve(JSObject().put("opened", true))
+        } catch (e: Exception) {
+            Log.e(TAG, "openPermissionSettings error: ${e.message}")
+            call.resolve(JSObject().put("opened", false))
+        }
     }
 
     private fun stopCaptureInternal() {
