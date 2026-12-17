@@ -922,20 +922,21 @@ class AudioDspPlugin : Plugin() {
                 ret.put("sourceApp", appName)
                 ret.put("isPlaying", activeController.playbackState?.state == PlaybackState.STATE_PLAYING)
             } else {
-                ret.put("title", "Studio Sub-Bass Master Track")
-                ret.put("artist", "Mixer-360 Audio Engine")
-                ret.put("album", "Internal 30-Band Console")
-                ret.put("sourceApp", "Mixer-360 Native DSP")
-                ret.put("isPlaying", true)
+                // Never fabricate a playing source when Android exposes no active MediaSession.
+                ret.put("title", "")
+                ret.put("artist", "")
+                ret.put("album", "")
+                ret.put("sourceApp", "No active media session")
+                ret.put("isPlaying", false)
             }
             call.resolve(ret)
         } catch (e: Exception) {
             Log.e(TAG, "getNowPlayingMetadata error: ${e.message}")
-            ret.put("title", "Studio Sub-Bass Master Track")
-            ret.put("artist", "Mixer-360 Audio Engine")
-            ret.put("album", "Internal 30-Band Console")
-            ret.put("sourceApp", "Mixer-360 Native DSP")
-            ret.put("isPlaying", true)
+            ret.put("title", "")
+            ret.put("artist", "")
+            ret.put("album", "")
+            ret.put("sourceApp", "Media session access unavailable")
+            ret.put("isPlaying", false)
             call.resolve(ret)
         }
     }
