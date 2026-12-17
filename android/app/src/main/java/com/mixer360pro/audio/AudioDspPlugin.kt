@@ -95,7 +95,9 @@ class AudioDspPlugin : Plugin() {
 
             if (bassBoost == null) {
                 bassBoost = BassBoost(0, audioSessionId).apply {
-                    enabled = isDspActive
+                    // Bass is processed by the shared Web Audio DSP graph.
+                    // Keep the global Android effect disabled to prevent double processing.
+                    enabled = false
                 }
                 Log.d(TAG, "Native BassBoost initialized. Strength supported: ${bassBoost?.strengthSupported}")
             }
@@ -143,7 +145,9 @@ class AudioDspPlugin : Plugin() {
 
         try {
             equalizer?.enabled = enabled
-            bassBoost?.enabled = enabled
+            // Do not enable the global Android BassBoost: external PCM already passes
+            // through the Web Audio bass shelf. Enabling both can cause pumping/phase artifacts.
+            bassBoost?.enabled = false
             virtualizer?.enabled = enabled
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -297,13 +301,10 @@ class AudioDspPlugin : Plugin() {
         val strength = call.getInt("strength", 500) ?: 500
 
         try {
-            bassBoost?.let { bb ->
-                bb.enabled = enabled
-                if (bb.strengthSupported) {
-                    val clampedStrength = strength.coerceIn(0, 1000).toShort()
-                    bb.setStrength(clampedStrength)
-                }
-            }
+            // Bass Boost is intentionally handled only by AudioDspEngine's shared
+            // Web Audio graph. The Android session-0 effect is global and would stack
+            // a second bass processor on the processed-monitor output.
+            bassBoost?.enabled = false
             call.resolve(JSObject().put("success", true))
         } catch (e: Exception) {
             Log.e(TAG, "setBassBoost error: ${e.message}")
