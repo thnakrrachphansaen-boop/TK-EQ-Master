@@ -91,6 +91,8 @@ export interface AudioDspPluginInterface {
     album: string;
     sourceApp: string;
     isPlaying: boolean;
+    sessionStatus?: 'playing' | 'no_playing_session' | 'permission_required' | 'permission_error' | 'unavailable';
+    packageName?: string;
   }>;
   startSystemCapture(): Promise<{
     started: boolean;
