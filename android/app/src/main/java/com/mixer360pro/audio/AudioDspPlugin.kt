@@ -389,7 +389,7 @@ class AudioDspPlugin : Plugin() {
             }
 
             val config = effect.config
-            val channels = config.getChannelCount()
+            val channels = effect.getChannelCount()
             require(channels > 0)
             require(config.getMbcBandCount() == 10) {
                 "Existing Native DynamicsProcessing instance does not contain 10 MBC bands"
