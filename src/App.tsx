@@ -14,6 +14,7 @@ import {
   InputMeterLevels,
   SystemCaptureStatus
 } from './types/dsp';
+import { MbcBandConfig, MbcProcessorMode, DEFAULT_MBC_BANDS, cloneMbcBands } from './types/mbc';
 import { AudioDspEngine } from './services/audioDspEngine';
 import { AudioDspPlugin } from './plugins/audioDsp';
 import { useConsoleHistory } from './hooks/useConsoleHistory';
@@ -63,6 +64,8 @@ interface PersistedAppState {
   compRatio: number;
   compKnee: number;
   compAttackMs: number;
+  mbcBands: MbcBandConfig[];
+  mbcProcessorMode: MbcProcessorMode;
   crossoverActive: boolean;
   crossoverFreq: number;
   subsonicFreq: number;
@@ -110,6 +113,24 @@ function loadPersistedAppState(): Partial<PersistedAppState> {
       Array.isArray(arr) && arr.length === 30
         ? arr.map((v) => clampNum(v, -12, 12, 0))
         : undefined;
+    const sanitizeMbcBands = (arr: unknown): MbcBandConfig[] | undefined => {
+      if (!Array.isArray(arr) || arr.length !== 10) return undefined;
+      return arr.map((raw, index) => {
+        const value = raw && typeof raw === 'object' ? raw as Partial<MbcBandConfig> : {};
+        const fallback = DEFAULT_MBC_BANDS[index];
+        return {
+          ...fallback,
+          enabled: typeof value.enabled === 'boolean' ? value.enabled : fallback.enabled,
+          cutoffHz: clampNum(value.cutoffHz, 20, 22000, fallback.cutoffHz),
+          thresholdDb: clampNum(value.thresholdDb, -80, 0, fallback.thresholdDb),
+          ratio: clampNum(value.ratio, 1, 20, fallback.ratio),
+          kneeDb: clampNum(value.kneeDb, 0, 40, fallback.kneeDb),
+          attackMs: clampNum(value.attackMs, 0.1, 500, fallback.attackMs),
+          releaseMs: clampNum(value.releaseMs, 1, 5000, fallback.releaseMs),
+          makeupGainDb: clampNum(value.makeupGainDb, -24, 24, fallback.makeupGainDb)
+        };
+      });
+    };
 
     return {
       activeTab: VALID_TABS.includes(parsed.activeTab) ? parsed.activeTab : undefined,
@@ -132,6 +153,8 @@ function loadPersistedAppState(): Partial<PersistedAppState> {
       compRatio: typeof parsed.compRatio === 'number' ? clampNum(parsed.compRatio, 1, 20, 2) : undefined,
       compKnee: typeof parsed.compKnee === 'number' ? clampNum(parsed.compKnee, 0, 12, 6) : undefined,
       compAttackMs: typeof parsed.compAttackMs === 'number' ? clampNum(parsed.compAttackMs, 1, 100, 30) : undefined,
+      mbcBands: sanitizeMbcBands(parsed.mbcBands),
+      mbcProcessorMode: parsed.mbcProcessorMode === 'NATIVE_SESSION_0' ? 'NATIVE_SESSION_0' : 'APP_DSP',
       crossoverActive: typeof parsed.crossoverActive === 'boolean' ? parsed.crossoverActive : undefined,
       crossoverFreq: typeof parsed.crossoverFreq === 'number' ? clampNum(parsed.crossoverFreq, 40, 250, 120) : undefined,
       subsonicFreq: typeof parsed.subsonicFreq === 'number' ? clampNum(parsed.subsonicFreq, 0, 50, 20) : undefined,
@@ -285,6 +308,11 @@ export default function App() {
   const [compRatio, setCompRatio] = useState<number>(() => savedInit.compRatio ?? 2.0);
   const [compKnee, setCompKnee] = useState<number>(() => savedInit.compKnee ?? 6.0);
   const [compAttackMs, setCompAttackMs] = useState<number>(() => savedInit.compAttackMs ?? 30);
+  const [mbcBands, setMbcBands] = useState<MbcBandConfig[]>(() => cloneMbcBands(savedInit.mbcBands ?? DEFAULT_MBC_BANDS));
+  const [mbcProcessorMode, setMbcProcessorMode] = useState<MbcProcessorMode>(() => savedInit.mbcProcessorMode ?? 'APP_DSP');
+  const [mbcMeters, setMbcMeters] = useState<number[] | null>(null);
+  const [nativeMbcStatus, setNativeMbcStatus] = useState<string>('Native MBC not selected');
+  const [crossoverValidation, setCrossoverValidation] = useState<Awaited<ReturnType<AudioDspEngine['validateMbcCrossover']>>>(null);
   const [crossoverActive, setCrossoverActive] = useState<boolean>(() => savedInit.crossoverActive ?? false);
   const [crossoverFreq, setCrossoverFreq] = useState<number>(() => savedInit.crossoverFreq ?? 120);
   const [subsonicFreq, setSubsonicFreq] = useState<number>(() => savedInit.subsonicFreq ?? 20);
@@ -357,6 +385,7 @@ export default function App() {
     linkLR,
     paramPoints,
     mbcEnabled,
+    mbcBands,
     limiterEnabled,
     crossoverFreq,
     subsonicFreq,
@@ -387,6 +416,7 @@ export default function App() {
       linkLR,
       paramPoints: JSON.parse(JSON.stringify(paramPoints)),
       mbcEnabled,
+      mbcBands: cloneMbcBands(mbcBands),
       limiterEnabled,
       crossoverFreq,
       subsonicFreq,
@@ -412,6 +442,7 @@ export default function App() {
     linkLR,
     paramPoints,
     mbcEnabled,
+    mbcBands,
     limiterEnabled,
     crossoverFreq,
     subsonicFreq,
@@ -440,6 +471,10 @@ export default function App() {
       setLinkLR(st.linkLR);
       setParamPoints(JSON.parse(JSON.stringify(st.paramPoints)));
       setMbcEnabled(st.mbcEnabled);
+      if (st.mbcBands) {
+        setMbcBands(cloneMbcBands(st.mbcBands));
+        engine.setMbcBands(st.mbcBands);
+      }
       setLimiterEnabled(st.limiterEnabled);
       setCrossoverFreq(st.crossoverFreq);
       setSubsonicFreq(st.subsonicFreq);
@@ -483,6 +518,7 @@ export default function App() {
       engine.setChannelVolume('R', st.rVol);
       st.paramPoints.forEach((p, idx) => engine.updateParamPoint(idx, p));
       engine.setMbcEnabled(st.mbcEnabled);
+      if (st.mbcBands) engine.setMbcBands(st.mbcBands);
       engine.setLimiterEnabled(st.limiterEnabled);
       engine.setCrossover(st.crossoverFreq, crossoverActive ? 'LOWPASS' : 'BYPASS');
       engine.setSubsonic(st.subsonicFreq);
@@ -678,6 +714,7 @@ export default function App() {
       rVol,
       paramPoints,
       mbcEnabled,
+      mbcBands,
       limiterEnabled,
       autoMakeupEnabled,
       headroomTrimDb: headroomMode ? -2.0 : 0,
@@ -720,13 +757,11 @@ export default function App() {
       strength: (bassBoostGain / 12) * 1000
     });
     AudioDspPlugin.setLimiter({ enabled: limiterEnabled });
-    AudioDspPlugin.setCompressor({
-      enabled: mbcEnabled,
-      threshold: compThreshold,
-      ratio: compRatio,
-      knee: compKnee,
-      attack: compAttackMs,
-      release: 250
+    AudioDspPlugin.setNativeMbc({
+      enabled: mbcProcessorMode === 'NATIVE_SESSION_0' && mbcEnabled,
+      bands: mbcBands
+    }).then((result) => setNativeMbcStatus(result.note || result.mode)).catch(() => {
+      setNativeMbcStatus('Native MBC configuration failed');
     });
     AudioDspPlugin.setVirtualizer({
       enabled: stereoWidth !== 100,
@@ -752,6 +787,8 @@ export default function App() {
     bandsR,
     paramPoints,
     mbcEnabled,
+    mbcBands,
+    mbcProcessorMode,
     limiterEnabled,
     autoMakeupEnabled,
     headroomMode,
@@ -974,6 +1011,7 @@ export default function App() {
           setIsLineInActive(engine.isLineInActive());
           setSystemCaptureStatus(engine.getSystemCaptureStatus());
           setInputLevels(engine.getInputMeterLevels());
+          setMbcMeters(engine.getMbcGainReduction());
 
           const slot = fftPingPongIdxRef.current;
           fftPingPongIdxRef.current = slot === 0 ? 1 : 0;
@@ -1187,7 +1225,65 @@ export default function App() {
     const nextVal = !mbcEnabled;
     setMbcEnabled(nextVal);
     engine.setMbcEnabled(nextVal);
+    void AudioDspPlugin.setNativeMbc({
+      enabled: mbcProcessorMode === 'NATIVE_SESSION_0' && nextVal,
+      bands: mbcBands
+    }).then((result) => setNativeMbcStatus(result.note || result.mode));
     recordSnapshot({ ...getCurrentStateSnapshot(), mbcEnabled: nextVal }, true);
+  };
+
+  const handleUpdateMbcBand = (index: number, patch: Partial<MbcBandConfig>) => {
+    const next = mbcBands.map((band, i) => i === index ? { ...band, ...patch } : band);
+    if (next.length !== 10) return;
+    for (let i = 1; i < next.length; i++) {
+      if (next[i].cutoffHz <= next[i - 1].cutoffHz) {
+        showAppToast('Crossover cutoff ต้องเรียงความถี่จากต่ำไปสูง');
+        return;
+      }
+    }
+    const nyquist = engine.getSampleRate() / 2;
+    if (next.some((band) => band.cutoffHz >= nyquist)) {
+      showAppToast('Crossover cutoff ต้องต่ำกว่า Nyquist ของ Audio Engine');
+      return;
+    }
+    setMbcBands(next);
+    engine.setMbcBands(next);
+    if (mbcProcessorMode === 'NATIVE_SESSION_0') {
+      void AudioDspPlugin.setNativeMbc({ enabled: mbcEnabled, bands: next })
+        .then((result) => setNativeMbcStatus(result.note || result.mode));
+    }
+    recordSnapshot({ ...getCurrentStateSnapshot(), mbcBands: next }, false);
+  };
+
+  const handleChangeMbcProcessorMode = async (mode: MbcProcessorMode) => {
+    if (mode === 'NATIVE_SESSION_0') {
+      const result = await AudioDspPlugin.setNativeMbc({ enabled: mbcEnabled, bands: mbcBands });
+      setNativeMbcStatus(result.note || result.mode);
+      if (!result.configured) {
+        setMbcProcessorMode('APP_DSP');
+        engine.setMbcProcessorMode('APP_DSP');
+        engine.setMbcEnabled(mbcEnabled);
+        showAppToast('Native MBC ใช้งานไม่ได้บนอุปกรณ์นี้ — กลับไปใช้ App DSP LR4');
+        return;
+      }
+    } else {
+      const result = await AudioDspPlugin.setNativeMbc({ enabled: false, bands: mbcBands });
+      setNativeMbcStatus(result.note || result.mode);
+    }
+    setMbcProcessorMode(mode);
+    engine.setMbcProcessorMode(mode);
+  };
+
+  const handleValidateMbcCrossover = async () => {
+    try {
+      const result = await engine.validateMbcCrossover();
+      setCrossoverValidation(result);
+      if (result && !result.passed) showAppToast('LR4 offline crossover validation ไม่ผ่าน — MBC ยังไม่ควรใช้');
+      else if (result?.passed) showAppToast('LR4 offline check ผ่าน; ต้องตรวจ Phase กับอุปกรณ์จริงต่อ');
+    } catch (error) {
+      setCrossoverValidation(null);
+      showAppToast(error instanceof Error ? error.message : 'Crossover validation failed');
+    }
   };
 
   const handleToggleLimiter = () => {
@@ -1467,27 +1563,28 @@ export default function App() {
     engine.setLimiterEnabled(preset.mixer.limiterEnabled);
     AudioDspPlugin.setLimiter({ enabled: preset.mixer.limiterEnabled });
 
-    // 5. Dynamics parameters
+    // 5. Apply ten independent MBC bands. Legacy presets are expanded to ten
+    // independent compressor configs; no broadband compressor receives these values.
+    const nextMbcBands = preset.dynamics.bands?.length === 10
+      ? cloneMbcBands(preset.dynamics.bands)
+      : DEFAULT_MBC_BANDS.map((band) => ({
+          ...band,
+          thresholdDb: preset.dynamics.thresholdDb,
+          ratio: preset.dynamics.ratio,
+          kneeDb: preset.dynamics.kneeDb,
+          attackMs: preset.dynamics.attackMs,
+          releaseMs: preset.dynamics.releaseMs ?? 250
+        }));
+    setMbcBands(nextMbcBands);
+    engine.setMbcBands(nextMbcBands);
     setMbcEnabled(preset.dynamics.mbcEnabled);
-    setCompThreshold(preset.dynamics.thresholdDb);
-    setCompRatio(preset.dynamics.ratio);
-    setCompKnee(preset.dynamics.kneeDb);
-    setCompAttackMs(preset.dynamics.attackMs);
     engine.setMbcEnabled(preset.dynamics.mbcEnabled);
-    engine.updateDynamics(
-      preset.dynamics.thresholdDb,
-      preset.dynamics.ratio,
-      preset.dynamics.kneeDb,
-      preset.dynamics.attackMs
-    );
-    AudioDspPlugin.setCompressor({
-      enabled: preset.dynamics.mbcEnabled,
-      threshold: preset.dynamics.thresholdDb,
-      ratio: preset.dynamics.ratio,
-      knee: preset.dynamics.kneeDb,
-      attack: preset.dynamics.attackMs,
-      release: 250
-    });
+    if (mbcProcessorMode === 'NATIVE_SESSION_0') {
+      void AudioDspPlugin.setNativeMbc({
+        enabled: preset.dynamics.mbcEnabled,
+        bands: nextMbcBands
+      }).then((result) => setNativeMbcStatus(result.note || result.mode));
+    }
 
     // 6. Spatial parameters
     const width = preset.spatial.enabled ? 100 + preset.spatial.widthPct : 100;
@@ -1542,6 +1639,7 @@ export default function App() {
         linkLR: preset.linkLR,
         paramPoints: nextParamPoints,
         mbcEnabled: preset.dynamics.mbcEnabled,
+        mbcBands: nextMbcBands,
         limiterEnabled: preset.mixer.limiterEnabled,
         crossoverFreq,
         subsonicFreq: preset.mixer.subsonicHz,
@@ -2063,7 +2161,9 @@ export default function App() {
     thresholdDb: compThreshold,
     ratio: compRatio,
     kneeDb: compKnee,
-    attackMs: compAttackMs
+    attackMs: compAttackMs,
+    releaseMs: 150,
+    bands: mbcBands
   };
 
   const currentSpatial = {
@@ -2339,17 +2439,21 @@ export default function App() {
         {(activeTab === 'DYNAMICS') && (
           <DynamicsView
             mbcEnabled={mbcEnabled}
+            processorMode={mbcProcessorMode}
+            bands={mbcBands}
+            gainReductionDb={mbcProcessorMode === 'APP_DSP' ? mbcMeters : null}
+            nativeStatus={nativeMbcStatus}
+            crossoverValidation={crossoverValidation}
+            sampleRate={engine.getSampleRate()}
             limiterEnabled={limiterEnabled}
             autoMakeupEnabled={autoMakeupEnabled}
             headroomMode={headroomMode}
-            threshold={compThreshold}
-            ratio={compRatio}
-            knee={compKnee}
-            attack={compAttackMs}
             onToggleMbc={handleToggleMbc}
+            onChangeProcessorMode={handleChangeMbcProcessorMode}
+            onUpdateBand={handleUpdateMbcBand}
+            onValidateCrossover={handleValidateMbcCrossover}
             onToggleLimiter={handleToggleLimiter}
             onToggleAutoMakeup={handleToggleAutoMakeup}
-            onUpdateCompressor={handleUpdateCompressor}
           />
         )}
 
