@@ -14,7 +14,8 @@ import {
   InputMeterLevels,
   SystemCaptureStatus
 } from './types/dsp';
-import { MbcBandConfig, MbcProcessorMode, DEFAULT_MBC_BANDS, cloneMbcBands } from './types/mbc';
+import type { MbcBandConfig, MbcProcessorMode } from './types/mbc';
+import { DEFAULT_MBC_BANDS, cloneMbcBands } from './types/mbc';
 import { AudioDspEngine } from './services/audioDspEngine';
 import { AudioDspPlugin } from './plugins/audioDsp';
 import { useConsoleHistory } from './hooks/useConsoleHistory';
@@ -715,6 +716,7 @@ export default function App() {
       paramPoints,
       mbcEnabled,
       mbcBands,
+      mbcProcessorMode,
       limiterEnabled,
       autoMakeupEnabled,
       headroomTrimDb: headroomMode ? -2.0 : 0,
@@ -746,6 +748,7 @@ export default function App() {
       channelMutes
     });
 
+    engine.setMbcProcessorMode(mbcProcessorMode);
     engine.setEqBandMode(eqBandMode);
     AudioDspPlugin.setMasterDsp({ enabled: masterDspOn });
     AudioDspPlugin.setAllBands({ channel: 'L', gains: bandsL });
@@ -848,6 +851,8 @@ export default function App() {
     bandsR,
     paramPoints,
     mbcEnabled,
+    mbcBands,
+    mbcProcessorMode,
     limiterEnabled,
     autoMakeupEnabled,
     headroomMode,
@@ -1029,6 +1034,8 @@ export default function App() {
               setRtaFftData(nextRta);
             }
           }
+        } else {
+          setMbcMeters(null);
         }
 
         if (needsIdlePulse) {
@@ -1304,23 +1311,6 @@ export default function App() {
     const nextVal = !headroomMode;
     setHeadroomMode(nextVal);
     engine.setHeadroomTrim(nextVal ? -2.0 : 0);
-  };
-
-  const handleUpdateCompressor = (threshold: number, ratio: number, knee: number, attack: number) => {
-    setCompThreshold(threshold);
-    setCompRatio(ratio);
-    setCompKnee(knee);
-    setCompAttackMs(attack);
-    engine.updateDynamics(threshold, ratio, knee, attack);
-    AudioDspPlugin.setCompressor({
-      enabled: mbcEnabled,
-      threshold,
-      ratio,
-      knee,
-      attack,
-      release: 250
-    });
-    recordSnapshot(getCurrentStateSnapshot(), false);
   };
 
   // Crossover & Subsonic
