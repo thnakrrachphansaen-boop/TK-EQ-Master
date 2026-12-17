@@ -23,6 +23,7 @@ export class Mbc10BandProcessor {
   private readonly crossovers: CrossoverPair[] = [];
   private readonly compressors: DynamicsCompressorNode[] = [];
   private readonly makeup: GainNode[] = [];
+  private readonly allpassCompensation: BiquadFilterNode[][] = [];
   private readonly sum: GainNode;
   private readonly dryGain: GainNode;
   private readonly wetGain: GainNode;
@@ -80,6 +81,23 @@ export class Mbc10BandProcessor {
   }
 
   private createBandPath(context: AudioContext, source: AudioNode, index: number): void {
+    let bandSource = source;
+    const compensation: BiquadFilterNode[] = [];
+
+    // A later LR4 split contributes an all-pass phase rotation to the
+    // recombined signal. Apply that same all-pass response to every earlier
+    // band so all ten paths share the same total transfer function.
+    for (let crossoverIndex = index + 1; crossoverIndex < CROSSOVER_COUNT; crossoverIndex++) {
+      const allpass = context.createBiquadFilter();
+      allpass.type = 'allpass';
+      allpass.Q.value = LR4_Q;
+      allpass.frequency.value = this.bands[crossoverIndex].cutoffHz;
+      bandSource.connect(allpass);
+      bandSource = allpass;
+      compensation.push(allpass);
+    }
+    this.allpassCompensation[index] = compensation;
+
     const compressor = context.createDynamicsCompressor();
     const makeup = context.createGain();
 
@@ -87,7 +105,7 @@ export class Mbc10BandProcessor {
     compressor.channelCountMode = 'explicit';
     compressor.channelInterpretation = 'speakers';
 
-    source.connect(compressor);
+    bandSource.connect(compressor);
     compressor.connect(makeup);
     makeup.connect(this.sum);
 
@@ -130,6 +148,16 @@ export class Mbc10BandProcessor {
       for (const filter of [pair.low1, pair.low2, pair.high1, pair.high2]) {
         filter.frequency.setTargetAtTime(frequency, this.output.context.currentTime, 0.01);
       }
+    });
+    this.allpassCompensation.forEach((filters, bandIndex) => {
+      filters.forEach((filter, filterIndex) => {
+        const crossoverIndex = bandIndex + 1 + filterIndex;
+        filter.frequency.setTargetAtTime(
+          sorted[crossoverIndex].cutoffHz,
+          this.output.context.currentTime,
+          0.01
+        );
+      });
     });
 
     this.compressors.forEach((compressor, index) => {
@@ -203,21 +231,23 @@ export class Mbc10BandProcessor {
     magnitudePassed: boolean;
     phasePassed: boolean;
     maxMagnitudeErrorDb: number;
-    maxAdjacentPhaseErrorDeg: number;
+    maxRecombinedPhaseErrorDeg: number;
     sampleRate: number;
     devicePhaseVerified: false;
   }> {
-    const length = 16384;
-    const offline = new OfflineAudioContext(BAND_COUNT, length, this.sampleRate);
+    const length = 32768;
+    const channelCount = BAND_COUNT + 1;
+    const offline = new OfflineAudioContext(channelCount, length, this.sampleRate);
     const impulse = offline.createBuffer(1, length, this.sampleRate);
     impulse.getChannelData(0)[0] = 1;
     const source = offline.createBufferSource();
     source.buffer = impulse;
 
-    const merger = offline.createChannelMerger(BAND_COUNT);
+    const merger = offline.createChannelMerger(channelCount);
     let remaining: AudioNode = source;
     const bandPaths: AudioNode[] = [];
 
+    // Recreate the same serial LR4 split topology used by the live processor.
     for (let index = 0; index < CROSSOVER_COUNT; index++) {
       const frequency = this.bands[index].cutoffHz;
       const low1 = offline.createBiquadFilter();
@@ -239,40 +269,77 @@ export class Mbc10BandProcessor {
     }
     bandPaths.push(remaining);
 
-    bandPaths.forEach((path, index) => path.connect(merger, 0, index));
-    merger.connect(offline.destination);
-    source.start(0);
+    // Match each earlier band with the all-pass phase rotation of every
+    // crossover that follows it. This is the compensation used by live DSP.
+    bandPaths.forEach((path, bandIndex) => {
+      let compensatedPath = path;
+      for (let crossoverIndex = bandIndex + 1; crossoverIndex < CROSSOVER_COUNT; crossoverIndex++) {
+        const allpass = offline.createBiquadFilter();
+        allpass.type = 'allpass';
+        allpass.Q.value = LR4_Q;
+        allpass.frequency.value = this.bands[crossoverIndex].cutoffHz;
+        compensatedPath.connect(allpass);
+        compensatedPath = allpass;
+      }
+      compensatedPath.connect(merger, 0, bandIndex);
+    });
 
+    // Reference response: the cascade of LR4 all-pass sections that the
+    // correctly recombined ten-band bank must reproduce.
+    const referenceSource = offline.createBufferSource();
+    referenceSource.buffer = impulse;
+    let referencePath: AudioNode = referenceSource;
+    for (let index = 0; index < CROSSOVER_COUNT; index++) {
+      const allpass = offline.createBiquadFilter();
+      allpass.type = 'allpass';
+      allpass.Q.value = LR4_Q;
+      allpass.frequency.value = this.bands[index].cutoffHz;
+      referencePath.connect(allpass);
+      referencePath = allpass;
+    }
+    referencePath.connect(merger, 0, BAND_COUNT);
+
+    source.start(0);
+    referenceSource.start(0);
     const rendered = await offline.startRendering();
+
     let maxMagnitudeErrorDb = 0;
-    let maxAdjacentPhaseErrorDeg = 0;
+    let maxRecombinedPhaseErrorDeg = 0;
 
     for (let index = 0; index < CROSSOVER_COUNT; index++) {
       const frequency = this.bands[index].cutoffHz;
-      const bandA = this.complexResponse(rendered.getChannelData(index), frequency);
-      const bandB = this.complexResponse(rendered.getChannelData(index + 1), frequency);
-      const sum = bandPaths.reduce((total, _path, bandIndex) => {
+      const summedResponse = bandPaths.reduce((total, _path, bandIndex) => {
         const response = this.complexResponse(rendered.getChannelData(bandIndex), frequency);
         return { re: total.re + response.re, im: total.im + response.im };
       }, { re: 0, im: 0 });
-      const magnitudeDb = 20 * Math.log10(Math.max(1e-9, Math.hypot(sum.re, sum.im)));
-      maxMagnitudeErrorDb = Math.max(maxMagnitudeErrorDb, Math.abs(magnitudeDb));
+      const referenceResponse = this.complexResponse(
+        rendered.getChannelData(BAND_COUNT),
+        frequency
+      );
 
-      const phaseA = Math.atan2(bandA.im, bandA.re);
-      const phaseB = Math.atan2(bandB.im, bandB.re);
-      let phaseDelta = Math.abs(phaseA - phaseB) * 180 / Math.PI;
-      if (phaseDelta > 180) phaseDelta = 360 - phaseDelta;
-      maxAdjacentPhaseErrorDeg = Math.max(maxAdjacentPhaseErrorDeg, phaseDelta);
+      const summedMagnitude = Math.max(1e-12, Math.hypot(summedResponse.re, summedResponse.im));
+      const referenceMagnitude = Math.max(1e-12, Math.hypot(referenceResponse.re, referenceResponse.im));
+      const magnitudeErrorDb = 20 * Math.log10(summedMagnitude / referenceMagnitude);
+      maxMagnitudeErrorDb = Math.max(maxMagnitudeErrorDb, Math.abs(magnitudeErrorDb));
+
+      const phaseDifference = Math.atan2(
+        summedResponse.im * referenceResponse.re - summedResponse.re * referenceResponse.im,
+        summedResponse.re * referenceResponse.re + summedResponse.im * referenceResponse.im
+      );
+      maxRecombinedPhaseErrorDeg = Math.max(
+        maxRecombinedPhaseErrorDeg,
+        Math.abs(phaseDifference * 180 / Math.PI)
+      );
     }
 
-    const magnitudePassed = maxMagnitudeErrorDb <= 1.5;
-    const phasePassed = maxAdjacentPhaseErrorDeg <= 20;
+    const magnitudePassed = maxMagnitudeErrorDb <= 0.25;
+    const phasePassed = maxRecombinedPhaseErrorDeg <= 1;
     return {
       passed: magnitudePassed && phasePassed,
       magnitudePassed,
       phasePassed,
-      maxMagnitudeErrorDb: Number(maxMagnitudeErrorDb.toFixed(2)),
-      maxAdjacentPhaseErrorDeg: Number(maxAdjacentPhaseErrorDeg.toFixed(2)),
+      maxMagnitudeErrorDb: Number(maxMagnitudeErrorDb.toFixed(3)),
+      maxRecombinedPhaseErrorDeg: Number(maxRecombinedPhaseErrorDeg.toFixed(3)),
       sampleRate: this.sampleRate,
       devicePhaseVerified: false
     };
