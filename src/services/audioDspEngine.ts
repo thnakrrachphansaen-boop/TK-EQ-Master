@@ -238,7 +238,7 @@ export class AudioDspEngine {
       const AudioCtxClass =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtxClass({ latencyHint: 'interactive' });
+      this.ctx = new AudioCtxClass({ latencyHint: 'playback' });
       this.ctx.onstatechange = () => {
         this.notifyStateChange();
       };
