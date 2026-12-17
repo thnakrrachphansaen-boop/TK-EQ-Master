@@ -14,7 +14,6 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(AudioDspPlugin.class);
-        registerPlugin(SystemAudioCapturePlugin.class);
         super.onCreate(savedInstanceState);
         int consoleBg = Color.parseColor("#0B0D10");
         EdgeToEdge.enable(
