@@ -2670,6 +2670,7 @@ export class AudioDspEngine {
           if (check.resumed) {
             await this.wireNativeSystemCapturePipeline(trimDb, monoSum);
             this.systemCaptureStatus = 'active';
+            this.setSystemCaptureMode(this.systemCaptureMode);
             this.lastAudioError = null;
             this.notifyStateChange();
             return true;
@@ -2697,6 +2698,9 @@ export class AudioDspEngine {
         const reason = res.status || 'permission_denied';
         this.lastSystemCaptureNotice = reason;
         this.systemCaptureStatus = 'idle';
+        if (this.monitorOutputGainNode && this.ctx) {
+          this.monitorOutputGainNode.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
+        }
         this.notifyStateChange();
         return false;
       } catch (err) {
@@ -2704,6 +2708,9 @@ export class AudioDspEngine {
         await this.cleanupSystemCaptureNodes();
         this.lastSystemCaptureNotice = silentAuto ? null : 'error';
         this.systemCaptureStatus = 'idle';
+        if (this.monitorOutputGainNode && this.ctx) {
+          this.monitorOutputGainNode.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
+        }
         this.notifyStateChange();
         return false;
       }
@@ -2763,6 +2770,7 @@ export class AudioDspEngine {
       };
 
       this.systemCaptureStatus = 'active';
+      this.setSystemCaptureMode(this.systemCaptureMode);
       this.lastAudioError = null;
       this.notifyStateChange();
       return true;
@@ -2776,6 +2784,9 @@ export class AudioDspEngine {
         this.lastSystemCaptureNotice = 'error';
       }
       this.systemCaptureStatus = 'idle';
+      if (this.monitorOutputGainNode && this.ctx) {
+        this.monitorOutputGainNode.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
+      }
       this.notifyStateChange();
       return false;
     }
@@ -2797,22 +2808,6 @@ export class AudioDspEngine {
         // Ignore
       }
       this.nativeStatusListener = null;
-    }
-    if (this.systemPluginPcmListener) {
-      try {
-        await this.systemPluginPcmListener.remove();
-      } catch {
-        // Ignore
-      }
-      this.systemPluginPcmListener = null;
-    }
-    if (this.systemPluginStateListener) {
-      try {
-        await this.systemPluginStateListener.remove();
-      } catch {
-        // Ignore
-      }
-      this.systemPluginStateListener = null;
     }
     if (this.systemCaptureStream) {
       this.systemCaptureStream.getTracks().forEach((t) => t.stop());
@@ -2852,10 +2847,7 @@ export class AudioDspEngine {
     await this.cleanupSystemCaptureNodes();
     if (Capacitor.isNativePlatform()) {
       try {
-        const [{ AudioDspPlugin }, { SystemAudioCapture }] = await Promise.all([
-          import('../plugins/audioDsp'),
-          import('../plugins/SystemAudioCapture')
-        ]);
+        const { AudioDspPlugin } = await import('../plugins/audioDsp');
         await AudioDspPlugin.stopSystemCapture();
       } catch {
         // Ignore
