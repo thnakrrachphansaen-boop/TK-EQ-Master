@@ -43,6 +43,7 @@ import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
+import kotlin.math.ln
 
 @CapacitorPlugin(
     name = "AudioDspPlugin",
@@ -65,6 +66,16 @@ class AudioDspPlugin : Plugin() {
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var dynamicsProcessing: DynamicsProcessing? = null
+
+    // Session-0 Equalizer is a single stereo-linked system effect. Keep independent
+    // UI L/R curves and map their average onto the device's actual native EQ bands.
+    private val globalEqFrequenciesHz = doubleArrayOf(
+        25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0,
+        250.0, 315.0, 400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0,
+        2500.0, 3150.0, 4000.0, 5000.0, 6300.0, 8000.0, 10000.0, 12500.0, 16000.0, 20000.0
+    )
+    private val globalEqBandsL = FloatArray(30)
+    private val globalEqBandsR = FloatArray(30)
 
     private var isDspActive = true
     private var audioSessionId = AUDIO_SESSION_GLOBAL
@@ -167,21 +178,24 @@ class AudioDspPlugin : Plugin() {
 
     @PluginMethod
     fun setBandGain(call: PluginCall) {
+        val channel = call.getString("channel", "BOTH") ?: "BOTH"
         val bandIndex = call.getInt("bandIndex", 0) ?: 0
         val gainDb = call.getDouble("gainDb", 0.0)?.toFloat() ?: 0f
-
+        if (bandIndex !in 0 until 30) {
+            call.reject("Graphic EQ band index must be between 0 and 29")
+            return
+        }
         try {
-            equalizer?.let { eq ->
-                val numBands = eq.numberOfBands.toInt()
-                if (bandIndex in 0 until numBands) {
-                    val minLevel = eq.bandLevelRange[0]
-                    val maxLevel = eq.bandLevelRange[1]
-                    val targetMilliBels = (gainDb * 100).toInt()
-                    val clampedMilliBels = targetMilliBels.coerceIn(minLevel.toInt(), maxLevel.toInt()).toShort()
-                    eq.setBandLevel(bandIndex.toShort(), clampedMilliBels)
+            when (channel) {
+                "L" -> globalEqBandsL[bandIndex] = gainDb
+                "R" -> globalEqBandsR[bandIndex] = gainDb
+                else -> {
+                    globalEqBandsL[bandIndex] = gainDb
+                    globalEqBandsR[bandIndex] = gainDb
                 }
             }
-            call.resolve(JSObject().put("success", true))
+            val applied = applyGlobalEqualizerCurve()
+            call.resolve(JSObject().put("success", applied).put("globalSession", 0))
         } catch (e: Exception) {
             Log.e(TAG, "setBandGain failure: ${e.message}")
             call.reject("Failed to set band gain: ${e.message}")
@@ -195,26 +209,86 @@ class AudioDspPlugin : Plugin() {
             call.reject("Gains array is required")
             return
         }
-
+        val channel = call.getString("channel", "BOTH") ?: "BOTH"
         try {
-            equalizer?.let { eq ->
-                val numBands = eq.numberOfBands.toInt()
-                val minLevel = eq.bandLevelRange[0]
-                val maxLevel = eq.bandLevelRange[1]
-
-                val count = minOf(numBands, gainsArray.length())
-                for (i in 0 until count) {
-                    val gainDb = gainsArray.getDouble(i).toFloat()
-                    val targetMilliBels = (gainDb * 100).toInt()
-                    val clampedMilliBels = targetMilliBels.coerceIn(minLevel.toInt(), maxLevel.toInt()).toShort()
-                    eq.setBandLevel(i.toShort(), clampedMilliBels)
+            val count = minOf(30, gainsArray.length())
+            for (i in 0 until count) {
+                val gainDb = gainsArray.getDouble(i).toFloat()
+                when (channel) {
+                    "L" -> globalEqBandsL[i] = gainDb
+                    "R" -> globalEqBandsR[i] = gainDb
+                    else -> {
+                        globalEqBandsL[i] = gainDb
+                        globalEqBandsR[i] = gainDb
+                    }
                 }
             }
-            call.resolve(JSObject().put("success", true))
+            val applied = applyGlobalEqualizerCurve()
+            call.resolve(JSObject().put("success", applied).put("globalSession", 0))
         } catch (e: Exception) {
             Log.e(TAG, "setAllBands failure: ${e.message}")
             call.reject("Failed to set all bands: ${e.message}")
         }
+    }
+
+    private fun interpolateGlobalEqGain(freqHz: Double, gains: FloatArray): Float {
+        val target = ln(freqHz.coerceIn(globalEqFrequenciesHz.first(), globalEqFrequenciesHz.last()))
+        for (i in 0 until globalEqFrequenciesHz.lastIndex) {
+            val lo = ln(globalEqFrequenciesHz[i])
+            val hi = ln(globalEqFrequenciesHz[i + 1])
+            if (target <= hi) {
+                val fraction = ((target - lo) / (hi - lo)).toFloat().coerceIn(0f, 1f)
+                return gains[i] + (gains[i + 1] - gains[i]) * fraction
+            }
+        }
+        return gains.last()
+    }
+
+    private fun applyGlobalEqualizerCurve(): Boolean {
+        val eq = equalizer ?: return false
+        if (!eq.hasControl()) return false
+        val range = eq.bandLevelRange
+        val bandCount = eq.numberOfBands.toInt()
+        for (band in 0 until bandCount) {
+            val centerHz = eq.getCenterFreq(band.toShort()).toDouble() / 1000.0
+            if (centerHz <= 0.0) continue
+            // AudioEffect session 0 exposes one shared stereo curve, so average L/R
+            // rather than letting the last channel update overwrite the other.
+            val averaged = FloatArray(30) { i -> (globalEqBandsL[i] + globalEqBandsR[i]) * 0.5f }
+            val gainDb = interpolateGlobalEqGain(centerHz, averaged)
+            val milliBels = (gainDb * 100.0f).toInt()
+                .coerceIn(range[0].toInt(), range[1].toInt()).toShort()
+            eq.setBandLevel(band.toShort(), milliBels)
+        }
+        return true
+    }
+
+    @PluginMethod
+    fun getGlobalDspStatus(call: PluginCall) {
+        fun safeControl(effect: android.media.audiofx.AudioEffect?): Boolean {
+            return try { effect?.hasControl() == true } catch (_: Exception) { false }
+        }
+        val eqControl = safeControl(equalizer)
+        val bassControl = safeControl(bassBoost)
+        val virtualizerControl = safeControl(virtualizer)
+        val dynamicsControl = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            safeControl(dynamicsProcessing)
+        } else false
+        val controlOk = eqControl && bassControl && virtualizerControl && dynamicsControl
+        call.resolve(
+            JSObject()
+                .put("sessionId", AUDIO_SESSION_GLOBAL)
+                .put("global", true)
+                .put("controlOk", controlOk)
+                .put("equalizerControl", eqControl)
+                .put("bassBoostControl", bassControl)
+                .put("virtualizerControl", virtualizerControl)
+                .put("dynamicsControl", dynamicsControl)
+                .put("equalizerEnabled", try { equalizer?.enabled == true } catch (_: Exception) { false })
+                .put("dspEnabled", isDspActive)
+                .put("nativeBandCount", try { equalizer?.numberOfBands?.toInt() ?: 0 } catch (_: Exception) { 0 })
+                .put("note", if (controlOk) "Session-0 effects report control" else "One or more session-0 effects are unavailable or do not have control")
+        )
     }
 
     @PluginMethod
