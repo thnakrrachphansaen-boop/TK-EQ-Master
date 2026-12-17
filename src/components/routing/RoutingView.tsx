@@ -109,9 +109,8 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
   const [systemCaptureStatus, setSystemCaptureStatus] = useState<SystemCaptureStatus>('idle');
 
   const stopSystemCapture = useCallback(async () => {
-    await engine.stopSystemCapture();
     setSystemCaptureStatus('idle');
-  }, [engine]);
+  }, []);
 
   useEffect(() => {
     let disposed = false;
