@@ -32,7 +32,9 @@ const CHANNEL_TO_BAND_MODE: Partial<Record<string, BandMode>> = {
   eq5: 'EQ 5',
   eq15: 'EQ 15',
   eq10: 'EQ 10',
+  eq31: 'EQ 31',
   eq35: 'EQ 35',
+  eq100: 'EQ 100',
   eq45: 'EQ 45',
   eq60: 'EQ 60'
 };
@@ -172,8 +174,10 @@ export const MixerView: React.FC<MixerViewProps> = ({
     { id: 'eq35', label: '5 EQ 35', subLabel: '35 BAND SEND', value: channelSends.eq35 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq35 !== true },
     { id: 'eq45', label: '6 EQ 45', subLabel: '45 BAND SEND', value: channelSends.eq45 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq45 !== true },
     { id: 'eq60', label: '7 EQ 60', subLabel: '60 BAND SEND', value: channelSends.eq60 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq60 !== true },
-    { id: 'param', label: '8 PARAM', subLabel: 'FILTER SEND', value: channelSends.param ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.param !== true },
-    { id: 'xover', label: '9 XOVER', subLabel: 'TONE SEND', value: channelSends.xover ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.xover !== undefined ? channelMutes.xover !== true : crossoverActive || true },
+    { id: 'eq31', label: '8 EQ 31', subLabel: '31 BAND SEND', value: channelSends.eq31 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq31 !== true },
+    { id: 'eq100', label: '9 EQ 100', subLabel: '100 BAND SEND', value: channelSends.eq100 ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.eq100 !== true },
+    { id: 'param', label: '10 PARAM', subLabel: 'FILTER SEND', value: channelSends.param ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.param !== true },
+    { id: 'xover', label: '11 XOVER', subLabel: 'TONE SEND', value: channelSends.xover ?? 100, min: 0, max: 100, step: 1, unit: '%', active: channelMutes.xover !== undefined ? channelMutes.xover !== true : crossoverActive || true },
     { id: 'low', label: '10 LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: channelMutes.low !== true },
     { id: 'mid', label: '11 MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: channelMutes.mid !== true },
     { id: 'high', label: '12 HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: channelMutes.high !== true },
