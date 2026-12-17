@@ -10,7 +10,8 @@ import {
   SystemCaptureStatus,
   InputMeterLevels
 } from '../types/dsp';
-import { MbcBandConfig, MbcProcessorMode, DEFAULT_MBC_BANDS, cloneMbcBands } from '../types/mbc';
+import type { MbcBandConfig, MbcProcessorMode } from '../types/mbc';
+import { cloneMbcBands } from '../types/mbc';
 import { Mbc10BandProcessor } from './mbc10BandProcessor';
 
 export const ISO_FREQUENCIES_30 = [
@@ -1208,6 +1209,7 @@ export class AudioDspEngine {
     paramPoints: ParametricPoint[];
     mbcEnabled: boolean;
     mbcBands?: MbcBandConfig[];
+    mbcProcessorMode?: MbcProcessorMode;
     limiterEnabled: boolean;
     autoMakeupEnabled: boolean;
     headroomTrimDb: number;
@@ -1247,6 +1249,7 @@ export class AudioDspEngine {
     this.storedParamPoints = state.paramPoints.map((p) => ({ ...p }));
     this.mbcEnabled = state.mbcEnabled;
     if (state.mbcBands) this.storedMbcBands = cloneMbcBands(state.mbcBands);
+    if (state.mbcProcessorMode) this.mbcProcessorMode = state.mbcProcessorMode;
     this.limiterEnabled = state.limiterEnabled;
     this.autoMakeupEnabled = state.autoMakeupEnabled;
     this.headroomTrimDb = state.headroomTrimDb;
