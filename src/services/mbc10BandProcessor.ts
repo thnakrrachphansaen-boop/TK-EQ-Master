@@ -233,10 +233,6 @@ export class Mbc10BandProcessor {
     source.start(0);
 
     const rendered = await offline.startRendering();
-    const responses = bandPaths.map((_, index) =>
-      this.complexResponse(rendered.getChannelData(index), this.bands[Math.min(index, BAND_COUNT - 1)].cutoffHz)
-    );
-
     let maxMagnitudeErrorDb = 0;
     let maxAdjacentPhaseErrorDeg = 0;
 
@@ -244,10 +240,10 @@ export class Mbc10BandProcessor {
       const frequency = this.bands[index].cutoffHz;
       const bandA = this.complexResponse(rendered.getChannelData(index), frequency);
       const bandB = this.complexResponse(rendered.getChannelData(index + 1), frequency);
-      const sum = {
-        re: bandA.re + bandB.re,
-        im: bandA.im + bandB.im
-      };
+      const sum = bandPaths.reduce((total, _path, bandIndex) => {
+        const response = this.complexResponse(rendered.getChannelData(bandIndex), frequency);
+        return { re: total.re + response.re, im: total.im + response.im };
+      }, { re: 0, im: 0 });
       const magnitudeDb = 20 * Math.log10(Math.max(1e-9, Math.hypot(sum.re, sum.im)));
       maxMagnitudeErrorDb = Math.max(maxMagnitudeErrorDb, Math.abs(magnitudeDb));
 
