@@ -2613,6 +2613,16 @@ export class AudioDspEngine {
 
   private ensureNativeSystemCaptureGraph(trimDb: number, monoSum: boolean): void {
     if (!this.ctx || !this.splitter) return;
+
+    // Apply the selected capture monitor gate before the native PCM listener can
+    // deliver its first frame. Analysis is the default and never plays a copy.
+    if (this.monitorOutputGainNode) {
+      this.monitorOutputGainNode.gain.setValueAtTime(
+        this.systemCaptureMode === 'analysis' ? 0 : 1,
+        this.ctx.currentTime
+      );
+    }
+
     if (!this.systemCaptureGainNode || !this.systemCaptureScriptNode) {
       this.pcmRingReadIdx = 0;
       this.pcmRingWriteIdx = 0;
