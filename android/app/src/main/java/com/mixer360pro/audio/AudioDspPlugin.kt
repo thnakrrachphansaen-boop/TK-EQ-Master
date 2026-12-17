@@ -66,6 +66,7 @@ class AudioDspPlugin : Plugin() {
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var dynamicsProcessing: DynamicsProcessing? = null
+    @Volatile private var nativeMbcEnabled = false
 
     // Session-0 Equalizer is a single stereo-linked system effect. Keep independent
     // UI L/R curves and map their average onto the device's actual native EQ bands.
@@ -124,16 +125,18 @@ class AudioDspPlugin : Plugin() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 if (dynamicsProcessing == null) {
                     try {
+                        // Keep this existing Session-0 effect dedicated to MBC only.
+                        // Pre-EQ, Post-EQ and Limiter remain owned by their existing app modules.
                         val dpConfig = DynamicsProcessing.Config.Builder(
                             0,
                             2,
+                            false,
+                            0,
                             true,
                             10,
-                            true,
-                            10,
-                            true,
-                            10,
-                            true
+                            false,
+                            0,
+                            false
                         ).build()
 
                         dynamicsProcessing = DynamicsProcessing(0, audioSessionId, dpConfig).apply {
@@ -163,7 +166,9 @@ class AudioDspPlugin : Plugin() {
             bassBoost?.enabled = false
             // Stereo width, compression and limiting are owned by AudioDspEngine.
             virtualizer?.enabled = false
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { dynamicsProcessing?.enabled = false }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                dynamicsProcessing?.enabled = enabled && nativeMbcEnabled
+            }
 
             val ret = JSObject().apply {
                 put("success", true)
@@ -314,39 +319,163 @@ class AudioDspPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun setCompressor(call: PluginCall) {
-        // Compression is implemented once in AudioDspEngine's Web Audio graph.
-        // Do not enable Android session-0 DynamicsProcessing here: it is not a
-        // reliable system-wide insert and can double-process the monitor signal.
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { dynamicsProcessing?.enabled = false }
-        } catch (e: Exception) {
-            Log.w(TAG, "Unable to keep native DynamicsProcessing disabled: ${e.message}")
+    fun setNativeMbc(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            call.resolve(
+                JSObject()
+                    .put("configured", false)
+                    .put("active", false)
+                    .put("mode", "native_unsupported_api")
+                    .put("appDspFallbackAvailable", true)
+                    .put("gainReductionAvailable", false)
+                    .put("routingVerified", false)
+            )
+            return
         }
+
+        val input = call.getArray("bands")
+        if (input == null || input.length() != 10) {
+            call.reject("Native MBC requires exactly 10 band configurations")
+            return
+        }
+
+        val requestedEnabled = call.getBoolean("enabled", false) ?: false
+        val effect = dynamicsProcessing
+        if (effect == null) {
+            call.resolve(
+                JSObject()
+                    .put("configured", false)
+                    .put("active", false)
+                    .put("mode", "native_effect_unavailable")
+                    .put("routingVerified", false)
+            )
+            return
+        }
+
+        try {
+            val outputRate = (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+                .getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
+                ?.toIntOrNull() ?: CAPTURE_SAMPLE_RATE
+            val nyquist = outputRate / 2f
+
+            val bands = (0 until 10).map { index ->
+                val item = input.getJSONObject(index)
+                val enabled = item.getBoolean("enabled")
+                val ratio = item.getDouble("ratio").toFloat()
+                val threshold = item.getDouble("thresholdDb").toFloat()
+                val makeup = item.optDouble("makeupGainDb", 0.0).toFloat()
+                val band = DynamicsProcessing.MbcBand(
+                    true,
+                    item.getDouble("cutoffHz").toFloat(),
+                    item.getDouble("attackMs").toFloat(),
+                    item.getDouble("releaseMs").toFloat(),
+                    if (enabled) ratio else 1f,
+                    if (enabled) threshold else 0f,
+                    if (enabled) item.optDouble("kneeDb", 6.0).toFloat() else 0f,
+                    -80f,
+                    1f,
+                    0f,
+                    if (enabled) makeup else 0f
+                )
+                band
+            }
+
+            val cutoffs = bands.map { it.cutoffFrequency }
+            require(cutoffs.all { it > 0f && it < nyquist }) {
+                "MBC cutoffs must be below output Nyquist ($nyquist Hz)"
+            }
+            require(cutoffs.zipWithNext().all { (a, b) -> b > a }) {
+                "MBC cutoff frequencies must be strictly increasing"
+            }
+
+            val config = effect.config
+            val channels = config.getChannelCount()
+            require(channels > 0)
+            require(config.getMbcBandCount() == 10) {
+                "Existing Native DynamicsProcessing instance does not contain 10 MBC bands"
+            }
+
+            // Configure every band on every channel of the existing Session-0 effect.
+            for (channel in 0 until channels) {
+                for (index in 0 until 10) {
+                    effect.setMbcBandByChannelIndex(channel, index, bands[index])
+                }
+                val mbcStage = DynamicsProcessing.Mbc(
+                    effect.getMbcByChannelIndex(channel)
+                ).apply {
+                    setEnabled(requestedEnabled)
+                }
+                effect.setMbcByChannelIndex(channel, mbcStage)
+            }
+
+            nativeMbcEnabled = requestedEnabled
+            effect.enabled = isDspActive && nativeMbcEnabled
+
+            val readBack = effect.config
+            val verified = (0 until channels).all { channel ->
+                (0 until 10).all { index ->
+                    val actual = readBack.getMbcBandByChannelIndex(channel, index)
+                    val expected = bands[index]
+                    kotlin.math.abs(actual.cutoffFrequency - expected.cutoffFrequency) < 0.5f &&
+                        kotlin.math.abs(actual.threshold - expected.threshold) < 0.1f &&
+                        kotlin.math.abs(actual.ratio - expected.ratio) < 0.01f &&
+                        kotlin.math.abs(actual.attackTime - expected.attackTime) < 0.1f &&
+                        kotlin.math.abs(actual.releaseTime - expected.releaseTime) < 0.1f
+                }
+            }
+
+            call.resolve(
+                JSObject()
+                    .put("configured", verified)
+                    .put("active", effect.enabled && verified)
+                    .put("mode", "native_session_0_mbc_10_band")
+                    .put("channelsConfigured", channels)
+                    .put("bandsConfigured", 10)
+                    .put("readBackVerified", verified)
+                    .put("outputSampleRate", outputRate)
+                    .put("gainReductionAvailable", false)
+                    .put("routingVerified", false)
+                    .put("note", "Session-0 MBC stage configured. This does not prove every app is routed through this effect.")
+            )
+        } catch (e: Exception) {
+            nativeMbcEnabled = false
+            try { effect.enabled = false } catch (_: Exception) {}
+            Log.e(TAG, "setNativeMbc failed: ${e.message}", e)
+            call.resolve(
+                JSObject()
+                    .put("configured", false)
+                    .put("active", false)
+                    .put("mode", "native_mbc_error")
+                    .put("reason", e.message ?: "Unknown Native MBC error")
+                    .put("gainReductionAvailable", false)
+                    .put("routingVerified", false)
+            )
+        }
+    }
+
+    @PluginMethod
+    fun setCompressor(call: PluginCall) {
+        // Legacy broadband compressor endpoint retained for compatibility.
+        // It must never toggle or overwrite the independent Native MBC stage.
         call.resolve(
             JSObject()
                 .put("success", false)
                 .put("applied", false)
-                .put("scope", "web_audio_dynamics")
-                .put("note", "Native compressor intentionally disabled; AudioDspEngine applies the broadband compressor")
+                .put("scope", "legacy_broadband_not_used")
+                .put("note", "Use the 10-band MBC endpoint; no single broadband compressor is applied here.")
         )
     }
 
     @PluginMethod
     fun setLimiter(call: PluginCall) {
-        // The real limiter is the Web Audio DynamicsCompressorNode in the
-        // processed-monitor graph. Keep the native session-0 limiter out of path.
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { dynamicsProcessing?.enabled = false }
-        } catch (e: Exception) {
-            Log.w(TAG, "Unable to keep native limiter disabled: ${e.message}")
-        }
+        // Preserve the existing Web Audio limiter path. This method does not
+        // modify the Native MBC stage or the DynamicsProcessing global enable flag.
         call.resolve(
             JSObject()
                 .put("success", false)
                 .put("applied", false)
                 .put("scope", "web_audio_limiter")
-                .put("note", "Native limiter intentionally disabled; AudioDspEngine applies the processed-monitor limiter")
+                .put("note", "Existing app limiter remains authoritative; Native MBC state is unchanged.")
         )
     }
 
