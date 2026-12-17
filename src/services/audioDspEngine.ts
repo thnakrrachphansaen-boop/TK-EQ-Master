@@ -38,6 +38,7 @@ export class AudioDspEngine {
   // Master toggles
   private masterDspOn = true;
   private masterGainNode: GainNode | null = null;
+  private monitorOutputGainNode: GainNode | null = null;
   private lVolGainNode: GainNode | null = null;
   private rVolGainNode: GainNode | null = null;
 
@@ -118,6 +119,7 @@ export class AudioDspEngine {
   private analyserRight: AnalyserNode | null = null;
   private analyserMaster: AnalyserNode | null = null;
   private analyserRta: AnalyserNode | null = null;
+  private analyserInputRta: AnalyserNode | null = null;
   private subHpfL: BiquadFilterNode | null = null;
   private subHpfR: BiquadFilterNode | null = null;
   private subLpfL: BiquadFilterNode | null = null;
@@ -131,6 +133,7 @@ export class AudioDspEngine {
   // FFT data arrays
   private fftData: Uint8Array<ArrayBuffer> | null = null;
   private rtaFftData: Uint8Array<ArrayBuffer> | null = null;
+  private inputRtaFftData: Uint8Array<ArrayBuffer> | null = null;
   private timeDataL: Uint8Array<ArrayBuffer> | null = null;
   private timeDataR: Uint8Array<ArrayBuffer> | null = null;
   private subTimeDataL: Uint8Array<ArrayBuffer> | null = null;
@@ -169,6 +172,7 @@ export class AudioDspEngine {
 
   // System / Other-App Audio Capture (Android AudioPlaybackCapture or Browser getDisplayMedia)
   private systemCaptureStatus: SystemCaptureStatus = 'idle';
+  private systemCaptureMode: 'analysis' | 'monitor' = 'analysis';
   private systemCaptureStream: MediaStream | null = null;
   private systemCaptureSource: MediaStreamAudioSourceNode | null = null;
   private systemCaptureScriptNode: ScriptProcessorNode | null = null;
@@ -177,8 +181,6 @@ export class AudioDspEngine {
   private systemCaptureMonoMerger: ChannelMergerNode | null = null;
   private nativePcmListener: PluginListenerHandle | null = null;
   private nativeStatusListener: PluginListenerHandle | null = null;
-  private systemPluginPcmListener: PluginListenerHandle | null = null;
-  private systemPluginStateListener: PluginListenerHandle | null = null;
   private readonly pcmRingCapacity = 16384;
   private pcmRingL = new Float32Array(16384);
   private pcmRingR = new Float32Array(16384);
@@ -299,6 +301,8 @@ export class AudioDspEngine {
     // 1. Master Gain (true 0 dB / 1.0x unity gain)
     this.masterGainNode = this.ctx.createGain();
     this.masterGainNode.gain.value = 1.0;
+    this.monitorOutputGainNode = this.ctx.createGain();
+    this.monitorOutputGainNode.gain.value = 1.0;
 
     // 2. Channel Splitter & Merger for Dual 30-Band Graphic EQ
     this.splitter = this.ctx.createChannelSplitter(2);
@@ -523,6 +527,7 @@ export class AudioDspEngine {
     this.analyserRight = this.ctx.createAnalyser();
     this.analyserMaster = this.ctx.createAnalyser();
     this.analyserRta = this.ctx.createAnalyser();
+    this.analyserInputRta = this.ctx.createAnalyser();
     this.subAnalyserL = this.ctx.createAnalyser();
     this.subAnalyserR = this.ctx.createAnalyser();
     this.inputSplitter = this.ctx.createChannelSplitter(2);
@@ -539,6 +544,10 @@ export class AudioDspEngine {
     this.inputAnalyserR.fftSize = 256;
 
     this.analyserRta.fftSize = 4096;
+    this.analyserInputRta.fftSize = 4096;
+    this.analyserInputRta.minDecibels = -90;
+    this.analyserInputRta.maxDecibels = -6;
+    this.analyserInputRta.smoothingTimeConstant = 0.35;
     this.analyserRta.minDecibels = -90;
     this.analyserRta.maxDecibels = -6;
     this.analyserRta.smoothingTimeConstant = 0.68;
@@ -566,6 +575,7 @@ export class AudioDspEngine {
 
     this.fftData = new Uint8Array(this.analyserMaster.frequencyBinCount);
     this.rtaFftData = new Uint8Array(this.analyserRta.frequencyBinCount);
+    this.inputRtaFftData = new Uint8Array(this.analyserInputRta.frequencyBinCount);
     this.timeDataL = new Uint8Array(this.analyserLeft.fftSize);
     this.timeDataR = new Uint8Array(this.analyserRight.fftSize);
     this.subTimeDataL = new Uint8Array(this.subAnalyserL.fftSize);
@@ -651,7 +661,10 @@ export class AudioDspEngine {
     // Connect to Master Analysers and Destination
     this.masterGainNode.connect(this.analyserMaster);
     this.masterGainNode.connect(this.analyserRta);
-    this.masterGainNode.connect(this.ctx.destination);
+    // Analysis mode keeps the DSP chain and post-DSP meters live while muting
+    // only TK EQ's speaker output. It cannot mute the original source app.
+    this.masterGainNode.connect(this.monitorOutputGainNode);
+    this.monitorOutputGainNode.connect(this.ctx.destination);
 
     // Also connect pre-output channels to L/R analysers & 25-80Hz Sub analysers
     const postSplitter = this.ctx.createChannelSplitter(2);
@@ -752,6 +765,7 @@ export class AudioDspEngine {
     eq35: 100,
     eq45: 100,
     eq60: 100,
+    eq100: 100,
     param: 100,
     xover: 100
   };
@@ -761,15 +775,31 @@ export class AudioDspEngine {
     return this.storedChannelMutes[id] !== true;
   }
 
+  // EQ 5/10/15/30/31/35/45/60/100 are alternative views of the same
+  // graphic-EQ bank, not serial processors. Apply only the selected view's
+  // channel send together with the master Graphic EQ send.
+  private storedEqBandMode = 'EQ 30';
+
+  public setEqBandMode(mode: string): void {
+    this.storedEqBandMode = mode;
+    if (this.ctx && this.masterDspOn && this.abCompareMode === 'A') {
+      this.restoreActiveTuning();
+    }
+  }
+
   private getEffectiveGraphicScale(): number {
-    const keys = ['graphic', 'eq5', 'eq10', 'eq15', 'eq31', 'eq35', 'eq45', 'eq60'];
-    let scale = 1.0;
-    for (const key of keys) {
-      if (!this.isChannelActive(key)) return 0;
-      const pct = this.storedChannelSends[key];
-      if (typeof pct === 'number') {
-        scale *= Math.max(0, Math.min(1, pct / 100));
-      }
+    if (!this.isChannelActive('graphic')) return 0;
+    const graphicPct = this.storedChannelSends.graphic ?? 100;
+    let scale = Math.max(0, Math.min(1, graphicPct / 100));
+    const modeChannel: Record<string, string> = {
+      'EQ 5': 'eq5', 'EQ 10': 'eq10', 'EQ 15': 'eq15',
+      'EQ 31': 'eq31', 'EQ 35': 'eq35', 'EQ 45': 'eq45', 'EQ 60': 'eq60', 'EQ 100': 'eq100'
+    };
+    const selectedChannel = modeChannel[this.storedEqBandMode];
+    if (selectedChannel) {
+      if (!this.isChannelActive(selectedChannel)) return 0;
+      const selectedPct = this.storedChannelSends[selectedChannel] ?? 100;
+      scale *= Math.max(0, Math.min(1, selectedPct / 100));
     }
     return scale;
   }
@@ -1479,7 +1509,7 @@ export class AudioDspEngine {
     this.storedBassBoostEnabled = enabled;
     if (this.bassBoostFilter && this.ctx) {
       this.bassBoostFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.02);
-      const effectiveGain = this.masterDspOn && this.abCompareMode === 'A' && enabled ? gainDb : 0;
+      const effectiveGain = this.masterDspOn && this.abCompareMode === 'A' && enabled && this.isChannelActive('bass') ? gainDb : 0;
       this.bassBoostFilter.gain.setTargetAtTime(effectiveGain, this.ctx.currentTime, 0.02);
     }
     this.updateAutoMakeupGain();
@@ -1859,8 +1889,33 @@ export class AudioDspEngine {
 
     this.analyserLeft.getByteTimeDomainData(this.timeDataL);
     this.analyserRight.getByteTimeDomainData(this.timeDataR);
-    const [dbRmsL, dbPeakL] = computeRmsAndPeak(this.timeDataL);
-    const [dbRmsR, dbPeakR] = computeRmsAndPeak(this.timeDataR);
+    let [dbRmsL, dbPeakL] = computeRmsAndPeak(this.timeDataL);
+    let [dbRmsR, dbPeakR] = computeRmsAndPeak(this.timeDataR);
+
+    // Android playback capture can briefly expose valid PCM at the input tap
+    // before downstream analysers receive frames. Avoid false-idle VU/LED meters.
+    const captureInputActive =
+      this.systemCaptureStatus === 'active' || this.lineInStream !== null;
+    if (
+      captureInputActive &&
+      dbRmsL <= -58 &&
+      dbRmsR <= -58 &&
+      this.inputAnalyserL &&
+      this.inputAnalyserR &&
+      this.inputTimeDataL &&
+      this.inputTimeDataR
+    ) {
+      this.inputAnalyserL.getByteTimeDomainData(this.inputTimeDataL);
+      this.inputAnalyserR.getByteTimeDomainData(this.inputTimeDataR);
+      const [inputRmsL, inputPeakL] = computeRmsAndPeak(this.inputTimeDataL);
+      const [inputRmsR, inputPeakR] = computeRmsAndPeak(this.inputTimeDataR);
+      if (inputRmsL > -58 || inputRmsR > -58) {
+        dbRmsL = inputRmsL;
+        dbPeakL = inputPeakL;
+        dbRmsR = inputRmsR;
+        dbPeakR = inputPeakR;
+      }
+    }
 
     let subDbL = -60;
     let subDbR = -60;
@@ -2002,6 +2057,25 @@ export class AudioDspEngine {
   public getRtaFftData(): Uint8Array<ArrayBuffer> | null {
     if (!this.analyserRta || !this.rtaFftData) return null;
     this.analyserRta.getByteFrequencyData(this.rtaFftData);
+
+    // Prefer post-DSP spectrum; use the pre-DSP capture tap only when the
+    // post-DSP analyser is truly silent but captured input has real energy.
+    const captureInputActive =
+      this.systemCaptureStatus === 'active' || this.lineInStream !== null;
+    if (captureInputActive && this.analyserInputRta && this.inputRtaFftData) {
+      let postPeak = 0;
+      for (let i = 0; i < this.rtaFftData.length; i++) {
+        if (this.rtaFftData[i] > postPeak) postPeak = this.rtaFftData[i];
+      }
+      if (postPeak <= 1) {
+        this.analyserInputRta.getByteFrequencyData(this.inputRtaFftData);
+        let inputPeak = 0;
+        for (let i = 0; i < this.inputRtaFftData.length; i++) {
+          if (this.inputRtaFftData[i] > inputPeak) inputPeak = this.inputRtaFftData[i];
+        }
+        if (inputPeak > 1) return this.inputRtaFftData;
+      }
+    }
     return this.rtaFftData;
   }
 
@@ -2298,6 +2372,7 @@ export class AudioDspEngine {
   private wireGainInputNode(gainNode: GainNode, monoSum: boolean): void {
     if (!this.ctx || !this.splitter) return;
     gainNode.disconnect();
+    if (this.analyserInputRta) gainNode.connect(this.analyserInputRta);
     if (this.inputSplitter) {
       gainNode.connect(this.inputSplitter);
     }
@@ -2445,6 +2520,21 @@ export class AudioDspEngine {
     return this.systemCaptureStatus;
   }
 
+  public getSystemCaptureMode(): 'analysis' | 'monitor' {
+    return this.systemCaptureMode;
+  }
+
+  public setSystemCaptureMode(mode: 'analysis' | 'monitor'): void {
+    this.systemCaptureMode = mode === 'monitor' ? 'monitor' : 'analysis';
+    if (this.monitorOutputGainNode && this.ctx) {
+      const isSystemCaptureRunning =
+        this.systemCaptureStatus === 'active' || this.systemCaptureStatus === 'starting';
+      const target = isSystemCaptureRunning && this.systemCaptureMode === 'analysis' ? 0 : 1;
+      this.monitorOutputGainNode.gain.setTargetAtTime(target, this.ctx.currentTime, 0.015);
+    }
+    this.notifyStateChange();
+  }
+
   private pushNativePcmBase64(pcmBase64: string, channels: number, sampleRate: number = 48000): void {
     if (!pcmBase64) return;
     if (sampleRate > 8000 && sampleRate <= 192000) {
@@ -2578,10 +2668,7 @@ export class AudioDspEngine {
     monoSum: boolean
   ): Promise<void> {
     if (!this.ctx) return;
-    const [{ AudioDspPlugin }, { SystemAudioCapture }] = await Promise.all([
-      import('../plugins/audioDsp'),
-      import('../plugins/SystemAudioCapture')
-    ]);
+    const { AudioDspPlugin } = await import('../plugins/audioDsp');
 
     this.ensureNativeSystemCaptureGraph(trimDb, monoSum);
 
@@ -2594,40 +2681,45 @@ export class AudioDspEngine {
     if (!this.nativeStatusListener) {
       this.nativeStatusListener = await AudioDspPlugin.addListener('systemAudioStatus', (ev) => {
         this.systemCaptureStatus = ev.status;
+        // Android can stop MediaProjection outside the app (for example, from
+        // the system privacy chip). Never leave Analysis mode muting later
+        // internal playback after the capture session has ended.
+        if (
+          ev.status === 'idle' ||
+          ev.status === 'error' ||
+          ev.status === 'permission_denied' ||
+          ev.status === 'restricted_browser'
+        ) {
+          if (this.monitorOutputGainNode && this.ctx) {
+            this.monitorOutputGainNode.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
+          }
+        }
         this.notifyStateChange();
       });
     }
 
-    if (!this.systemPluginPcmListener) {
-      this.systemPluginPcmListener = await SystemAudioCapture.addListener('systemAudioPcm', (ev) => {
-        const b64 = ev.pcm16 || ev.pcmBase64;
-        if (!b64) return;
-        this.enqueueSystemAudioPcm(b64, ev.sampleRate || 48000, ev.channels || 2);
-      });
-    }
-
-    if (!this.systemPluginStateListener) {
-      this.systemPluginStateListener = await SystemAudioCapture.addListener('systemAudioState', (ev) => {
-        if (ev.status) {
-          this.systemCaptureStatus = ev.status;
-          this.notifyStateChange();
-        } else if (ev.state === 'stopped_by_user' || ev.state === 'projection_stopped' || ev.state === 'plugin_destroyed') {
-          this.systemCaptureStatus = 'idle';
-          this.notifyStateChange();
-        } else if (ev.state === 'read_error' || ev.state === 'start_failed') {
-          this.systemCaptureStatus = 'error';
-          this.notifyStateChange();
-        }
-      });
-    }
   }
+
+  // MediaProjection consent is session-scoped by Android. If Android has stopped the
+  // previous projection, a silent resume can never recreate it; request consent again
+  // when the app returns to the foreground and the user previously enabled system capture.
+  private lastAutoResumePromptAt = 0;
 
   public async tryAutoResumeSystemCapture(): Promise<boolean> {
     if (!Capacitor.isNativePlatform()) return false;
     if (!this.getSavedIoPrefs().systemCaptureIntent) return false;
     if (this.isAudioPlaying() || this.isLineInActive() || this.isMicActive()) return false;
     if (this.systemCaptureStatus === 'active' || this.systemCaptureStatus === 'starting') return true;
-    return this.startSystemCapture(this.inputTrimDb, this.inputMonoSum, true);
+
+    // App focus/visibility events can fire several times during one resume.
+    // Throttle the OS consent request to avoid stacking MediaProjection dialogs.
+    const now = Date.now();
+    if (now - this.lastAutoResumePromptAt < 30000) return false;
+    this.lastAutoResumePromptAt = now;
+
+    // Do not use silentAuto here: it deliberately refuses to start when the
+    // previous MediaProjection token is no longer valid, leaving capture idle forever.
+    return this.startSystemCapture(this.inputTrimDb, this.inputMonoSum, false);
   }
 
   public async startSystemCapture(
@@ -2661,6 +2753,7 @@ export class AudioDspEngine {
           if (check.resumed) {
             await this.wireNativeSystemCapturePipeline(trimDb, monoSum);
             this.systemCaptureStatus = 'active';
+            this.setSystemCaptureMode(this.systemCaptureMode);
             this.lastAudioError = null;
             this.notifyStateChange();
             return true;
@@ -2672,6 +2765,7 @@ export class AudioDspEngine {
         }
 
         this.systemCaptureStatus = 'starting';
+        this.setSystemCaptureMode(this.systemCaptureMode);
         this.notifyStateChange();
         await this.wireNativeSystemCapturePipeline(trimDb, monoSum);
 
@@ -2687,6 +2781,9 @@ export class AudioDspEngine {
         const reason = res.status || 'permission_denied';
         this.lastSystemCaptureNotice = reason;
         this.systemCaptureStatus = 'idle';
+        if (this.monitorOutputGainNode && this.ctx) {
+          this.monitorOutputGainNode.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
+        }
         this.notifyStateChange();
         return false;
       } catch (err) {
@@ -2694,6 +2791,9 @@ export class AudioDspEngine {
         await this.cleanupSystemCaptureNodes();
         this.lastSystemCaptureNotice = silentAuto ? null : 'error';
         this.systemCaptureStatus = 'idle';
+        if (this.monitorOutputGainNode && this.ctx) {
+          this.monitorOutputGainNode.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
+        }
         this.notifyStateChange();
         return false;
       }
@@ -2712,6 +2812,7 @@ export class AudioDspEngine {
     }
 
     this.systemCaptureStatus = 'starting';
+    this.setSystemCaptureMode(this.systemCaptureMode);
     this.notifyStateChange();
 
     try {
@@ -2753,6 +2854,7 @@ export class AudioDspEngine {
       };
 
       this.systemCaptureStatus = 'active';
+      this.setSystemCaptureMode(this.systemCaptureMode);
       this.lastAudioError = null;
       this.notifyStateChange();
       return true;
@@ -2766,6 +2868,9 @@ export class AudioDspEngine {
         this.lastSystemCaptureNotice = 'error';
       }
       this.systemCaptureStatus = 'idle';
+      if (this.monitorOutputGainNode && this.ctx) {
+        this.monitorOutputGainNode.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
+      }
       this.notifyStateChange();
       return false;
     }
@@ -2787,22 +2892,6 @@ export class AudioDspEngine {
         // Ignore
       }
       this.nativeStatusListener = null;
-    }
-    if (this.systemPluginPcmListener) {
-      try {
-        await this.systemPluginPcmListener.remove();
-      } catch {
-        // Ignore
-      }
-      this.systemPluginPcmListener = null;
-    }
-    if (this.systemPluginStateListener) {
-      try {
-        await this.systemPluginStateListener.remove();
-      } catch {
-        // Ignore
-      }
-      this.systemPluginStateListener = null;
     }
     if (this.systemCaptureStream) {
       this.systemCaptureStream.getTracks().forEach((t) => t.stop());
@@ -2842,17 +2931,14 @@ export class AudioDspEngine {
     await this.cleanupSystemCaptureNodes();
     if (Capacitor.isNativePlatform()) {
       try {
-        const [{ AudioDspPlugin }, { SystemAudioCapture }] = await Promise.all([
-          import('../plugins/audioDsp'),
-          import('../plugins/SystemAudioCapture')
-        ]);
-        await Promise.allSettled([
-          AudioDspPlugin.stopSystemCapture(),
-          SystemAudioCapture.stopSystemAudioCapture()
-        ]);
+        const { AudioDspPlugin } = await import('../plugins/audioDsp');
+        await AudioDspPlugin.stopSystemCapture();
       } catch {
         // Ignore
       }
+    }
+    if (this.monitorOutputGainNode && this.ctx) {
+      this.monitorOutputGainNode.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
     }
     if (!preserveStatus) {
       this.persistIoPrefs({ systemCaptureIntent: false });

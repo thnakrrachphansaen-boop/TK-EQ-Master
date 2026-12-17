@@ -29,6 +29,20 @@ export interface AudioRoutingStatus {
   native: boolean;
 }
 
+export interface GlobalDspStatus {
+  sessionId: number;
+  global: boolean;
+  controlOk: boolean;
+  equalizerControl: boolean;
+  bassBoostControl: boolean;
+  virtualizerControl: boolean;
+  dynamicsControl: boolean;
+  equalizerEnabled: boolean;
+  dspEnabled: boolean;
+  nativeBandCount: number;
+  note: string;
+}
+
 export interface AudioDspPluginInterface {
   setMasterDsp(options: { enabled: boolean }): Promise<{ success: boolean }>;
   setBandGain(options: { channel: string; bandIndex: number; gainDb: number }): Promise<{ success: boolean }>;
@@ -48,6 +62,7 @@ export interface AudioDspPluginInterface {
   requestAudioPermission(): Promise<{ granted: boolean }>;
   requestNotificationListener(): Promise<{ enabled: boolean }>;
   getAudioRoutingStatus(): Promise<AudioRoutingStatus>;
+  getGlobalDspStatus(): Promise<GlobalDspStatus>;
   openPermissionSettings(): Promise<{ opened: boolean }>;
   getNowPlayingMetadata(): Promise<{
     title: string;
@@ -145,6 +160,22 @@ class AudioDspWebFallback implements AudioDspPluginInterface {
 
   async requestNotificationListener(): Promise<{ enabled: boolean }> {
     return { enabled: true };
+  }
+
+  async getGlobalDspStatus(): Promise<GlobalDspStatus> {
+    return {
+      sessionId: -1,
+      global: false,
+      controlOk: false,
+      equalizerControl: false,
+      bassBoostControl: false,
+      virtualizerControl: false,
+      dynamicsControl: false,
+      equalizerEnabled: false,
+      dspEnabled: false,
+      nativeBandCount: 0,
+      note: 'Global session-0 AudioEffect is available only in the Android native app'
+    };
   }
 
   async getAudioRoutingStatus(): Promise<AudioRoutingStatus> {

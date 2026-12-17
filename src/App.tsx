@@ -319,6 +319,7 @@ export default function App() {
         eq35: 100,
         eq45: 100,
         eq60: 100,
+        eq100: 100,
         param: 100,
         xover: 100
       }
@@ -564,17 +565,47 @@ export default function App() {
 
   // Now Playing metadata
   const [nowPlaying, setNowPlaying] = useState<NowPlayingTrack>({
-    title: 'Studio Sub-Bass Master Track',
-    artist: 'TK EQ Master Audio Engine',
-    album: 'Reference Console Vol. 1',
-    sourceApp: 'TK EQ Master Native DSP',
-    duration: 180,
-    currentTime: 45,
-    isPlaying: true,
+    title: '',
+    artist: '',
+    album: '',
+    sourceApp: 'No active media session',
+    duration: 0,
+    currentTime: 0,
+    isPlaying: false,
     sampleRate: 48000,
     bitDepth: 24,
     channels: 2
   });
+
+  // Keep the source-app card synchronized with Android MediaSessionManager.
+  // Missing notification-listener access is reported as unavailable, never as fake playback.
+  useEffect(() => {
+    let disposed = false;
+    const refreshNowPlaying = async () => {
+      if (!Capacitor.isNativePlatform()) return;
+      try {
+        const meta = await AudioDspPlugin.getNowPlayingMetadata();
+        if (disposed) return;
+        setNowPlaying((prev) => ({
+          ...prev,
+          title: meta.title,
+          artist: meta.artist,
+          album: meta.album,
+          sourceApp: meta.sourceApp,
+          isPlaying: meta.isPlaying
+        }));
+      } catch {
+        if (disposed) return;
+        setNowPlaying((prev) => ({ ...prev, sourceApp: 'Media session access unavailable', isPlaying: false }));
+      }
+    };
+    void refreshNowPlaying();
+    const timer = window.setInterval(() => { void refreshNowPlaying(); }, 3000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   // Mobile portrait orientation detector
   const [isPortrait, setIsPortrait] = useState<boolean>(false);
@@ -678,6 +709,7 @@ export default function App() {
       channelMutes
     });
 
+    engine.setEqBandMode(eqBandMode);
     AudioDspPlugin.setMasterDsp({ enabled: masterDspOn });
     AudioDspPlugin.setAllBands({ channel: 'L', gains: bandsL });
     AudioDspPlugin.setAllBands({ channel: 'R', gains: bandsR });
@@ -1372,10 +1404,16 @@ export default function App() {
     // 1. Ensure Master DSP is actively engaged and in tuned Mode A
     setMasterDspOn(true);
     engine.setMasterDsp(true);
+    // Re-enable the optional Android session-0 EQ when a preset is explicitly applied.
+    // The Web Audio graph remains the authoritative processed-monitor signal path.
+    void AudioDspPlugin.setMasterDsp({ enabled: true });
     setAbCompareMode('A');
     engine.setAbCompareMode('A');
 
     setSelectedPresetId(preset.id);
+    // Factory presets carry a 30-band curve, so route the shared EQ bank as EQ 30.
+    setEqBandMode('EQ 30');
+    engine.setEqBandMode('EQ 30');
     const nextBands = [...preset.eq30Bands];
     setBandsL(nextBands);
     setBandsR([...nextBands]);
@@ -1413,12 +1451,16 @@ export default function App() {
     setSubsonicFreq(preset.mixer.subsonicHz);
     engine.setSubsonic(preset.mixer.subsonicHz);
 
-    // Keep Bass Boost strictly under explicit user control so presets never force-enable or pump bass
-    engine.setBassBoost(bassBoostFreq, bassBoostGain, bassBoostEnabled);
-    engine.syncStoredTuning(nextBands, nextBands, bassBoostGain, bassBoostEnabled);
+    // Preset owns its Bass Boost profile. Convert the saved percentage to the engine's 0-12 dB range.
+    const nextBassBoostGain = Math.max(0, Math.min(12, (preset.mixer.bassBoostPct / 100) * 12));
+    const nextBassBoostEnabled = nextBassBoostGain > 0;
+    setBassBoostGain(nextBassBoostGain);
+    setBassBoostEnabled(nextBassBoostEnabled);
+    engine.setBassBoost(bassBoostFreq, nextBassBoostGain, nextBassBoostEnabled);
+    engine.syncStoredTuning(nextBands, nextBands, nextBassBoostGain, nextBassBoostEnabled);
     AudioDspPlugin.setBassBoost({
-      enabled: bassBoostEnabled && bassBoostGain > 0,
-      strength: (bassBoostGain / 12) * 1000
+      enabled: nextBassBoostEnabled,
+      strength: (nextBassBoostGain / 12) * 1000
     });
 
     setLimiterEnabled(preset.mixer.limiterEnabled);
@@ -1456,26 +1498,36 @@ export default function App() {
       strength: (width / 200) * 1000
     });
 
-    // 7. FX bus parameters if defined in preset
-    if (preset.fx) {
-      const virt = typeof preset.fx.virtualizerEnabled === 'boolean' ? preset.fx.virtualizerEnabled : virtualizerEnabled;
-      setVirtualizerEnabled(virt);
-      setFxEnabled(preset.fx.enabled);
-      setFxPreset(preset.fx.preset);
-      setReverbTime(preset.fx.reverbTime);
-      setEchoDelay(preset.fx.echoDelayMs);
-      setEchoFeedback(preset.fx.echoFeedbackPct);
-      setFxMix(preset.fx.fxMixPct);
-      engine.setFxState({
-        enabled: preset.fx.enabled,
-        virtualizerEnabled: virt,
-        preset: preset.fx.preset,
-        reverbTime: preset.fx.reverbTime,
-        echoDelayMs: preset.fx.echoDelayMs,
-        echoFeedbackPct: preset.fx.echoFeedbackPct,
-        fxMixPct: preset.fx.fxMixPct
-      });
-    }
+    // 7. Always apply a complete FX state. Missing legacy FX data resets to a neutral, deterministic profile
+    // instead of leaking reverb/delay settings from the previously selected preset.
+    const nextFx = preset.fx ?? {
+      enabled: false,
+      virtualizerEnabled: false,
+      preset: 'STUDIO' as const,
+      reverbTime: 1.2,
+      echoDelayMs: 120,
+      echoFeedbackPct: 20,
+      fxMixPct: 0
+    };
+    const nextVirtualizer = nextFx.virtualizerEnabled === true;
+    setVirtualizerEnabled(nextVirtualizer);
+    setFxEnabled(nextFx.enabled);
+    setFxPreset(nextFx.preset);
+    setReverbTime(nextFx.reverbTime);
+    setEchoDelay(nextFx.echoDelayMs);
+    setEchoFeedback(nextFx.echoFeedbackPct);
+    setFxMix(nextFx.fxMixPct);
+    engine.setFxState({
+      enabled: nextFx.enabled,
+      virtualizerEnabled: nextVirtualizer,
+      preset: nextFx.preset,
+      reverbTime: nextFx.reverbTime,
+      echoDelayMs: nextFx.echoDelayMs,
+      echoFeedbackPct: nextFx.echoFeedbackPct,
+      fxMixPct: nextFx.fxMixPct
+    });
+    // Stereo width is processed in the shared Web Audio graph; avoid stacking a global Android effect.
+    AudioDspPlugin.setVirtualizer({ enabled: false, strength: 0 });
 
     // 8. Initialize AudioContext cleanly without auto-playing demo or test tracks
     void engine.initContext();
@@ -1493,8 +1545,8 @@ export default function App() {
         limiterEnabled: preset.mixer.limiterEnabled,
         crossoverFreq,
         subsonicFreq: preset.mixer.subsonicHz,
-        bassBoostEnabled,
-        bassBoostGain,
+        bassBoostEnabled: nextBassBoostEnabled,
+        bassBoostGain: nextBassBoostGain,
         bassBoostFreq,
         subBassDb: preset.mixer.subBassDb,
         lowTrimDb: preset.mixer.lowDb,
@@ -1919,6 +1971,7 @@ export default function App() {
       channelId === 'eq35' ||
       channelId === 'eq45' ||
       channelId === 'eq60' ||
+      channelId === 'eq100' ||
       channelId === 'param' ||
       channelId === 'xover'
     ) {
@@ -2016,6 +2069,16 @@ export default function App() {
   const currentSpatial = {
     enabled: stereoWidth !== 100,
     widthPct: Math.max(0, stereoWidth - 100)
+  };
+
+  const currentFx: NonNullable<AudioPreset['fx']> = {
+    enabled: fxEnabled,
+    virtualizerEnabled,
+    preset: fxPreset,
+    reverbTime,
+    echoDelayMs: echoDelay,
+    echoFeedbackPct: echoFeedback,
+    fxMixPct: fxMix
   };
 
   const handleRunHealthCheck = useCallback(async () => {
@@ -2190,7 +2253,10 @@ export default function App() {
             idlePhase={idlePhase}
             bandMode={eqBandMode}
             fineTune={eqFineTune}
-            onChangeBandMode={setEqBandMode}
+            onChangeBandMode={(mode) => {
+              setEqBandMode(mode);
+              engine.setEqBandMode(mode);
+            }}
             onToggleFineTune={() => setEqFineTune((prev) => !prev)}
             onBandChange={handleBandGainChange}
             onBatchBandChange={handleBatchBandGainChange}
@@ -2276,6 +2342,10 @@ export default function App() {
             limiterEnabled={limiterEnabled}
             autoMakeupEnabled={autoMakeupEnabled}
             headroomMode={headroomMode}
+            threshold={compThreshold}
+            ratio={compRatio}
+            knee={compKnee}
+            attack={compAttackMs}
             onToggleMbc={handleToggleMbc}
             onToggleLimiter={handleToggleLimiter}
             onToggleAutoMakeup={handleToggleAutoMakeup}
@@ -2332,6 +2402,7 @@ export default function App() {
             currentMixer={currentMixer}
             currentDynamics={currentDynamics}
             currentSpatial={currentSpatial}
+            currentFx={currentFx}
             onApplyPreset={handleApplyPreset}
             onApplyDecodedConfig={handleApplyDecodedConfig}
             onSavePreset={handleSavePreset}
@@ -2392,6 +2463,7 @@ export default function App() {
             masterDspOn={masterDspOn}
             abCompareMode={abCompareMode}
             isLineInActive={isLineInActive}
+            sourceApp={nowPlaying.sourceApp}
             engine={engine}
             isAudioPlaying={isAudioPlaying}
             onTogglePlayDemo={handleTogglePlayDemo}

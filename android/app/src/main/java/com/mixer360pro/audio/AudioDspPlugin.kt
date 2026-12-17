@@ -43,6 +43,7 @@ import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
+import kotlin.math.ln
 
 @CapacitorPlugin(
     name = "AudioDspPlugin",
@@ -65,6 +66,16 @@ class AudioDspPlugin : Plugin() {
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var dynamicsProcessing: DynamicsProcessing? = null
+
+    // Session-0 Equalizer is a single stereo-linked system effect. Keep independent
+    // UI L/R curves and map their average onto the device's actual native EQ bands.
+    private val globalEqFrequenciesHz = doubleArrayOf(
+        25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0,
+        250.0, 315.0, 400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0,
+        2500.0, 3150.0, 4000.0, 5000.0, 6300.0, 8000.0, 10000.0, 12500.0, 16000.0, 20000.0
+    )
+    private val globalEqBandsL = FloatArray(30)
+    private val globalEqBandsR = FloatArray(30)
 
     private var isDspActive = true
     private var audioSessionId = AUDIO_SESSION_GLOBAL
@@ -95,14 +106,17 @@ class AudioDspPlugin : Plugin() {
 
             if (bassBoost == null) {
                 bassBoost = BassBoost(0, audioSessionId).apply {
-                    enabled = isDspActive
+                    // Bass is processed by the shared Web Audio DSP graph.
+                    // Keep the global Android effect disabled to prevent double processing.
+                    enabled = false
                 }
                 Log.d(TAG, "Native BassBoost initialized. Strength supported: ${bassBoost?.strengthSupported}")
             }
 
             if (virtualizer == null) {
                 virtualizer = Virtualizer(0, audioSessionId).apply {
-                    enabled = isDspActive
+                    // Stereo width is processed by AudioDspEngine; avoid a second native spatial stage.
+                    enabled = false
                 }
                 Log.d(TAG, "Native Virtualizer initialized. Strength supported: ${virtualizer?.strengthSupported}")
             }
@@ -123,7 +137,8 @@ class AudioDspPlugin : Plugin() {
                         ).build()
 
                         dynamicsProcessing = DynamicsProcessing(0, audioSessionId, dpConfig).apply {
-                            enabled = isDspActive
+                            // Compression and limiting are owned by the Web Audio DSP graph.
+                            enabled = false
                         }
                         Log.d(TAG, "Native DynamicsProcessing (API 28+) initialized")
                     } catch (e: Exception) {
@@ -143,12 +158,12 @@ class AudioDspPlugin : Plugin() {
 
         try {
             equalizer?.enabled = enabled
-            bassBoost?.enabled = enabled
-            virtualizer?.enabled = enabled
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                dynamicsProcessing?.enabled = enabled
-            }
+            // Do not enable the global Android BassBoost: external PCM already passes
+            // through the Web Audio bass shelf. Enabling both can cause pumping/phase artifacts.
+            bassBoost?.enabled = false
+            // Stereo width, compression and limiting are owned by AudioDspEngine.
+            virtualizer?.enabled = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { dynamicsProcessing?.enabled = false }
 
             val ret = JSObject().apply {
                 put("success", true)
@@ -163,21 +178,24 @@ class AudioDspPlugin : Plugin() {
 
     @PluginMethod
     fun setBandGain(call: PluginCall) {
+        val channel = call.getString("channel", "BOTH") ?: "BOTH"
         val bandIndex = call.getInt("bandIndex", 0) ?: 0
         val gainDb = call.getDouble("gainDb", 0.0)?.toFloat() ?: 0f
-
+        if (bandIndex !in 0 until 30) {
+            call.reject("Graphic EQ band index must be between 0 and 29")
+            return
+        }
         try {
-            equalizer?.let { eq ->
-                val numBands = eq.numberOfBands.toInt()
-                if (bandIndex in 0 until numBands) {
-                    val minLevel = eq.bandLevelRange[0]
-                    val maxLevel = eq.bandLevelRange[1]
-                    val targetMilliBels = (gainDb * 100).toInt()
-                    val clampedMilliBels = targetMilliBels.coerceIn(minLevel.toInt(), maxLevel.toInt()).toShort()
-                    eq.setBandLevel(bandIndex.toShort(), clampedMilliBels)
+            when (channel) {
+                "L" -> globalEqBandsL[bandIndex] = gainDb
+                "R" -> globalEqBandsR[bandIndex] = gainDb
+                else -> {
+                    globalEqBandsL[bandIndex] = gainDb
+                    globalEqBandsR[bandIndex] = gainDb
                 }
             }
-            call.resolve(JSObject().put("success", true))
+            val applied = applyGlobalEqualizerCurve()
+            call.resolve(JSObject().put("success", applied).put("globalSession", 0))
         } catch (e: Exception) {
             Log.e(TAG, "setBandGain failure: ${e.message}")
             call.reject("Failed to set band gain: ${e.message}")
@@ -191,104 +209,145 @@ class AudioDspPlugin : Plugin() {
             call.reject("Gains array is required")
             return
         }
-
+        val channel = call.getString("channel", "BOTH") ?: "BOTH"
         try {
-            equalizer?.let { eq ->
-                val numBands = eq.numberOfBands.toInt()
-                val minLevel = eq.bandLevelRange[0]
-                val maxLevel = eq.bandLevelRange[1]
-
-                val count = minOf(numBands, gainsArray.length())
-                for (i in 0 until count) {
-                    val gainDb = gainsArray.getDouble(i).toFloat()
-                    val targetMilliBels = (gainDb * 100).toInt()
-                    val clampedMilliBels = targetMilliBels.coerceIn(minLevel.toInt(), maxLevel.toInt()).toShort()
-                    eq.setBandLevel(i.toShort(), clampedMilliBels)
+            val count = minOf(30, gainsArray.length())
+            for (i in 0 until count) {
+                val gainDb = gainsArray.getDouble(i).toFloat()
+                when (channel) {
+                    "L" -> globalEqBandsL[i] = gainDb
+                    "R" -> globalEqBandsR[i] = gainDb
+                    else -> {
+                        globalEqBandsL[i] = gainDb
+                        globalEqBandsR[i] = gainDb
+                    }
                 }
             }
-            call.resolve(JSObject().put("success", true))
+            val applied = applyGlobalEqualizerCurve()
+            call.resolve(JSObject().put("success", applied).put("globalSession", 0))
         } catch (e: Exception) {
             Log.e(TAG, "setAllBands failure: ${e.message}")
             call.reject("Failed to set all bands: ${e.message}")
         }
     }
 
+    private fun interpolateGlobalEqGain(freqHz: Double, gains: FloatArray): Float {
+        val target = ln(freqHz.coerceIn(globalEqFrequenciesHz.first(), globalEqFrequenciesHz.last()))
+        for (i in 0 until globalEqFrequenciesHz.lastIndex) {
+            val lo = ln(globalEqFrequenciesHz[i])
+            val hi = ln(globalEqFrequenciesHz[i + 1])
+            if (target <= hi) {
+                val fraction = ((target - lo) / (hi - lo)).toFloat().coerceIn(0f, 1f)
+                return gains[i] + (gains[i + 1] - gains[i]) * fraction
+            }
+        }
+        return gains.last()
+    }
+
+    private fun applyGlobalEqualizerCurve(): Boolean {
+        val eq = equalizer ?: return false
+        if (!eq.hasControl()) return false
+        val range = eq.bandLevelRange
+        val bandCount = eq.numberOfBands.toInt()
+        for (band in 0 until bandCount) {
+            val centerHz = eq.getCenterFreq(band.toShort()).toDouble() / 1000.0
+            if (centerHz <= 0.0) continue
+            // AudioEffect session 0 exposes one shared stereo curve, so average L/R
+            // rather than letting the last channel update overwrite the other.
+            val averaged = FloatArray(30) { i -> (globalEqBandsL[i] + globalEqBandsR[i]) * 0.5f }
+            val gainDb = interpolateGlobalEqGain(centerHz, averaged)
+            val milliBels = (gainDb * 100.0f).toInt()
+                .coerceIn(range[0].toInt(), range[1].toInt()).toShort()
+            eq.setBandLevel(band.toShort(), milliBels)
+        }
+        return true
+    }
+
+    @PluginMethod
+    fun getGlobalDspStatus(call: PluginCall) {
+        fun safeControl(effect: android.media.audiofx.AudioEffect?): Boolean {
+            return try { effect?.hasControl() == true } catch (_: Exception) { false }
+        }
+        val eqControl = safeControl(equalizer)
+        val bassControl = safeControl(bassBoost)
+        val virtualizerControl = safeControl(virtualizer)
+        val dynamicsControl = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            safeControl(dynamicsProcessing)
+        } else false
+        val eqEnabled = try { equalizer?.enabled == true } catch (_: Exception) { false }
+        // This status describes only the session-0 EQ handle. Android does not
+        // guarantee that session 0 receives every app's output audio.
+        val controlOk = eqControl && eqEnabled
+        call.resolve(
+            JSObject()
+                .put("sessionId", AUDIO_SESSION_GLOBAL)
+                .put("global", true)
+                .put("controlOk", controlOk)
+                .put("systemWideGuaranteed", false)
+                .put("equalizerControl", eqControl)
+                .put("bassBoostControl", bassControl)
+                .put("virtualizerControl", virtualizerControl)
+                .put("dynamicsControl", dynamicsControl)
+                .put("equalizerEnabled", eqEnabled)
+                .put("dspEnabled", isDspActive)
+                .put("nativeBandCount", try { equalizer?.numberOfBands?.toInt() ?: 0 } catch (_: Exception) { 0 })
+                .put("note", if (controlOk) "Session-0 EQ control acquired; system-wide audio routing is not guaranteed" else "Session-0 EQ control unavailable or disabled")
+        )
+    }
+
     @PluginMethod
     fun setVolume(call: PluginCall) {
-        val channel = call.getString("channel", "BOTH")
+        val channel = call.getString("channel", "BOTH") ?: "BOTH"
         val gainDb = call.getDouble("gainDb", 0.0) ?: 0.0
 
-        try {
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            audioManager?.let {
-                Log.d(TAG, "Volume adjust for channel $channel to $gainDb dB")
-            }
-            call.resolve(JSObject().put("success", true))
-        } catch (e: Exception) {
-            call.reject("Failed to adjust channel volume: ${e.message}")
-        }
+        // Android AudioManager has no supported per-channel L/R gain API for the
+        // global output mix. The real channel faders live in AudioDspEngine's
+        // Web Audio graph and must not be reported as applied by this native stub.
+        Log.d(TAG, "Native per-channel volume unavailable; channel=$channel gainDb=$gainDb")
+        call.resolve(
+            JSObject()
+                .put("success", false)
+                .put("applied", false)
+                .put("scope", "web_audio_processed_monitor")
+                .put("note", "Native global L/R volume is unavailable; AudioDspEngine owns processed-monitor channel gain")
+        )
     }
 
     @PluginMethod
     fun setCompressor(call: PluginCall) {
-        val enabled = call.getBoolean("enabled", true) ?: true
-        val threshold = call.getDouble("threshold", -18.0)?.toFloat() ?: -18f
-        val ratio = call.getDouble("ratio", 3.0)?.toFloat() ?: 3f
-        val knee = call.getDouble("knee", 6.0)?.toFloat() ?: 6f
-        val attack = call.getDouble("attack", 30.0)?.toFloat() ?: 30f
-        val release = call.getDouble("release", 250.0)?.toFloat() ?: 250f
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                dynamicsProcessing?.let { dp ->
-                    dp.enabled = enabled
-                    for (ch in 0..1) {
-                        val mbcBand = dp.getMbcBandByChannelIndex(ch, 0)
-                        if (mbcBand != null) {
-                            mbcBand.threshold = threshold
-                            mbcBand.ratio = ratio
-                            mbcBand.kneeWidth = knee
-                            mbcBand.attackTime = attack
-                            mbcBand.releaseTime = release
-                            dp.setMbcBandByChannelIndex(ch, 0, mbcBand)
-                        }
-                    }
-                }
-                call.resolve(JSObject().put("success", true))
-                return
-            } catch (e: Exception) {
-                Log.w(TAG, "DynamicsProcessing compressor update warning: ${e.message}")
-            }
+        // Compression is implemented once in AudioDspEngine's Web Audio graph.
+        // Do not enable Android session-0 DynamicsProcessing here: it is not a
+        // reliable system-wide insert and can double-process the monitor signal.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { dynamicsProcessing?.enabled = false }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to keep native DynamicsProcessing disabled: ${e.message}")
         }
-        call.resolve(JSObject().put("success", true).put("note", "Dynamics simulated or standard audiofx fallback"))
+        call.resolve(
+            JSObject()
+                .put("success", false)
+                .put("applied", false)
+                .put("scope", "web_audio_dynamics")
+                .put("note", "Native compressor intentionally disabled; AudioDspEngine applies the broadband compressor")
+        )
     }
 
     @PluginMethod
     fun setLimiter(call: PluginCall) {
-        val enabled = call.getBoolean("enabled", true) ?: true
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                dynamicsProcessing?.let { dp ->
-                    for (ch in 0..1) {
-                        val limiter = dp.getLimiterByChannelIndex(ch)
-                        if (limiter != null) {
-                            limiter.isEnabled = enabled
-                            limiter.threshold = -0.5f
-                            limiter.ratio = 20.0f
-                            limiter.attackTime = 1.0f
-                            limiter.releaseTime = 50.0f
-                            dp.setLimiterByChannelIndex(ch, limiter)
-                        }
-                    }
-                }
-                call.resolve(JSObject().put("success", true))
-                return
-            } catch (e: Exception) {
-                Log.w(TAG, "Limiter configuration warning: ${e.message}")
-            }
+        // The real limiter is the Web Audio DynamicsCompressorNode in the
+        // processed-monitor graph. Keep the native session-0 limiter out of path.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { dynamicsProcessing?.enabled = false }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to keep native limiter disabled: ${e.message}")
         }
-        call.resolve(JSObject().put("success", true))
+        call.resolve(
+            JSObject()
+                .put("success", false)
+                .put("applied", false)
+                .put("scope", "web_audio_limiter")
+                .put("note", "Native limiter intentionally disabled; AudioDspEngine applies the processed-monitor limiter")
+        )
     }
 
     @PluginMethod
@@ -297,14 +356,17 @@ class AudioDspPlugin : Plugin() {
         val strength = call.getInt("strength", 500) ?: 500
 
         try {
-            bassBoost?.let { bb ->
-                bb.enabled = enabled
-                if (bb.strengthSupported) {
-                    val clampedStrength = strength.coerceIn(0, 1000).toShort()
-                    bb.setStrength(clampedStrength)
-                }
-            }
-            call.resolve(JSObject().put("success", true))
+            // Bass Boost is intentionally handled only by AudioDspEngine's shared
+            // Web Audio graph. The Android session-0 effect is global and would stack
+            // a second bass processor on the processed-monitor output.
+            bassBoost?.enabled = false
+            call.resolve(
+                JSObject()
+                    .put("success", false)
+                    .put("applied", false)
+                    .put("scope", "web_audio")
+                    .put("note", "Native BassBoost is intentionally disabled; AudioDspEngine applies Bass Boost in its Web Audio graph")
+            )
         } catch (e: Exception) {
             Log.e(TAG, "setBassBoost error: ${e.message}")
             call.reject("Failed to set Bass Boost: ${e.message}")
@@ -317,14 +379,17 @@ class AudioDspPlugin : Plugin() {
         val strength = call.getInt("strength", 500) ?: 500
 
         try {
-            virtualizer?.let { v ->
-                v.enabled = enabled
-                if (v.strengthSupported) {
-                    val clampedStrength = strength.coerceIn(0, 1000).toShort()
-                    v.setStrength(clampedStrength)
-                }
-            }
-            call.resolve(JSObject().put("success", true))
+            // Native session-0 Virtualizer is deliberately not used: it can stack
+            // with the real stereo-width matrix in AudioDspEngine and is not a
+            // guaranteed route for every app's playback.
+            virtualizer?.enabled = false
+            call.resolve(
+                JSObject()
+                    .put("success", false)
+                    .put("applied", false)
+                    .put("scope", "web_audio_stereo_width")
+                    .put("note", "Native session-0 Virtualizer disabled; AudioDspEngine applies stereo width")
+            )
         } catch (e: Exception) {
             Log.e(TAG, "setVirtualizer error: ${e.message}")
             call.reject("Failed to set Virtualizer: ${e.message}")
@@ -839,7 +904,13 @@ class AudioDspPlugin : Plugin() {
                 val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Live Studio Output"
                 val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "Mixer-360 DSP Stream"
                 val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "Hardware Mastering"
-                val appName = activeController.packageName
+                val packageName = activeController.packageName
+                val appName = try {
+                    val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
+                    context.packageManager.getApplicationLabel(appInfo).toString()
+                } catch (_: Exception) {
+                    packageName
+                }
 
                 ret.put("title", title)
                 ret.put("artist", artist)
@@ -847,20 +918,21 @@ class AudioDspPlugin : Plugin() {
                 ret.put("sourceApp", appName)
                 ret.put("isPlaying", activeController.playbackState?.state == PlaybackState.STATE_PLAYING)
             } else {
-                ret.put("title", "Studio Sub-Bass Master Track")
-                ret.put("artist", "Mixer-360 Audio Engine")
-                ret.put("album", "Internal 30-Band Console")
-                ret.put("sourceApp", "Mixer-360 Native DSP")
-                ret.put("isPlaying", true)
+                // Never fabricate a playing source when Android exposes no active MediaSession.
+                ret.put("title", "")
+                ret.put("artist", "")
+                ret.put("album", "")
+                ret.put("sourceApp", "No active media session")
+                ret.put("isPlaying", false)
             }
             call.resolve(ret)
         } catch (e: Exception) {
             Log.e(TAG, "getNowPlayingMetadata error: ${e.message}")
-            ret.put("title", "Studio Sub-Bass Master Track")
-            ret.put("artist", "Mixer-360 Audio Engine")
-            ret.put("album", "Internal 30-Band Console")
-            ret.put("sourceApp", "Mixer-360 Native DSP")
-            ret.put("isPlaying", true)
+            ret.put("title", "")
+            ret.put("artist", "")
+            ret.put("album", "")
+            ret.put("sourceApp", "Media session access unavailable")
+            ret.put("isPlaying", false)
             call.resolve(ret)
         }
     }

@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bluetooth, CircleHelp, LockKeyhole, RefreshCw, Router, ShieldCheck, Usb, X } from 'lucide-react';
 import { AudioHealthDiagnostics, AudioSourceKind, AbCompareMode } from '../../types/dsp';
-import { AudioDspPlugin, AudioRoutingStatus } from '../../plugins/audioDsp';
-import { SystemAudioCapture } from '../../plugins/SystemAudioCapture';
+import { AudioDspPlugin, AudioRoutingStatus, GlobalDspStatus } from '../../plugins/audioDsp';
 import { AudioDspEngine } from '../../services/audioDspEngine';
 import { LineInPanel } from '../common/LineInPanel';
 import { getTranslation } from '../../i18n/translations';
@@ -17,6 +16,7 @@ interface RoutingViewProps {
   masterDspOn: boolean;
   abCompareMode: AbCompareMode;
   isLineInActive: boolean;
+  sourceApp?: string;
   engine: AudioDspEngine;
   isAudioPlaying: boolean;
   onTogglePlayDemo: () => void;
@@ -95,42 +95,44 @@ const copy = {
   }
 };
 
+const emptyGlobalDspStatus: GlobalDspStatus = {
+  sessionId: -1, global: false, controlOk: false,
+  equalizerControl: false, bassBoostControl: false, virtualizerControl: false, dynamicsControl: false,
+  equalizerEnabled: false, dspEnabled: false, nativeBandCount: 0,
+  note: 'Native global effects are unavailable in this runtime'
+};
+
 const emptyStatus: AudioRoutingStatus = {
   bluetoothConnected: false, wiredUsbConnected: false,
   inputDevices: [], outputDevices: [],
   outputRoute: 'Browser-managed audio output (exact route unavailable)', native: false
 };
 
-export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics, masterDspOn, abCompareMode, isLineInActive, engine, isAudioPlaying, onTogglePlayDemo, onUploadAudioFile, onShowToast }) => {
+export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics, masterDspOn, abCompareMode, isLineInActive, sourceApp, engine, isAudioPlaying, onTogglePlayDemo, onUploadAudioFile, onShowToast }) => {
   const c = copy[language] || copy.th;
   const t = getTranslation(language);
   const [deviceStatus, setDeviceStatus] = useState<AudioRoutingStatus>(emptyStatus);
+  const [globalDspStatus, setGlobalDspStatus] = useState<GlobalDspStatus>(emptyGlobalDspStatus);
   const [checking, setChecking] = useState(true);
   const [panel, setPanel] = useState<Panel>(null);
   const [systemCaptureStatus, setSystemCaptureStatus] = useState<SystemCaptureStatus>('idle');
 
   const stopSystemCapture = useCallback(async () => {
-    try { await SystemAudioCapture.stopSystemAudioCapture(); } catch { /* capture may already be stopped */ }
-    engine.stopSystemAudio();
     setSystemCaptureStatus('idle');
-  }, [engine]);
+  }, []);
 
   useEffect(() => {
     let disposed = false;
     const handles: Array<{ remove: () => Promise<void> }> = [];
-    void SystemAudioCapture.addCaptureListener('systemAudioState', (event) => {
+    void AudioDspPlugin.addListener('systemAudioStatus', (event) => {
       if (disposed) return;
-      if (event.status === 'active' || event.state === 'active') {
+      if (event.status === 'active') {
         setSystemCaptureStatus('capturing');
-      } else if (event.state === 'waiting_for_audio') {
-        setSystemCaptureStatus('waiting');
-      } else if (
-        event.state === 'stopped_by_user' ||
-        event.state === 'projection_stopped' ||
-        event.state === 'plugin_destroyed' ||
-        event.state === 'read_error' ||
-        event.state === 'start_failed'
-      ) {
+      } else if (event.status === 'blocked_by_app' || event.status === 'error') {
+        setSystemCaptureStatus('error');
+      } else if (event.status === 'permission_denied') {
+        setSystemCaptureStatus('error');
+      } else if (event.status === 'idle') {
         setSystemCaptureStatus('idle');
       }
     }).then((handle) => { if (disposed) void handle.remove(); else handles.push(handle); }).catch(() => {});
@@ -143,9 +145,15 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
   const refresh = useCallback(async () => {
     setChecking(true);
     try {
-      setDeviceStatus(await AudioDspPlugin.getAudioRoutingStatus());
+      const [routing, globalDsp] = await Promise.all([
+        AudioDspPlugin.getAudioRoutingStatus(),
+        AudioDspPlugin.getGlobalDspStatus()
+      ]);
+      setDeviceStatus(routing);
+      setGlobalDspStatus(globalDsp);
     } catch {
       setDeviceStatus(emptyStatus);
+      setGlobalDspStatus(emptyGlobalDspStatus);
     } finally {
       setChecking(false);
     }
@@ -223,6 +231,7 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
             <div className="text-[9px] uppercase tracking-widest text-cyan-400 mb-1">{c.input}</div>
             <div className="text-xs font-semibold break-words">{sourceLabel}</div>
             <div className="text-[9px] text-slate-500 mt-2">{isNativeSystemCapturing ? c.systemCapturing : systemCaptureStatus === 'waiting' ? c.systemWaiting : isLineInActive ? c.inputDetected : diagnostics.activeSource.toUpperCase()}</div>
+            <div className="text-[9px] text-cyan-300/80 mt-1 truncate" title={sourceApp || 'No active media session'}>MEDIA SESSION · {sourceApp || 'No active media session'}</div>
           </div>
           <div className="rounded-lg border border-amber-900/70 bg-amber-950/20 p-3 min-w-0">
             <div className="text-[9px] uppercase tracking-widest text-amber-400 mb-1">{c.dsp}</div>
@@ -235,6 +244,24 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
             <div className="text-[9px] text-slate-500 mt-2">{deviceStatus.outputRoute || c.routeUnknown}</div>
           </div>
         </div>
+      </section>
+
+      <section className="rounded-lg border border-[#293243] bg-[#111722] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[10px] font-bold tracking-wider text-slate-300">
+            GLOBAL · SESSION {globalDspStatus.sessionId >= 0 ? globalDspStatus.sessionId : '—'} · {globalDspStatus.controlOk ? 'CONTROL OK' : 'CONTROL NOT CONFIRMED'}
+          </div>
+          <span className={`text-[9px] px-2 py-1 rounded-full border ${globalDspStatus.controlOk ? 'text-emerald-300 border-emerald-700 bg-emerald-950/30' : 'text-amber-300 border-amber-700 bg-amber-950/20'}`}>
+            {globalDspStatus.equalizerEnabled ? 'GLOBAL EQ ACTIVE' : 'GLOBAL EQ NOT CONFIRMED'}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 text-[9px] text-slate-400">
+          <div>Equalizer: {globalDspStatus.equalizerControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
+          <div>Bass Boost: {globalDspStatus.bassBoostControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
+          <div>Virtualizer: {globalDspStatus.virtualizerControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
+          <div>Dynamics: {globalDspStatus.dynamicsControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
+        </div>
+        <p className="text-[9px] text-slate-500 mt-2">{globalDspStatus.note} · Native EQ bands: {globalDspStatus.nativeBandCount}</p>
       </section>
 
       <LineInPanel
