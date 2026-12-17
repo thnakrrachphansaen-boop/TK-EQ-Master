@@ -115,7 +115,8 @@ class AudioDspPlugin : Plugin() {
 
             if (virtualizer == null) {
                 virtualizer = Virtualizer(0, audioSessionId).apply {
-                    enabled = isDspActive
+                    // Stereo width is processed by AudioDspEngine; avoid a second native spatial stage.
+                    enabled = false
                 }
                 Log.d(TAG, "Native Virtualizer initialized. Strength supported: ${virtualizer?.strengthSupported}")
             }
@@ -136,7 +137,8 @@ class AudioDspPlugin : Plugin() {
                         ).build()
 
                         dynamicsProcessing = DynamicsProcessing(0, audioSessionId, dpConfig).apply {
-                            enabled = isDspActive
+                            // Compression and limiting are owned by the Web Audio DSP graph.
+                            enabled = false
                         }
                         Log.d(TAG, "Native DynamicsProcessing (API 28+) initialized")
                     } catch (e: Exception) {
@@ -159,11 +161,9 @@ class AudioDspPlugin : Plugin() {
             // Do not enable the global Android BassBoost: external PCM already passes
             // through the Web Audio bass shelf. Enabling both can cause pumping/phase artifacts.
             bassBoost?.enabled = false
-            virtualizer?.enabled = enabled
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                dynamicsProcessing?.enabled = enabled
-            }
+            // Stereo width, compression and limiting are owned by AudioDspEngine.
+            virtualizer?.enabled = false
+            dynamicsProcessing?.enabled = false
 
             val ret = JSObject().apply {
                 put("success", true)
@@ -426,14 +426,17 @@ class AudioDspPlugin : Plugin() {
         val strength = call.getInt("strength", 500) ?: 500
 
         try {
-            virtualizer?.let { v ->
-                v.enabled = enabled
-                if (v.strengthSupported) {
-                    val clampedStrength = strength.coerceIn(0, 1000).toShort()
-                    v.setStrength(clampedStrength)
-                }
-            }
-            call.resolve(JSObject().put("success", true))
+            // Native session-0 Virtualizer is deliberately not used: it can stack
+            // with the real stereo-width matrix in AudioDspEngine and is not a
+            // guaranteed route for every app's playback.
+            virtualizer?.enabled = false
+            call.resolve(
+                JSObject()
+                    .put("success", false)
+                    .put("applied", false)
+                    .put("scope", "web_audio_stereo_width")
+                    .put("note", "Native session-0 Virtualizer disabled; AudioDspEngine applies stereo width")
+            )
         } catch (e: Exception) {
             Log.e(TAG, "setVirtualizer error: ${e.message}")
             call.reject("Failed to set Virtualizer: ${e.message}")
