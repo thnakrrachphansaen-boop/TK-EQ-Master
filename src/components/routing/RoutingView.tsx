@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bluetooth, CircleHelp, LockKeyhole, RefreshCw, Router, ShieldCheck, Usb, X } from 'lucide-react';
 import { AudioHealthDiagnostics, AudioSourceKind, AbCompareMode } from '../../types/dsp';
-import { AudioDspPlugin, AudioRoutingStatus } from '../../plugins/audioDsp';
+import { AudioDspPlugin, AudioRoutingStatus, GlobalDspStatus } from '../../plugins/audioDsp';
 import { AudioDspEngine } from '../../services/audioDspEngine';
 import { LineInPanel } from '../common/LineInPanel';
 import { getTranslation } from '../../i18n/translations';
@@ -94,6 +94,13 @@ const copy = {
   }
 };
 
+const emptyGlobalDspStatus: GlobalDspStatus = {
+  sessionId: -1, global: false, controlOk: false,
+  equalizerControl: false, bassBoostControl: false, virtualizerControl: false, dynamicsControl: false,
+  equalizerEnabled: false, dspEnabled: false, nativeBandCount: 0,
+  note: 'Native global effects are unavailable in this runtime'
+};
+
 const emptyStatus: AudioRoutingStatus = {
   bluetoothConnected: false, wiredUsbConnected: false,
   inputDevices: [], outputDevices: [],
@@ -104,6 +111,7 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
   const c = copy[language] || copy.th;
   const t = getTranslation(language);
   const [deviceStatus, setDeviceStatus] = useState<AudioRoutingStatus>(emptyStatus);
+  const [globalDspStatus, setGlobalDspStatus] = useState<GlobalDspStatus>(emptyGlobalDspStatus);
   const [checking, setChecking] = useState(true);
   const [panel, setPanel] = useState<Panel>(null);
   const [systemCaptureStatus, setSystemCaptureStatus] = useState<SystemCaptureStatus>('idle');
@@ -136,9 +144,15 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
   const refresh = useCallback(async () => {
     setChecking(true);
     try {
-      setDeviceStatus(await AudioDspPlugin.getAudioRoutingStatus());
+      const [routing, globalDsp] = await Promise.all([
+        AudioDspPlugin.getAudioRoutingStatus(),
+        AudioDspPlugin.getGlobalDspStatus()
+      ]);
+      setDeviceStatus(routing);
+      setGlobalDspStatus(globalDsp);
     } catch {
       setDeviceStatus(emptyStatus);
+      setGlobalDspStatus(emptyGlobalDspStatus);
     } finally {
       setChecking(false);
     }
@@ -228,6 +242,24 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
             <div className="text-[9px] text-slate-500 mt-2">{deviceStatus.outputRoute || c.routeUnknown}</div>
           </div>
         </div>
+      </section>
+
+      <section className="rounded-lg border border-[#293243] bg-[#111722] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[10px] font-bold tracking-wider text-slate-300">
+            GLOBAL · SESSION {globalDspStatus.sessionId >= 0 ? globalDspStatus.sessionId : '—'} · {globalDspStatus.controlOk ? 'CONTROL OK' : 'CONTROL NOT CONFIRMED'}
+          </div>
+          <span className={`text-[9px] px-2 py-1 rounded-full border ${globalDspStatus.controlOk ? 'text-emerald-300 border-emerald-700 bg-emerald-950/30' : 'text-amber-300 border-amber-700 bg-amber-950/20'}`}>
+            {globalDspStatus.equalizerEnabled ? 'GLOBAL EQ ACTIVE' : 'GLOBAL EQ NOT CONFIRMED'}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 text-[9px] text-slate-400">
+          <div>Equalizer: {globalDspStatus.equalizerControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
+          <div>Bass Boost: {globalDspStatus.bassBoostControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
+          <div>Virtualizer: {globalDspStatus.virtualizerControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
+          <div>Dynamics: {globalDspStatus.dynamicsControl ? 'CONTROL' : 'UNAVAILABLE'}</div>
+        </div>
+        <p className="text-[9px] text-slate-500 mt-2">{globalDspStatus.note} · Native EQ bands: {globalDspStatus.nativeBandCount}</p>
       </section>
 
       <LineInPanel
