@@ -344,12 +344,35 @@ class AudioDspPlugin : Plugin() {
         val requestedEnabled = call.getBoolean("enabled", false) ?: false
         val effect = dynamicsProcessing
         if (effect == null) {
+            nativeMbcEnabled = false
             call.resolve(
                 JSObject()
                     .put("configured", false)
                     .put("active", false)
                     .put("mode", "native_effect_unavailable")
                     .put("routingVerified", false)
+                    .put("reason", "Android DynamicsProcessing could not be created")
+            )
+            return
+        }
+
+        // Session 0 is OEM-dependent. Never claim Native MBC is usable unless
+        // Android grants control of this exact DynamicsProcessing instance.
+        val hasEffectControl = try { effect.hasControl() } catch (_: Exception) { false }
+        if (!hasEffectControl) {
+            nativeMbcEnabled = false
+            try { effect.enabled = false } catch (_: Exception) {}
+            call.resolve(
+                JSObject()
+                    .put("configured", false)
+                    .put("active", false)
+                    .put("mode", "native_effect_no_control")
+                    .put("sessionId", audioSessionId)
+                    .put("effectControl", false)
+                    .put("routingVerified", false)
+                    .put("gainReductionAvailable", false)
+                    .put("appDspFallbackAvailable", true)
+                    .put("reason", "Android did not grant control of the Session-0 DynamicsProcessing effect on this device")
             )
             return
         }
@@ -413,6 +436,26 @@ class AudioDspPlugin : Plugin() {
             nativeMbcEnabled = requestedEnabled
             effect.enabled = isDspActive && nativeMbcEnabled
 
+            // Re-check control after configuration; OEM effect arbitration can
+            // revoke it while parameters are being applied.
+            if (!effect.hasControl()) {
+                nativeMbcEnabled = false
+                try { effect.enabled = false } catch (_: Exception) {}
+                call.resolve(
+                    JSObject()
+                        .put("configured", false)
+                        .put("active", false)
+                        .put("mode", "native_effect_control_lost")
+                        .put("sessionId", audioSessionId)
+                        .put("effectControl", false)
+                        .put("routingVerified", false)
+                        .put("gainReductionAvailable", false)
+                        .put("appDspFallbackAvailable", true)
+                        .put("reason", "Android revoked DynamicsProcessing control during configuration")
+                )
+                return
+            }
+
             val readBack = effect.config
             val verified = (0 until channels).all { channel ->
                 (0 until 10).all { index ->
@@ -444,13 +487,16 @@ class AudioDspPlugin : Plugin() {
                     .put("configured", verified)
                     .put("active", effect.enabled && verified)
                     .put("mode", "native_session_0_mbc_10_band")
+                    .put("sessionId", audioSessionId)
+                    .put("effectControl", effect.hasControl())
                     .put("channelsConfigured", channels)
                     .put("bandsConfigured", 10)
                     .put("readBackVerified", verified)
                     .put("outputSampleRate", outputRate)
                     .put("gainReductionAvailable", false)
                     .put("routingVerified", false)
-                    .put("note", "Session-0 MBC stage configured. This does not prove every app is routed through this effect.")
+                    .put("appDspFallbackAvailable", true)
+                    .put("note", "MBC parameters were read back from the Session-0 effect. Android does not confirm that this WebView playback stream is routed through Session 0.")
             )
         } catch (e: Exception) {
             nativeMbcEnabled = false
