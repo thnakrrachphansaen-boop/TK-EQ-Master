@@ -471,7 +471,12 @@ export default function App() {
       setRVol(st.rVol);
       setLinkLR(st.linkLR);
       setParamPoints(JSON.parse(JSON.stringify(st.paramPoints)));
-      setMbcEnabled(st.mbcEnabled);
+      const restoredBands = st.mbcBands ? cloneMbcBands(st.mbcBands) : mbcBands;
+      const restoredCrossoverChanged = restoredBands.some((band, index) => band.cutoffHz !== mbcBands[index]?.cutoffHz);
+      if (restoredCrossoverChanged) setCrossoverValidation(null);
+      const restoredMbcEnabled = st.mbcEnabled &&
+        (mbcProcessorMode === 'NATIVE_SESSION_0' || (!restoredCrossoverChanged && crossoverValidation?.passed === true));
+      setMbcEnabled(restoredMbcEnabled);
       if (st.mbcBands) {
         setMbcBands(cloneMbcBands(st.mbcBands));
         engine.setMbcBands(st.mbcBands);
@@ -520,6 +525,10 @@ export default function App() {
       st.paramPoints.forEach((p, idx) => engine.updateParamPoint(idx, p));
       engine.setMbcEnabled(st.mbcEnabled);
       if (st.mbcBands) engine.setMbcBands(st.mbcBands);
+      engine.setMbcEnabled(restoredMbcEnabled);
+      if (mbcProcessorMode === 'NATIVE_SESSION_0' && st.mbcBands) {
+        void AudioDspPlugin.setNativeMbc({ enabled: restoredMbcEnabled, bands: st.mbcBands });
+      }
       engine.setLimiterEnabled(st.limiterEnabled);
       engine.setCrossover(st.crossoverFreq, crossoverActive ? 'LOWPASS' : 'BYPASS');
       engine.setSubsonic(st.subsonicFreq);
@@ -765,8 +774,23 @@ export default function App() {
     AudioDspPlugin.setNativeMbc({
       enabled: mbcProcessorMode === 'NATIVE_SESSION_0' && mbcEnabled,
       bands: mbcBands
-    }).then((result) => setNativeMbcStatus(result.note || result.mode)).catch(() => {
+    }).then((result) => {
+      setNativeMbcStatus(result.note || result.mode);
+      if (mbcProcessorMode === 'NATIVE_SESSION_0' && !result.configured) {
+        setMbcProcessorMode('APP_DSP');
+        engine.setMbcProcessorMode('APP_DSP');
+        engine.setMbcEnabled(false);
+        setMbcEnabled(false);
+        showAppToast('Native MBC ไม่รองรับบนอุปกรณ์นี้ — เปลี่ยนเป็น App DSP; ต้องตรวจ LR4 ก่อนเปิด MBC');
+      }
+    }).catch(() => {
       setNativeMbcStatus('Native MBC configuration failed');
+      if (mbcProcessorMode === 'NATIVE_SESSION_0') {
+        setMbcProcessorMode('APP_DSP');
+        engine.setMbcProcessorMode('APP_DSP');
+        engine.setMbcEnabled(false);
+        setMbcEnabled(false);
+      }
     });
     AudioDspPlugin.setVirtualizer({
       enabled: stereoWidth !== 100,
@@ -1040,6 +1064,8 @@ export default function App() {
           setMbcMeters(null);
         }
 
+        if (!audioActive && settleFramesRef.current === 0) setMbcMeters(null);
+
         if (needsIdlePulse) {
           setIdlePhase((p) => (p + 1) % 3600);
         }
@@ -1238,10 +1264,10 @@ export default function App() {
     }
     setMbcEnabled(nextVal);
     engine.setMbcEnabled(nextVal);
-    void AudioDspPlugin.setNativeMbc({
-      enabled: mbcProcessorMode === 'NATIVE_SESSION_0' && nextVal,
-      bands: mbcBands
-    }).then((result) => setNativeMbcStatus(result.note || result.mode));
+    if (mbcProcessorMode === 'NATIVE_SESSION_0') {
+      void AudioDspPlugin.setNativeMbc({ enabled: nextVal, bands: mbcBands })
+        .then((result) => setNativeMbcStatus(result.note || result.mode));
+    }
     recordSnapshot({ ...getCurrentStateSnapshot(), mbcEnabled: nextVal }, true);
   };
 
