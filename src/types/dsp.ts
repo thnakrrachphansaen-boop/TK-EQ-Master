@@ -1,4 +1,4 @@
-import type { MbcBandConfig } from './mbc';
+import { DEFAULT_MBC_BANDS, cloneMbcBands, type MbcBandConfig } from './mbc';
 
 export type ConsoleTab =
   | 'MIXER'
@@ -257,6 +257,118 @@ export const DEFAULT_PARAM_POINTS: ParametricPoint[] = [
   { id: 5, freq: 8000, gain: 0, q: 1.0, type: 'BELL', enabled: true },
   { id: 6, freq: 16000, gain: 0, q: 0.8, type: 'BELL', enabled: true }
 ];
+
+
+/**
+ * Additional factory DSP profiles. EQ curves are interpolated from ten musical
+ * anchor points; every profile also owns ten distinct MBC compressor settings.
+ * The values are intentionally conservative to preserve headroom on mobile audio.
+ */
+type ProPresetProfile = {
+  id: string;
+  name: string;
+  category: PresetCategory;
+  description: string;
+  eq: number[];
+  threshold: number;
+  ratio: number;
+  attack: number;
+  release: number;
+  makeup: number;
+  lowDb: number;
+  midDb: number;
+  highDb: number;
+  bassBoostPct: number;
+  subBassDb: number;
+  widthPct: number;
+  fxMixPct: number;
+};
+
+const PRO_PRESET_PROFILES: ProPresetProfile[] = [
+  { id: 'pro-edm-ultra-bass', name: 'EDM ULTRA BASS', category: 'Bluetooth', description: 'เบสลึกและแรงปะทะ คุมไดนามิกย่านต่ำแยกจากเสียงร้อง', eq: [3.5, 4.5, 2.5, 0.5, -1.0, 0.5, 2.0, 3.0, 2.0, 1.0], threshold: -16, ratio: 3.2, attack: 18, release: 145, makeup: 0.5, lowDb: 1.5, midDb: 0.3, highDb: 0.8, bassBoostPct: 18, subBassDb: 2.0, widthPct: 12, fxMixPct: 0 },
+  { id: 'pro-hifi-pure', name: 'HI-FI PURE', category: 'General', description: 'สมดุลและโปร่ง เน้นความเที่ยงตรงโดยไม่เร่งเอฟเฟกต์', eq: [0, 0.2, 0.1, 0, 0, 0.2, 0.3, 0.2, 0.1, 0], threshold: -22, ratio: 1.55, attack: 32, release: 220, makeup: 0, lowDb: 0, midDb: 0, highDb: 0, bassBoostPct: 0, subBassDb: 0, widthPct: 4, fxMixPct: 0 },
+  { id: 'pro-sweet-vocal', name: 'SWEET VOCAL', category: 'Live', description: 'ย่านเสียงร้องอิ่มหวาน ลดความขุ่นและเพิ่มความชัดอย่างนุ่มนวล', eq: [-1, 0, -1.5, -1, 0.5, 2.0, 2.5, 1.5, 1.2, 0.8], threshold: -19, ratio: 2.0, attack: 24, release: 180, makeup: 0.3, lowDb: 0, midDb: 1.0, highDb: 1.0, bassBoostPct: 0, subBassDb: 0, widthPct: 8, fxMixPct: 8 },
+  { id: 'pro-rock-power', name: 'ROCK POWER', category: 'Live', description: 'กลองและกีตาร์มีแรงปะทะ เสียงกลางชัดและคุมพีค', eq: [2.5, 2.0, 0.5, -1.5, -0.5, 1.5, 3.0, 2.5, 1.0, 0.5], threshold: -15, ratio: 2.8, attack: 12, release: 130, makeup: 0.4, lowDb: 1.0, midDb: 0.8, highDb: 1.0, bassBoostPct: 5, subBassDb: 1.0, widthPct: 10, fxMixPct: 0 },
+  { id: 'pro-cinema-depth', name: 'CINEMA DEPTH', category: 'General', description: 'เพิ่มน้ำหนักย่านต่ำและความชัดของบทสนทนา พร้อมมิติสเตอริโอ', eq: [2.0, 2.5, 1.0, -1.0, -0.5, 1.0, 1.8, 2.0, 1.5, 1.0], threshold: -18, ratio: 2.2, attack: 22, release: 190, makeup: 0.2, lowDb: 0.8, midDb: 0.5, highDb: 0.8, bassBoostPct: 8, subBassDb: 1.2, widthPct: 22, fxMixPct: 10 },
+  { id: 'pro-jazz-warm', name: 'JAZZ WARM', category: 'General', description: 'โทนอุ่น นุ่ม มีเนื้อเสียงเครื่องดนตรีและไม่เร่งปลายแหลม', eq: [1.5, 1.8, 1.0, 0.5, 0, -0.5, 0, 0.5, 0.2, -0.5], threshold: -21, ratio: 1.8, attack: 30, release: 230, makeup: 0.1, lowDb: 0.6, midDb: 0.3, highDb: -0.3, bassBoostPct: 0, subBassDb: 0.5, widthPct: 10, fxMixPct: 6 },
+  { id: 'pro-acoustic-natural', name: 'ACOUSTIC NATURAL', category: 'General', description: 'คงความเป็นธรรมชาติของกีตาร์และเสียงร้อง พร้อมไดนามิกเบาๆ', eq: [0.5, 0.8, 0.2, -0.8, -0.2, 0.8, 1.2, 1.0, 0.8, 0.4], threshold: -23, ratio: 1.65, attack: 34, release: 240, makeup: 0, lowDb: 0.2, midDb: 0.2, highDb: 0.4, bassBoostPct: 0, subBassDb: 0.2, widthPct: 12, fxMixPct: 5 },
+  { id: 'pro-spatial-depth', name: 'SPATIAL DEPTH', category: 'General', description: 'เพิ่มความกว้างและความลึกผ่านมิดไซด์ โดยไม่จำลองช่องเสียงรอบทิศทาง', eq: [0.5, 0.5, 0, -0.5, 0, 0.5, 1.0, 1.2, 1.0, 0.5], threshold: -20, ratio: 1.9, attack: 28, release: 210, makeup: 0.1, lowDb: 0, midDb: 0.2, highDb: 0.5, bassBoostPct: 0, subBassDb: 0, widthPct: 28, fxMixPct: 4 },
+  { id: 'pro-classical-reference', name: 'CLASSICAL REFERENCE', category: 'General', description: 'สมดุลสำหรับออร์เคสตรา เก็บไดนามิกและรายละเอียดเครื่องสาย', eq: [0.2, 0.3, 0, -0.3, 0, 0.3, 0.5, 0.6, 0.4, 0.2], threshold: -25, ratio: 1.45, attack: 42, release: 280, makeup: 0, lowDb: 0, midDb: 0, highDb: 0.2, bassBoostPct: 0, subBassDb: 0, widthPct: 14, fxMixPct: 0 },
+  { id: 'pro-podcast-speech', name: 'PODCAST SPEECH', category: 'Live', description: 'เน้นความชัดของคำพูด ควบคุมเสียงพูดให้สม่ำเสมอ', eq: [-2, -1, -1.5, 0, 1.0, 2.0, 1.5, 0.5, -0.5, -1.0], threshold: -20, ratio: 2.5, attack: 8, release: 115, makeup: 0.5, lowDb: -0.5, midDb: 1.0, highDb: 0.5, bassBoostPct: 0, subBassDb: -0.5, widthPct: 0, fxMixPct: 0 },
+  { id: 'pro-deep-house', name: 'DEEP HOUSE', category: 'Bluetooth', description: 'เบสแน่นลึก จังหวะนุ่มและปลายเสียงเปิดพอดี', eq: [2.8, 3.5, 2.0, 0.5, -0.5, 0.3, 1.2, 1.8, 1.2, 0.5], threshold: -17, ratio: 2.7, attack: 20, release: 165, makeup: 0.3, lowDb: 1.0, midDb: 0, highDb: 0.5, bassBoostPct: 10, subBassDb: 1.5, widthPct: 16, fxMixPct: 5 },
+  { id: 'pro-hiphop-punch', name: 'HIP-HOP PUNCH', category: 'Bluetooth', description: 'กระชับแรงกระแทกของ kick และ bass พร้อมรักษาเสียงร้อง', eq: [3.0, 3.8, 2.2, 0.2, -0.8, 0.8, 1.8, 1.5, 0.8, 0.2], threshold: -16, ratio: 3.0, attack: 14, release: 140, makeup: 0.4, lowDb: 1.2, midDb: 0.2, highDb: 0.3, bassBoostPct: 12, subBassDb: 1.8, widthPct: 8, fxMixPct: 0 },
+  { id: 'pro-metal-attack', name: 'METAL ATTACK', category: 'Live', description: 'แยกความชัดของกลองคู่และกีตาร์แตก ควบคุมพลังย่านกลางสูง', eq: [1.5, 2.0, 0.5, -1.0, 0.5, 2.0, 2.5, 1.5, 0.5, 0], threshold: -15, ratio: 3.1, attack: 9, release: 125, makeup: 0.3, lowDb: 0.8, midDb: 0.5, highDb: 0.5, bassBoostPct: 3, subBassDb: 0.8, widthPct: 10, fxMixPct: 0 },
+  { id: 'pro-chill-lounge', name: 'CHILL LOUNGE', category: 'General', description: 'ฟังสบาย ลดความจัดจ้าน เพิ่มความอิ่มและความนุ่ม', eq: [1.0, 1.2, 0.8, 0, -0.5, 0, 0.5, 0.5, 0, -0.5], threshold: -22, ratio: 1.7, attack: 35, release: 250, makeup: 0, lowDb: 0.5, midDb: 0, highDb: -0.3, bassBoostPct: 0, subBassDb: 0.4, widthPct: 12, fxMixPct: 8 },
+  { id: 'pro-pop-bright', name: 'POP BRIGHT', category: 'Bluetooth', description: 'เสียงร้องเด่น จังหวะกระชับและเพิ่มประกายปลายแหลมอย่างพอดี', eq: [1.5, 1.8, 0.5, -0.8, 0, 1.2, 2.0, 2.0, 1.5, 1.0], threshold: -18, ratio: 2.2, attack: 18, release: 155, makeup: 0.2, lowDb: 0.5, midDb: 0.5, highDb: 0.8, bassBoostPct: 3, subBassDb: 0.5, widthPct: 14, fxMixPct: 0 },
+  { id: 'pro-car-balanced', name: 'CAR AUDIO BALANCED', category: 'CarAudio', description: 'ชดเชยการฟังในรถอย่างสุภาพ คุมเบสและลดความขุ่นช่วงโลว์มิด', eq: [2.0, 2.5, 1.0, -1.2, -1.0, 0, 0.8, 1.2, 0.8, 0.2], threshold: -18, ratio: 2.4, attack: 16, release: 155, makeup: 0.2, lowDb: 0.8, midDb: -0.2, highDb: 0.4, bassBoostPct: 4, subBassDb: 0.8, widthPct: 6, fxMixPct: 0 }
+];
+
+const createProPreset = (profile: ProPresetProfile): AudioPreset => {
+  const eq30Bands = Array.from({ length: 30 }, (_, index) => {
+    const position = (index / 29) * (profile.eq.length - 1);
+    const lower = Math.floor(position);
+    const upper = Math.min(profile.eq.length - 1, lower + 1);
+    const fraction = position - lower;
+    const value = profile.eq[lower] + (profile.eq[upper] - profile.eq[lower]) * fraction;
+    return Number(Math.max(-8, Math.min(8, value)).toFixed(2));
+  });
+  const bands = cloneMbcBands(DEFAULT_MBC_BANDS).map((band, index) => ({
+    ...band,
+    enabled: true,
+    thresholdDb: Math.max(-36, Math.min(-6, profile.threshold + (index - 4.5) * 0.65)),
+    ratio: Number(Math.max(1.2, Math.min(5, profile.ratio + (index - 4.5) * 0.075)).toFixed(2)),
+    kneeDb: 5.5,
+    attackMs: Number(Math.max(5, Math.min(80, profile.attack + (index - 4.5) * 1.5)).toFixed(1)),
+    releaseMs: Number(Math.max(60, Math.min(420, profile.release + (index - 4.5) * 9)).toFixed(1)),
+    makeupGainDb: Number(Math.max(-1.5, Math.min(2.5, profile.makeup + (index - 4.5) * 0.12)).toFixed(2))
+  }));
+  return {
+    id: profile.id,
+    name: profile.name,
+    category: profile.category,
+    description: profile.description,
+    isFactory: true,
+    linkLR: true,
+    eq30Bands,
+    parametricPoints: [
+      { id: 1, freq: 80, gain: profile.eq[1], q: 0.9, type: 'BELL', enabled: true },
+      { id: 2, freq: 250, gain: profile.eq[3], q: 1.1, type: 'BELL', enabled: true },
+      { id: 3, freq: 1000, gain: profile.eq[5], q: 1.0, type: 'BELL', enabled: true },
+      { id: 4, freq: 3150, gain: profile.eq[6], q: 1.1, type: 'BELL', enabled: true },
+      { id: 5, freq: 8000, gain: profile.eq[8], q: 0.9, type: 'HIGH SHELF', enabled: true },
+      { id: 6, freq: 16000, gain: profile.eq[9], q: 0.8, type: 'HIGH SHELF', enabled: true }
+    ],
+    mixer: {
+      lowDb: profile.lowDb,
+      midDb: profile.midDb,
+      highDb: profile.highDb,
+      bassBoostPct: profile.bassBoostPct,
+      subsonicHz: 25,
+      subBassDb: profile.subBassDb,
+      limiterEnabled: true
+    },
+    dynamics: {
+      mbcEnabled: true,
+      thresholdDb: profile.threshold,
+      ratio: profile.ratio,
+      kneeDb: 5.5,
+      attackMs: profile.attack,
+      releaseMs: profile.release,
+      bands
+    },
+    spatial: { enabled: profile.widthPct > 0, widthPct: profile.widthPct },
+    fx: {
+      enabled: profile.fxMixPct > 0,
+      preset: profile.fxMixPct > 0 ? 'STUDIO' : 'STUDIO',
+      reverbTime: 1.1,
+      echoDelayMs: 105,
+      echoFeedbackPct: 12,
+      fxMixPct: profile.fxMixPct
+    }
+  };
+};
+
+const PRO_STYLE_PRESETS: AudioPreset[] = PRO_PRESET_PROFILES.map(createProPreset);
 
 export const BUILTIN_PRESETS: AudioPreset[] = [
   {
@@ -963,6 +1075,7 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
     dynamics: { mbcEnabled: false, thresholdDb: -18, ratio: 2.0, kneeDb: 6.0, attackMs: 25 },
     spatial: { enabled: true, widthPct: 18 },
     fx: { enabled: true, preset: 'STUDIO', reverbTime: 1.2, echoDelayMs: 95, echoFeedbackPct: 15, fxMixPct: 14 }
-  }
+  },
+  ...PRO_STYLE_PRESETS
 ];
 
