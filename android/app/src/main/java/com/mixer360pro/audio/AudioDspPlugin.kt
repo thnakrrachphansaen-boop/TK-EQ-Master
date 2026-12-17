@@ -131,11 +131,11 @@ class AudioDspPlugin : Plugin() {
                             0,
                             2,
                             false,
-                            0,
+                            1,
                             true,
                             10,
                             false,
-                            0,
+                            1,
                             false
                         ).build()
 
