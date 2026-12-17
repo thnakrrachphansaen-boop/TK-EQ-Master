@@ -1,3 +1,5 @@
+import type { MbcBandConfig } from './mbc';
+
 export type ConsoleTab =
   | 'MIXER'
   | 'EQ 30'
@@ -38,6 +40,7 @@ export interface ConsoleTuningState {
   linkLR: boolean;
   paramPoints: ParametricPoint[];
   mbcEnabled: boolean;
+  mbcBands?: MbcBandConfig[];
   limiterEnabled: boolean;
   crossoverFreq: number;
   subsonicFreq: number;
@@ -222,6 +225,8 @@ export interface AudioPreset {
     ratio: number;
     kneeDb: number;
     attackMs: number;
+    releaseMs?: number;
+    bands?: MbcBandConfig[];
   };
   spatial: {
     enabled: boolean;
