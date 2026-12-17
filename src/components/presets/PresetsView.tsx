@@ -48,6 +48,7 @@ interface PresetsViewProps {
     enabled: boolean;
     widthPct: number;
   };
+  currentFx: NonNullable<AudioPreset['fx']>;
   onApplyPreset: (preset: AudioPreset) => void;
   onApplyDecodedConfig?: (decoded: DecodedDspConfig) => void;
   onSavePreset: (newPreset: AudioPreset) => void;
@@ -78,6 +79,7 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
   currentMixer,
   currentDynamics,
   currentSpatial,
+  currentFx,
   onApplyPreset,
   onApplyDecodedConfig,
   onSavePreset,
@@ -220,7 +222,8 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
       parametricPoints: JSON.parse(JSON.stringify(currentParamPoints)),
       mixer: { ...currentMixer },
       dynamics: { ...currentDynamics },
-      spatial: { ...currentSpatial }
+      spatial: { ...currentSpatial },
+      fx: { ...currentFx }
     };
     onSavePreset(newPreset);
     setSelectedCategory('All');
@@ -311,7 +314,8 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
       parametricPoints: decoded.preset.parametricPoints || JSON.parse(JSON.stringify(currentParamPoints)),
       mixer: decoded.preset.mixer || { ...currentMixer },
       dynamics: decoded.preset.dynamics || { ...currentDynamics },
-      spatial: decoded.preset.spatial || { ...currentSpatial }
+      spatial: decoded.preset.spatial || { ...currentSpatial },
+      fx: decoded.preset.fx || { ...currentFx }
     };
 
     onSavePreset(importedPreset);
