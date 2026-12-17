@@ -2,7 +2,7 @@ name: Build TK EQ Android APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feat/mbc-10-band-integration" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
