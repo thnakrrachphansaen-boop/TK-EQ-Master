@@ -1404,6 +1404,9 @@ export default function App() {
     // 1. Ensure Master DSP is actively engaged and in tuned Mode A
     setMasterDspOn(true);
     engine.setMasterDsp(true);
+    // Re-enable the optional Android session-0 EQ when a preset is explicitly applied.
+    // The Web Audio graph remains the authoritative processed-monitor signal path.
+    void AudioDspPlugin.setMasterDsp({ enabled: true });
     setAbCompareMode('A');
     engine.setAbCompareMode('A');
 
