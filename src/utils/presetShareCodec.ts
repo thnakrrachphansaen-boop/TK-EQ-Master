@@ -1,5 +1,6 @@
 import { AudioPreset, FilterType, ParametricPoint, PresetCategory } from '../types/dsp';
 import type { MbcBandConfig } from '../types/mbc';
+import { DEFAULT_MBC_BANDS } from '../types/mbc';
 
 export interface CurrentDspSnapshotInput {
   name: string;
@@ -46,7 +47,7 @@ export interface DecodedDspConfig {
 const FILTER_TYPES: FilterType[] = ['BELL', 'LOW SHELF', 'HIGH SHELF', 'HPF', 'LPF'];
 
 interface CompactPayloadV1 {
-  v: 1;
+  v: 1 | 2;
   n: string;
   c: PresetCategory;
   lr: 0 | 1;
@@ -55,6 +56,7 @@ interface CompactPayloadV1 {
   p: [number, number, number, number, number, 0 | 1][];
   m: [number, number, number, number, number, number, 0 | 1];
   d: [0 | 1, number, number, number, number];
+  mb?: [0 | 1, number, number, number, number, number, number, number][];
   s: [0 | 1, number];
   x?: [number, number, number];
 }
@@ -135,7 +137,7 @@ export function encodeCompactToken(input: CurrentDspSnapshotInput): string {
   const channelsDiffer = !input.linkLR && bandsR.some((v, idx) => v !== bandsL[idx]);
 
   const payload: CompactPayloadV1 = {
-    v: 1,
+    v: input.dynamics.bands?.length === 10 ? 2 : 1,
     n: (input.name || 'TK EQ Master Setup').slice(0, 48),
     c: input.category,
     lr: input.linkLR ? 1 : 0,
@@ -166,6 +168,18 @@ export function encodeCompactToken(input: CurrentDspSnapshotInput): string {
       Math.round(input.dynamics.attackMs)
     ],
     s: [input.spatial.enabled ? 1 : 0, Math.round(input.spatial.widthPct)],
+    ...(input.dynamics.bands?.length === 10 ? {
+      mb: input.dynamics.bands.map((band) => [
+        band.enabled ? 1 : 0,
+        Math.round(band.cutoffHz),
+        round1(band.thresholdDb),
+        round1(band.ratio),
+        round1(band.kneeDb),
+        round1(band.attackMs),
+        round1(band.releaseMs),
+        round1(band.makeupGainDb)
+      ])
+    } : {}),
     ...(input.crossoverFreq !== undefined || input.lVol !== undefined || input.rVol !== undefined
       ? {
           x: [
@@ -219,12 +233,27 @@ export function decodeSharedDspInput(rawInput: string): DecodedDspConfig | null 
     try {
       const jsonStr = fromBase64Url(token);
       const parsed = JSON.parse(jsonStr);
-      if (parsed && parsed.v === 1 && Array.isArray(parsed.b)) {
+      if (parsed && (parsed.v === 1 || parsed.v === 2) && Array.isArray(parsed.b)) {
         const c = parsed as CompactPayloadV1;
         const bandsL = Array.from({ length: 30 }, (_, i) => clamp(Number(c.b[i] ?? 0), -12, 12));
         const bandsR = Array.isArray(c.br)
           ? Array.from({ length: 30 }, (_, i) => clamp(Number(c.br![i] ?? 0), -12, 12))
           : undefined;
+
+        const importedMbcBands: MbcBandConfig[] | undefined =
+          Array.isArray(c.mb) && c.mb.length === 10
+            ? c.mb.map((tuple, index) => ({
+                ...DEFAULT_MBC_BANDS[index],
+                enabled: tuple[0] === 1,
+                cutoffHz: clamp(Number(tuple[1]), 20, 22000),
+                thresholdDb: clamp(Number(tuple[2]), -80, 0),
+                ratio: clamp(Number(tuple[3]), 1, 20),
+                kneeDb: clamp(Number(tuple[4]), 0, 40),
+                attackMs: clamp(Number(tuple[5]), 0.1, 500),
+                releaseMs: clamp(Number(tuple[6]), 1, 5000),
+                makeupGainDb: clamp(Number(tuple[7]), -24, 24)
+              }))
+            : undefined;
 
         const paramPoints: ParametricPoint[] = Array.isArray(c.p)
           ? c.p.map((tuple, idx) => ({
@@ -267,7 +296,8 @@ export function decodeSharedDspInput(rawInput: string): DecodedDspConfig | null 
             thresholdDb: clamp(Number(c.d?.[1] ?? -18), -40, 0),
             ratio: clamp(Number(c.d?.[2] ?? 2), 1, 20),
             kneeDb: clamp(Number(c.d?.[3] ?? 6), 0, 12),
-            attackMs: clamp(Number(c.d?.[4] ?? 30), 1, 100)
+            attackMs: clamp(Number(c.d?.[4] ?? 30), 1, 100),
+            ...(importedMbcBands ? { bands: importedMbcBands } : {})
           },
           spatial: {
             enabled: c.s?.[0] === 1,
