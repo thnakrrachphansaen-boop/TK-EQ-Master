@@ -4,6 +4,8 @@ import { SystemCaptureStatus } from '../types/dsp';
 import type { MbcBandConfig } from '../types/mbc';
 
 export interface SystemAudioPcmEvent {
+  sessionId: string;
+  generation: number;
   sampleRate: number;
   channels: number;
   pcmBase64: string;
@@ -12,6 +14,8 @@ export interface SystemAudioPcmEvent {
 }
 
 export interface SystemAudioStatusEvent {
+  sessionId: string;
+  generation: number;
   status: SystemCaptureStatus;
   reason?: string;
 }
@@ -88,8 +92,14 @@ export interface AudioDspPluginInterface {
     sourceApp: string;
     isPlaying: boolean;
   }>;
-  startSystemCapture(): Promise<{ started: boolean; status: SystemCaptureStatus; reason?: string }>;
-  stopSystemCapture(): Promise<{ stopped: boolean }>;
+  startSystemCapture(): Promise<{
+    started: boolean;
+    status: SystemCaptureStatus;
+    reason?: string;
+    sessionId?: string;
+    generation?: number;
+  }>;
+  stopSystemCapture(options?: { sessionId: string; generation: number }): Promise<{ stopped: boolean; status?: string }>;
   getSystemCaptureStatus(): Promise<{ status: SystemCaptureStatus; active: boolean }>;
   resumeSystemCaptureIfAuthorized(): Promise<{
     resumed: boolean;
@@ -259,7 +269,7 @@ class AudioDspWebFallback implements AudioDspPluginInterface {
     };
   }
 
-  async stopSystemCapture(): Promise<{ stopped: boolean }> {
+  async stopSystemCapture(): Promise<{ stopped: boolean; status?: string }> {
     await this.engine.stopSystemCapture();
     return { stopped: true };
   }

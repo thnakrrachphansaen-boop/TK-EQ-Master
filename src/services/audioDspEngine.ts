@@ -179,6 +179,8 @@ export class AudioDspEngine {
   // System / Other-App Audio Capture (Android AudioPlaybackCapture or Browser getDisplayMedia)
   private systemCaptureStatus: SystemCaptureStatus = 'idle';
   private systemCaptureMode: 'analysis' | 'monitor' = 'analysis';
+  private activeSystemCaptureSessionId: string | null = null;
+  private activeSystemCaptureGeneration: number | null = null;
   private systemCaptureStream: MediaStream | null = null;
   private systemCaptureSource: MediaStreamAudioSourceNode | null = null;
   private systemCaptureScriptNode: ScriptProcessorNode | null = null;
@@ -2736,12 +2738,30 @@ export class AudioDspEngine {
 
     if (!this.nativePcmListener) {
       this.nativePcmListener = await AudioDspPlugin.addListener('systemAudioPcm', (ev) => {
+        if (
+          ev.sessionId !== this.activeSystemCaptureSessionId ||
+          ev.generation !== this.activeSystemCaptureGeneration
+        ) return;
         this.pushNativePcmBase64(ev.pcmBase64, ev.channels || 2, ev.sampleRate || 48000);
       });
     }
 
     if (!this.nativeStatusListener) {
       this.nativeStatusListener = await AudioDspPlugin.addListener('systemAudioStatus', (ev) => {
+        if (ev.status === 'starting') {
+          if (
+            this.activeSystemCaptureGeneration === null ||
+            ev.generation >= this.activeSystemCaptureGeneration
+          ) {
+            this.activeSystemCaptureSessionId = ev.sessionId;
+            this.activeSystemCaptureGeneration = ev.generation;
+          }
+        } else if (
+          ev.sessionId !== this.activeSystemCaptureSessionId ||
+          ev.generation !== this.activeSystemCaptureGeneration
+        ) {
+          return;
+        }
         this.systemCaptureStatus = ev.status;
         // Android can stop MediaProjection outside the app (for example, from
         // the system privacy chip). Never leave Analysis mode muting later
@@ -2832,6 +2852,10 @@ export class AudioDspEngine {
         await this.wireNativeSystemCapturePipeline(trimDb, monoSum);
 
         const res = await AudioDspPlugin.startSystemCapture();
+        if (res.sessionId && typeof res.generation === 'number') {
+          this.activeSystemCaptureSessionId = res.sessionId;
+          this.activeSystemCaptureGeneration = res.generation;
+        }
         if (res.started) {
           this.systemCaptureStatus = res.status === 'blocked_by_app' ? 'blocked_by_app' : 'active';
           this.lastAudioError = null;
@@ -2839,7 +2863,10 @@ export class AudioDspEngine {
           return true;
         }
 
-        await this.cleanupSystemCaptureNodes();
+        await this.cleanupSystemCaptureNodes(
+          this.activeSystemCaptureSessionId ?? undefined,
+          this.activeSystemCaptureGeneration ?? undefined
+        );
         const reason = res.status || 'permission_denied';
         this.lastSystemCaptureNotice = reason;
         this.systemCaptureStatus = 'idle';
@@ -2850,7 +2877,10 @@ export class AudioDspEngine {
         return false;
       } catch (err) {
         console.error('Native system audio capture error:', err);
-        await this.cleanupSystemCaptureNodes();
+        await this.cleanupSystemCaptureNodes(
+          this.activeSystemCaptureSessionId ?? undefined,
+          this.activeSystemCaptureGeneration ?? undefined
+        );
         this.lastSystemCaptureNotice = silentAuto ? null : 'error';
         this.systemCaptureStatus = 'idle';
         if (this.monitorOutputGainNode && this.ctx) {
@@ -2938,48 +2968,42 @@ export class AudioDspEngine {
     }
   }
 
-  private async cleanupSystemCaptureNodes(): Promise<void> {
-    if (this.nativePcmListener) {
-      try {
-        await this.nativePcmListener.remove();
-      } catch {
-        // Ignore
-      }
-      this.nativePcmListener = null;
+  private async cleanupSystemCaptureNodes(
+    expectedSessionId?: string,
+    expectedGeneration?: number
+  ): Promise<void> {
+    if (
+      expectedSessionId !== undefined &&
+      (this.activeSystemCaptureSessionId !== expectedSessionId ||
+        this.activeSystemCaptureGeneration !== expectedGeneration)
+    ) return;
+
+    // Detach all handles synchronously before awaiting listener removal.
+    if (expectedSessionId === undefined ||
+        (this.activeSystemCaptureSessionId === expectedSessionId &&
+          this.activeSystemCaptureGeneration === expectedGeneration)) {
+      this.activeSystemCaptureSessionId = null;
+      this.activeSystemCaptureGeneration = null;
     }
-    if (this.nativeStatusListener) {
-      try {
-        await this.nativeStatusListener.remove();
-      } catch {
-        // Ignore
-      }
-      this.nativeStatusListener = null;
-    }
-    if (this.systemCaptureStream) {
-      this.systemCaptureStream.getTracks().forEach((t) => t.stop());
-      this.systemCaptureStream = null;
-    }
-    if (this.systemCaptureSource) {
-      this.systemCaptureSource.disconnect();
-      this.systemCaptureSource = null;
-    }
-    if (this.systemCaptureScriptNode) {
-      this.systemCaptureScriptNode.onaudioprocess = null;
-      this.systemCaptureScriptNode.disconnect();
-      this.systemCaptureScriptNode = null;
-    }
-    if (this.systemCaptureMonoSplitter) {
-      this.systemCaptureMonoSplitter.disconnect();
-      this.systemCaptureMonoSplitter = null;
-    }
-    if (this.systemCaptureMonoMerger) {
-      this.systemCaptureMonoMerger.disconnect();
-      this.systemCaptureMonoMerger = null;
-    }
-    if (this.systemCaptureGainNode) {
-      this.systemCaptureGainNode.disconnect();
-      this.systemCaptureGainNode = null;
-    }
+
+    const pcmListener = this.nativePcmListener;
+    const statusListener = this.nativeStatusListener;
+    const stream = this.systemCaptureStream;
+    const source = this.systemCaptureSource;
+    const scriptNode = this.systemCaptureScriptNode;
+    const monoSplitter = this.systemCaptureMonoSplitter;
+    const monoMerger = this.systemCaptureMonoMerger;
+    const gainNode = this.systemCaptureGainNode;
+
+    this.nativePcmListener = null;
+    this.nativeStatusListener = null;
+    this.systemCaptureStream = null;
+    this.systemCaptureSource = null;
+    this.systemCaptureScriptNode = null;
+    this.systemCaptureMonoSplitter = null;
+    this.systemCaptureMonoMerger = null;
+    this.systemCaptureGainNode = null;
+
     this.pcmRingAvailable = 0;
     this.pcmRingReadIdx = 0;
     this.pcmRingWriteIdx = 0;
@@ -2987,16 +3011,39 @@ export class AudioDspEngine {
     this.pcmLastOutL = 0;
     this.pcmLastOutR = 0;
     this.pcmPrimed = false;
+    this.pcmRecoveryFrames = 0;
+
+    if (pcmListener) {
+      try { await pcmListener.remove(); } catch { /* Ignore stale listener removal */ }
+    }
+    if (statusListener) {
+      try { await statusListener.remove(); } catch { /* Ignore stale listener removal */ }
+    }
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+    if (source) source.disconnect();
+    if (scriptNode) {
+      scriptNode.onaudioprocess = null;
+      scriptNode.disconnect();
+    }
+    if (monoSplitter) monoSplitter.disconnect();
+    if (monoMerger) monoMerger.disconnect();
+    if (gainNode) gainNode.disconnect();
   }
 
   public async stopSystemCapture(preserveStatus: boolean = false): Promise<void> {
-    await this.cleanupSystemCaptureNodes();
+    const sessionId = this.activeSystemCaptureSessionId;
+    const generation = this.activeSystemCaptureGeneration;
+    await this.cleanupSystemCaptureNodes(sessionId ?? undefined, generation ?? undefined);
     if (Capacitor.isNativePlatform()) {
       try {
         const { AudioDspPlugin } = await import('../plugins/audioDsp');
-        await AudioDspPlugin.stopSystemCapture();
+        if (sessionId !== null && generation !== null) {
+          await AudioDspPlugin.stopSystemCapture({ sessionId, generation });
+        } else {
+          await AudioDspPlugin.stopSystemCapture();
+        }
       } catch {
-        // Ignore
+        // Ignore stale or already-ended native Session.
       }
     }
     if (this.monitorOutputGainNode && this.ctx) {

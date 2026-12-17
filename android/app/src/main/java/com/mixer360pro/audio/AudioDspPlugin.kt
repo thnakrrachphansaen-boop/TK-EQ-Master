@@ -928,25 +928,26 @@ class AudioDspPlugin : Plugin() {
         try {
             val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
                 as MediaProjectionManager
-            projection = manager.getMediaProjection(resultCode, data)
+            val acquiredProjection = manager.getMediaProjection(resultCode, data)
                 ?: throw IllegalStateException("Could not acquire MediaProjection")
+            projection = acquiredProjection
 
             val acceptedProjection = synchronized(captureSessionLock) {
                 if (activeCaptureSessionId != session.sessionId ||
                     activeCaptureGeneration != session.generation ||
                     mediaProjection != null
                 ) false else {
-                    mediaProjection = projection
+                    mediaProjection = acquiredProjection
                     true
                 }
             }
             if (!acceptedProjection) {
-                projection.stop()
+                acquiredProjection.stop()
                 call.resolve(JSObject().put("started", false).put("status", "stale_session"))
                 return
             }
 
-            val currentProjection = projection
+            val currentProjection = acquiredProjection
             currentProjection.registerCallback(
                 object : MediaProjection.Callback() {
                     override fun onStop() {
@@ -980,12 +981,13 @@ class AudioDspPlugin : Plugin() {
             if (minBuffer <= 0) {
                 throw IllegalStateException("AudioRecord minimum buffer size invalid: " + minBuffer)
             }
-            record = AudioRecord.Builder()
+            val builtRecord = AudioRecord.Builder()
                 .setAudioFormat(format)
                 .setBufferSizeInBytes(maxOf(minBuffer * 2, 4096))
                 .setAudioPlaybackCaptureConfig(config)
                 .build()
-            val currentRecord = record
+            record = builtRecord
+            val currentRecord = builtRecord
             if (currentRecord.state != AudioRecord.STATE_INITIALIZED) {
                 throw IllegalStateException("AudioRecord failed to initialize")
             }
@@ -1153,9 +1155,22 @@ class AudioDspPlugin : Plugin() {
 
     @PluginMethod
     fun stopSystemCapture(call: PluginCall) {
+        val requestedId = call.getString("sessionId")
+        val requestedGeneration = call.getDouble("generation")?.toLong()
         val session = synchronized(captureSessionLock) {
             val id = activeCaptureSessionId
-            if (id == null) null else CaptureSession(id, activeCaptureGeneration)
+            if (id == null) null else {
+                val current = CaptureSession(id, activeCaptureGeneration)
+                if (requestedId != null &&
+                    (requestedId != current.sessionId ||
+                        requestedGeneration == null ||
+                        requestedGeneration != current.generation)
+                ) null else current
+            }
+        }
+        if (requestedId != null && session == null) {
+            call.resolve(JSObject().put("stopped", false).put("status", "stale_session"))
+            return
         }
         if (session != null) {
             emitSystemStatus("idle", "Stopped by user", session)
@@ -1198,99 +1213,6 @@ class AudioDspPlugin : Plugin() {
         } else {
             call.resolve(JSObject().put("resumed", false).put("requiresPrompt", true).put("status", "idle"))
         }
-    }
-
-    private fun isExternalMediaPlaying(): Boolean {
-        return try {
-            val sessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
-            val componentName = ComponentName(context, "com.mixer360pro.audio.NotificationMediaService")
-            val controllers = sessionManager?.getActiveSessions(componentName) ?: emptyList()
-            controllers.any {
-                it.packageName != context.packageName &&
-                    it.playbackState?.state == PlaybackState.STATE_PLAYING
-            }
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun emitSystemStatus(status: String, reason: String) {
-        captureStatus = status
-        val ev = JSObject().apply {
-            put("status", status)
-            put("reason", reason)
-        }
-        notifyListeners("systemAudioStatus", ev)
-    }
-
-    @PluginMethod
-    fun stopSystemCapture(call: PluginCall) {
-        stopCaptureInternal()
-        emitSystemStatus("idle", "Stopped by user")
-        call.resolve(JSObject().put("stopped", true))
-    }
-
-    @PluginMethod
-    fun getSystemCaptureStatus(call: PluginCall) {
-        call.resolve(
-            JSObject()
-                .put("status", captureStatus)
-                .put("active", isCapturingSystemAudio && captureStatus == "active")
-        )
-    }
-
-    @PluginMethod
-    fun resumeSystemCaptureIfAuthorized(call: PluginCall) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            call.resolve(
-                JSObject()
-                    .put("resumed", false)
-                    .put("requiresPrompt", false)
-                    .put("status", "idle")
-            )
-            return
-        }
-
-        val hasRecordAudio = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (!hasRecordAudio) {
-            call.resolve(
-                JSObject()
-                    .put("resumed", false)
-                    .put("requiresPrompt", true)
-                    .put("status", "idle")
-            )
-            return
-        }
-
-        if (isCapturingSystemAudio && audioRecord != null && mediaProjection != null) {
-            emitSystemStatus("active", "AudioPlaybackCapture already active")
-            call.resolve(
-                JSObject()
-                    .put("resumed", true)
-                    .put("requiresPrompt", false)
-                    .put("status", "active")
-            )
-            return
-        }
-
-        // Only resume silently if Android already has an active MediaProjection token (never force unsolicited dialog)
-        val existingProjection = mediaProjection
-        if (existingProjection == null) {
-            call.resolve(
-                JSObject()
-                    .put("resumed", false)
-                    .put("requiresPrompt", true)
-                    .put("status", "idle")
-            )
-            return
-        }
-
-        call.resolve(
-            JSObject()
-                .put("resumed", false)
-                .put("requiresPrompt", true)
-                .put("status", "idle")
-        )
     }
 
     @PluginMethod
