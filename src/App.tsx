@@ -678,6 +678,7 @@ export default function App() {
       channelMutes
     });
 
+    engine.setEqBandMode(eqBandMode);
     AudioDspPlugin.setMasterDsp({ enabled: masterDspOn });
     AudioDspPlugin.setAllBands({ channel: 'L', gains: bandsL });
     AudioDspPlugin.setAllBands({ channel: 'R', gains: bandsR });
@@ -1376,6 +1377,9 @@ export default function App() {
     engine.setAbCompareMode('A');
 
     setSelectedPresetId(preset.id);
+    // Factory presets carry a 30-band curve, so route the shared EQ bank as EQ 30.
+    setEqBandMode('EQ 30');
+    engine.setEqBandMode('EQ 30');
     const nextBands = [...preset.eq30Bands];
     setBandsL(nextBands);
     setBandsR([...nextBands]);
@@ -1507,8 +1511,8 @@ export default function App() {
         limiterEnabled: preset.mixer.limiterEnabled,
         crossoverFreq,
         subsonicFreq: preset.mixer.subsonicHz,
-        bassBoostEnabled,
-        bassBoostGain,
+        bassBoostEnabled: nextBassBoostEnabled,
+        bassBoostGain: nextBassBoostGain,
         bassBoostFreq,
         subBassDb: preset.mixer.subBassDb,
         lowTrimDb: preset.mixer.lowDb,
@@ -2214,7 +2218,10 @@ export default function App() {
             idlePhase={idlePhase}
             bandMode={eqBandMode}
             fineTune={eqFineTune}
-            onChangeBandMode={setEqBandMode}
+            onChangeBandMode={(mode) => {
+              setEqBandMode(mode);
+              engine.setEqBandMode(mode);
+            }}
             onToggleFineTune={() => setEqFineTune((prev) => !prev)}
             onBandChange={handleBandGainChange}
             onBatchBandChange={handleBatchBandGainChange}
