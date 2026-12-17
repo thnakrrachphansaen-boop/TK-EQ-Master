@@ -38,6 +38,7 @@ export class AudioDspEngine {
   // Master toggles
   private masterDspOn = true;
   private masterGainNode: GainNode | null = null;
+  private monitorOutputGainNode: GainNode | null = null;
   private lVolGainNode: GainNode | null = null;
   private rVolGainNode: GainNode | null = null;
 
@@ -169,6 +170,7 @@ export class AudioDspEngine {
 
   // System / Other-App Audio Capture (Android AudioPlaybackCapture or Browser getDisplayMedia)
   private systemCaptureStatus: SystemCaptureStatus = 'idle';
+  private systemCaptureMode: 'analysis' | 'monitor' = 'analysis';
   private systemCaptureStream: MediaStream | null = null;
   private systemCaptureSource: MediaStreamAudioSourceNode | null = null;
   private systemCaptureScriptNode: ScriptProcessorNode | null = null;
@@ -177,8 +179,6 @@ export class AudioDspEngine {
   private systemCaptureMonoMerger: ChannelMergerNode | null = null;
   private nativePcmListener: PluginListenerHandle | null = null;
   private nativeStatusListener: PluginListenerHandle | null = null;
-  private systemPluginPcmListener: PluginListenerHandle | null = null;
-  private systemPluginStateListener: PluginListenerHandle | null = null;
   private readonly pcmRingCapacity = 16384;
   private pcmRingL = new Float32Array(16384);
   private pcmRingR = new Float32Array(16384);
@@ -299,6 +299,8 @@ export class AudioDspEngine {
     // 1. Master Gain (true 0 dB / 1.0x unity gain)
     this.masterGainNode = this.ctx.createGain();
     this.masterGainNode.gain.value = 1.0;
+    this.monitorOutputGainNode = this.ctx.createGain();
+    this.monitorOutputGainNode.gain.value = 1.0;
 
     // 2. Channel Splitter & Merger for Dual 30-Band Graphic EQ
     this.splitter = this.ctx.createChannelSplitter(2);
@@ -651,7 +653,10 @@ export class AudioDspEngine {
     // Connect to Master Analysers and Destination
     this.masterGainNode.connect(this.analyserMaster);
     this.masterGainNode.connect(this.analyserRta);
-    this.masterGainNode.connect(this.ctx.destination);
+    // Analysis mode keeps the DSP chain and post-DSP meters live while muting
+    // only TK EQ's speaker output. It cannot mute the original source app.
+    this.masterGainNode.connect(this.monitorOutputGainNode);
+    this.monitorOutputGainNode.connect(this.ctx.destination);
 
     // Also connect pre-output channels to L/R analysers & 25-80Hz Sub analysers
     const postSplitter = this.ctx.createChannelSplitter(2);
@@ -2445,6 +2450,21 @@ export class AudioDspEngine {
     return this.systemCaptureStatus;
   }
 
+  public getSystemCaptureMode(): 'analysis' | 'monitor' {
+    return this.systemCaptureMode;
+  }
+
+  public setSystemCaptureMode(mode: 'analysis' | 'monitor'): void {
+    this.systemCaptureMode = mode === 'monitor' ? 'monitor' : 'analysis';
+    if (this.monitorOutputGainNode && this.ctx) {
+      const isSystemCaptureRunning =
+        this.systemCaptureStatus === 'active' || this.systemCaptureStatus === 'starting';
+      const target = isSystemCaptureRunning && this.systemCaptureMode === 'analysis' ? 0 : 1;
+      this.monitorOutputGainNode.gain.setTargetAtTime(target, this.ctx.currentTime, 0.015);
+    }
+    this.notifyStateChange();
+  }
+
   private pushNativePcmBase64(pcmBase64: string, channels: number, sampleRate: number = 48000): void {
     if (!pcmBase64) return;
     if (sampleRate > 8000 && sampleRate <= 192000) {
@@ -2578,10 +2598,7 @@ export class AudioDspEngine {
     monoSum: boolean
   ): Promise<void> {
     if (!this.ctx) return;
-    const [{ AudioDspPlugin }, { SystemAudioCapture }] = await Promise.all([
-      import('../plugins/audioDsp'),
-      import('../plugins/SystemAudioCapture')
-    ]);
+    const { AudioDspPlugin } = await import('../plugins/audioDsp');
 
     this.ensureNativeSystemCaptureGraph(trimDb, monoSum);
 
@@ -2598,28 +2615,6 @@ export class AudioDspEngine {
       });
     }
 
-    if (!this.systemPluginPcmListener) {
-      this.systemPluginPcmListener = await SystemAudioCapture.addListener('systemAudioPcm', (ev) => {
-        const b64 = ev.pcm16 || ev.pcmBase64;
-        if (!b64) return;
-        this.enqueueSystemAudioPcm(b64, ev.sampleRate || 48000, ev.channels || 2);
-      });
-    }
-
-    if (!this.systemPluginStateListener) {
-      this.systemPluginStateListener = await SystemAudioCapture.addListener('systemAudioState', (ev) => {
-        if (ev.status) {
-          this.systemCaptureStatus = ev.status;
-          this.notifyStateChange();
-        } else if (ev.state === 'stopped_by_user' || ev.state === 'projection_stopped' || ev.state === 'plugin_destroyed') {
-          this.systemCaptureStatus = 'idle';
-          this.notifyStateChange();
-        } else if (ev.state === 'read_error' || ev.state === 'start_failed') {
-          this.systemCaptureStatus = 'error';
-          this.notifyStateChange();
-        }
-      });
-    }
   }
 
   // MediaProjection consent is session-scoped by Android. If Android has stopped the
@@ -2686,6 +2681,7 @@ export class AudioDspEngine {
         }
 
         this.systemCaptureStatus = 'starting';
+        this.setSystemCaptureMode(this.systemCaptureMode);
         this.notifyStateChange();
         await this.wireNativeSystemCapturePipeline(trimDb, monoSum);
 
@@ -2860,13 +2856,13 @@ export class AudioDspEngine {
           import('../plugins/audioDsp'),
           import('../plugins/SystemAudioCapture')
         ]);
-        await Promise.allSettled([
-          AudioDspPlugin.stopSystemCapture(),
-          SystemAudioCapture.stopSystemAudioCapture()
-        ]);
+        await AudioDspPlugin.stopSystemCapture();
       } catch {
         // Ignore
       }
+    }
+    if (this.monitorOutputGainNode && this.ctx) {
+      this.monitorOutputGainNode.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
     }
     if (!preserveStatus) {
       this.persistIoPrefs({ systemCaptureIntent: false });
