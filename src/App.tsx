@@ -1557,7 +1557,11 @@ export default function App() {
   // Presets Application with full AudioPreset schema (30-band L/R + Parametric + Mixer + Dynamics + Spatial)
   // Presets Application with full AudioPreset schema (30-band L/R + Parametric + Mixer + Dynamics + Spatial + FX)
   // Preserves user's current L VOL / R VOL sliders and engages DSP with real-time auditioning
-  const handleApplyPreset = (preset: AudioPreset) => {
+  const handleApplyPreset = async (preset: AudioPreset) => {
+    // Bring up the real processing graph before applying any preset parameters.
+    // This makes a one-tap preset self-contained instead of depending on a prior manual DSP setup.
+    await engine.initContext();
+
     // 1. Ensure Master DSP is actively engaged and in tuned Mode A
     setMasterDspOn(true);
     engine.setMasterDsp(true);
@@ -1646,14 +1650,29 @@ export default function App() {
     if (!candidateValid) showAppToast('Preset มีค่า MBC/Crossover ไม่ถูกต้อง จึงใช้ค่าเริ่มต้นที่ปลอดภัย');
     const crossoverChanged = nextMbcBands.some((band, index) => band.cutoffHz !== mbcBands[index]?.cutoffHz);
     if (crossoverChanged) setCrossoverValidation(null);
-    const applyMbcEnabled = preset.dynamics.mbcEnabled &&
-      (mbcProcessorMode === 'NATIVE_SESSION_0' || (!crossoverChanged && crossoverValidation?.passed === true));
     setMbcBands(nextMbcBands);
     engine.setMbcBands(nextMbcBands);
+
+    // A preset performs its own LR4 software validation on apply. Users no longer
+    // need to navigate to the crossover page first; unsafe/invalid crossover
+    // configurations remain bypassed and are reported rather than forced on.
+    let appCrossoverPassed = false;
+    if (preset.dynamics.mbcEnabled && mbcProcessorMode === 'APP_DSP') {
+      try {
+        const validation = await engine.validateMbcCrossover();
+        appCrossoverPassed = validation?.passed === true;
+        if (validation) setCrossoverValidation(validation);
+      } catch {
+        appCrossoverPassed = false;
+      }
+    }
+
+    const applyMbcEnabled = preset.dynamics.mbcEnabled &&
+      (mbcProcessorMode === 'NATIVE_SESSION_0' || appCrossoverPassed);
     setMbcEnabled(applyMbcEnabled);
     engine.setMbcEnabled(applyMbcEnabled);
     if (preset.dynamics.mbcEnabled && !applyMbcEnabled) {
-      showAppToast('Preset โหลดค่า MBC แล้ว แต่ต้อง Run LR4 Crossover check ก่อนเปิด App DSP MBC');
+      showAppToast('Preset EQ ถูกใช้แล้ว แต่ MBC ถูกปิดเพื่อความปลอดภัย: ตรวจสอบ LR4 ไม่ผ่านหรือ DSP ยังไม่พร้อม');
     }
     if (mbcProcessorMode === 'NATIVE_SESSION_0') {
       void AudioDspPlugin.setNativeMbc({
@@ -1712,8 +1731,7 @@ export default function App() {
     // Stereo width is processed in the shared Web Audio graph; avoid stacking a global Android effect.
     AudioDspPlugin.setVirtualizer({ enabled: false, strength: 0 });
 
-    // 8. Initialize AudioContext cleanly without auto-playing demo or test tracks
-    void engine.initContext();
+    // 8. AudioContext was initialized before applying this preset; no demo track is started.
 
     // 9. Record immediate snapshot in undo history
     recordSnapshot(
