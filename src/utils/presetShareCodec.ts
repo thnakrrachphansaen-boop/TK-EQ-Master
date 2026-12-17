@@ -56,7 +56,7 @@ interface CompactPayloadV1 {
   p: [number, number, number, number, number, 0 | 1][];
   m: [number, number, number, number, number, number, 0 | 1];
   d: [0 | 1, number, number, number, number];
-  mb?: [0 | 1, number, number, number, number, number, number, number][];
+  mb?: number[][];
   s: [0 | 1, number];
   x?: [number, number, number];
 }
