@@ -119,6 +119,7 @@ export class AudioDspEngine {
   private analyserRight: AnalyserNode | null = null;
   private analyserMaster: AnalyserNode | null = null;
   private analyserRta: AnalyserNode | null = null;
+  private analyserInputRta: AnalyserNode | null = null;
   private subHpfL: BiquadFilterNode | null = null;
   private subHpfR: BiquadFilterNode | null = null;
   private subLpfL: BiquadFilterNode | null = null;
@@ -132,6 +133,7 @@ export class AudioDspEngine {
   // FFT data arrays
   private fftData: Uint8Array<ArrayBuffer> | null = null;
   private rtaFftData: Uint8Array<ArrayBuffer> | null = null;
+  private inputRtaFftData: Uint8Array<ArrayBuffer> | null = null;
   private timeDataL: Uint8Array<ArrayBuffer> | null = null;
   private timeDataR: Uint8Array<ArrayBuffer> | null = null;
   private subTimeDataL: Uint8Array<ArrayBuffer> | null = null;
@@ -525,6 +527,7 @@ export class AudioDspEngine {
     this.analyserRight = this.ctx.createAnalyser();
     this.analyserMaster = this.ctx.createAnalyser();
     this.analyserRta = this.ctx.createAnalyser();
+    this.analyserInputRta = this.ctx.createAnalyser();
     this.subAnalyserL = this.ctx.createAnalyser();
     this.subAnalyserR = this.ctx.createAnalyser();
     this.inputSplitter = this.ctx.createChannelSplitter(2);
@@ -541,6 +544,10 @@ export class AudioDspEngine {
     this.inputAnalyserR.fftSize = 256;
 
     this.analyserRta.fftSize = 4096;
+    this.analyserInputRta.fftSize = 4096;
+    this.analyserInputRta.minDecibels = -90;
+    this.analyserInputRta.maxDecibels = -6;
+    this.analyserInputRta.smoothingTimeConstant = 0.35;
     this.analyserRta.minDecibels = -90;
     this.analyserRta.maxDecibels = -6;
     this.analyserRta.smoothingTimeConstant = 0.68;
@@ -568,6 +575,7 @@ export class AudioDspEngine {
 
     this.fftData = new Uint8Array(this.analyserMaster.frequencyBinCount);
     this.rtaFftData = new Uint8Array(this.analyserRta.frequencyBinCount);
+    this.inputRtaFftData = new Uint8Array(this.analyserInputRta.frequencyBinCount);
     this.timeDataL = new Uint8Array(this.analyserLeft.fftSize);
     this.timeDataR = new Uint8Array(this.analyserRight.fftSize);
     this.subTimeDataL = new Uint8Array(this.subAnalyserL.fftSize);
@@ -1864,8 +1872,33 @@ export class AudioDspEngine {
 
     this.analyserLeft.getByteTimeDomainData(this.timeDataL);
     this.analyserRight.getByteTimeDomainData(this.timeDataR);
-    const [dbRmsL, dbPeakL] = computeRmsAndPeak(this.timeDataL);
-    const [dbRmsR, dbPeakR] = computeRmsAndPeak(this.timeDataR);
+    let [dbRmsL, dbPeakL] = computeRmsAndPeak(this.timeDataL);
+    let [dbRmsR, dbPeakR] = computeRmsAndPeak(this.timeDataR);
+
+    // Android playback capture can briefly expose valid PCM at the input tap
+    // before downstream analysers receive frames. Avoid false-idle VU/LED meters.
+    const captureInputActive =
+      this.systemCaptureStatus === 'active' || this.lineInStream !== null;
+    if (
+      captureInputActive &&
+      dbRmsL <= -58 &&
+      dbRmsR <= -58 &&
+      this.inputAnalyserL &&
+      this.inputAnalyserR &&
+      this.inputTimeDataL &&
+      this.inputTimeDataR
+    ) {
+      this.inputAnalyserL.getByteTimeDomainData(this.inputTimeDataL);
+      this.inputAnalyserR.getByteTimeDomainData(this.inputTimeDataR);
+      const [inputRmsL, inputPeakL] = computeRmsAndPeak(this.inputTimeDataL);
+      const [inputRmsR, inputPeakR] = computeRmsAndPeak(this.inputTimeDataR);
+      if (inputRmsL > -58 || inputRmsR > -58) {
+        dbRmsL = inputRmsL;
+        dbPeakL = inputPeakL;
+        dbRmsR = inputRmsR;
+        dbPeakR = inputPeakR;
+      }
+    }
 
     let subDbL = -60;
     let subDbR = -60;
@@ -2007,6 +2040,25 @@ export class AudioDspEngine {
   public getRtaFftData(): Uint8Array<ArrayBuffer> | null {
     if (!this.analyserRta || !this.rtaFftData) return null;
     this.analyserRta.getByteFrequencyData(this.rtaFftData);
+
+    // Prefer post-DSP spectrum; use the pre-DSP capture tap only when the
+    // post-DSP analyser is truly silent but captured input has real energy.
+    const captureInputActive =
+      this.systemCaptureStatus === 'active' || this.lineInStream !== null;
+    if (captureInputActive && this.analyserInputRta && this.inputRtaFftData) {
+      let postPeak = 0;
+      for (let i = 0; i < this.rtaFftData.length; i++) {
+        if (this.rtaFftData[i] > postPeak) postPeak = this.rtaFftData[i];
+      }
+      if (postPeak <= 1) {
+        this.analyserInputRta.getByteFrequencyData(this.inputRtaFftData);
+        let inputPeak = 0;
+        for (let i = 0; i < this.inputRtaFftData.length; i++) {
+          if (this.inputRtaFftData[i] > inputPeak) inputPeak = this.inputRtaFftData[i];
+        }
+        if (inputPeak > 1) return this.inputRtaFftData;
+      }
+    }
     return this.rtaFftData;
   }
 
@@ -2303,6 +2355,7 @@ export class AudioDspEngine {
   private wireGainInputNode(gainNode: GainNode, monoSum: boolean): void {
     if (!this.ctx || !this.splitter) return;
     gainNode.disconnect();
+    if (this.analyserInputRta) gainNode.connect(this.analyserInputRta);
     if (this.inputSplitter) {
       gainNode.connect(this.inputSplitter);
     }
