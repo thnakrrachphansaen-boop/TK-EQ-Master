@@ -1,4 +1,5 @@
 import { AudioPreset, FilterType, ParametricPoint, PresetCategory } from '../types/dsp';
+import type { MbcBandConfig } from '../types/mbc';
 
 export interface CurrentDspSnapshotInput {
   name: string;
@@ -22,6 +23,8 @@ export interface CurrentDspSnapshotInput {
     ratio: number;
     kneeDb: number;
     attackMs: number;
+    releaseMs?: number;
+    bands?: MbcBandConfig[];
   };
   spatial: {
     enabled: boolean;
@@ -115,7 +118,9 @@ export function buildPresetFromSnapshot(input: CurrentDspSnapshotInput): AudioPr
       thresholdDb: round1(input.dynamics.thresholdDb),
       ratio: round1(input.dynamics.ratio),
       kneeDb: round1(input.dynamics.kneeDb),
-      attackMs: Math.round(input.dynamics.attackMs)
+      attackMs: Math.round(input.dynamics.attackMs),
+      releaseMs: Math.round(input.dynamics.releaseMs ?? 150),
+      bands: input.dynamics.bands?.map((band) => ({ ...band }))
     },
     spatial: {
       enabled: input.spatial.enabled,
