@@ -6,7 +6,7 @@ interface CrossoverValidationResult {
   magnitudePassed: boolean;
   phasePassed: boolean;
   maxMagnitudeErrorDb: number;
-  maxAdjacentPhaseErrorDeg: number;
+  maxRecombinedPhaseErrorDeg: number;
   sampleRate: number;
   devicePhaseVerified: false;
 }
@@ -82,7 +82,7 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
         <div>
           <div className="text-[11px] font-mono-console font-bold text-slate-100">10-BAND MULTIBAND DYNAMICS</div>
           <div className="text-[9px] font-mono-console text-slate-400">
-            Nine LR4 crossover points • Ten independent stereo compressors • Live GR from each compressor
+            Nine LR4 crossover points • Phase-compensated ten-band stereo compressors • Live GR from each compressor
           </div>
         </div>
         <button type="button" onClick={onToggleMbc} aria-pressed={mbcEnabled}
@@ -183,7 +183,7 @@ export const DynamicsView: React.FC<DynamicsViewProps> = ({
         {crossoverValidation && (
           <div className={`mt-2 rounded border p-2 text-[9px] ${crossoverValidation.passed ? 'border-emerald-800 bg-emerald-950/30 text-emerald-200' : 'border-red-800 bg-red-950/30 text-red-200'}`}>
             Offline magnitude: {crossoverValidation.magnitudePassed ? 'PASS' : 'FAIL'} ({crossoverValidation.maxMagnitudeErrorDb.toFixed(2)} dB max error) •
-            Adjacent-band phase: {crossoverValidation.phasePassed ? 'PASS' : 'FAIL'} ({crossoverValidation.maxAdjacentPhaseErrorDeg.toFixed(1)}° max delta).
+            Recombined phase: {crossoverValidation.phasePassed ? 'PASS' : 'FAIL'} ({crossoverValidation.maxRecombinedPhaseErrorDeg.toFixed(1)}° max delta).
             <div className="mt-1 text-amber-200">Physical output-device phase: NOT VERIFIED.</div>
           </div>
         )}
