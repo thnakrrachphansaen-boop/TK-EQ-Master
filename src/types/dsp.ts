@@ -499,7 +499,7 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
       lowDb: 1.5,
       midDb: 0.5,
       highDb: 1.0,
-      bassBoostPct: 0,
+      bassBoostPct: 20,
       subsonicHz: 22,
       subBassDb: 2.5,
       limiterEnabled: true
@@ -876,7 +876,7 @@ export const BUILTIN_PRESETS: AudioPreset[] = [
       { id: 5, freq: 10000, gain: 5.0, q: 0.9, type: 'HIGH SHELF', enabled: true },
       { id: 6, freq: 18000, gain: 3.0, q: 0.8, type: 'BELL', enabled: true }
     ],
-    mixer: { lowDb: 1.5, midDb: 1.0, highDb: 2.2, bassBoostPct: 0, subsonicHz: 35, subBassDb: 2.5, limiterEnabled: true },
+    mixer: { lowDb: 1.5, midDb: 1.0, highDb: 2.2, bassBoostPct: 15, subsonicHz: 35, subBassDb: 2.5, limiterEnabled: true },
     dynamics: { mbcEnabled: true, thresholdDb: -8, ratio: 3.2, kneeDb: 4.5, attackMs: 10 },
     spatial: { enabled: true, widthPct: 18 },
     fx: { enabled: false, preset: 'STUDIO', reverbTime: 1.0, echoDelayMs: 100, echoFeedbackPct: 15, fxMixPct: 0 }
