@@ -958,6 +958,7 @@ export default function App() {
 
   // Band Gain Change
   const handleBandGainChange = (channel: 'L' | 'R' | 'BOTH', index: number, value: number) => {
+    setSelectedPresetId('custom');
     let nextBandsL = bandsL;
     let nextBandsR = bandsR;
 
@@ -992,6 +993,7 @@ export default function App() {
 
   // Master Channel Volumes
   const handleVolumeChange = (channel: 'L' | 'R', value: number) => {
+    setSelectedPresetId('custom');
     if (channel === 'L') {
       setLVol(value);
       engine.setChannelVolume('L', value);
@@ -1013,6 +1015,7 @@ export default function App() {
 
   // Parametric Points
   const handleUpdateParamPoint = (point: ParametricPoint) => {
+    setSelectedPresetId('custom');
     const updated = paramPoints.map((p, idx) => {
       if (p.id === point.id) {
         engine.updateParamPoint(idx, point);
@@ -1025,6 +1028,7 @@ export default function App() {
   };
 
   const handleAddParamPoint = () => {
+    setSelectedPresetId('custom');
     if (paramPoints.length >= 8) return;
     const newId = paramPoints.length + 1;
     const newPoint: ParametricPoint = {
@@ -1042,6 +1046,7 @@ export default function App() {
   };
 
   const handleRemoveParamPoint = (id: number) => {
+    setSelectedPresetId('custom');
     if (paramPoints.length <= 1) return;
     const updated = paramPoints.filter((p) => p.id !== id);
     setParamPoints(updated);
@@ -1050,6 +1055,7 @@ export default function App() {
   };
 
   const handleResetParamPoints = () => {
+    setSelectedPresetId('custom');
     const reset = paramPoints.map((p) => ({ ...p, gain: 0 }));
     setParamPoints(reset);
     reset.forEach((p, idx) => engine.updateParamPoint(idx, p));
@@ -1058,6 +1064,7 @@ export default function App() {
 
   // Compressor & Dynamics
   const handleToggleMbc = () => {
+    setSelectedPresetId('custom');
     const nextVal = !mbcEnabled;
     setMbcEnabled(nextVal);
     engine.setMbcEnabled(nextVal);
@@ -1065,6 +1072,7 @@ export default function App() {
   };
 
   const handleToggleLimiter = () => {
+    setSelectedPresetId('custom');
     const nextVal = !limiterEnabled;
     setLimiterEnabled(nextVal);
     engine.setLimiterEnabled(nextVal);
@@ -1073,18 +1081,21 @@ export default function App() {
   };
 
   const handleToggleAutoMakeup = () => {
+    setSelectedPresetId('custom');
     const nextVal = !autoMakeupEnabled;
     setAutoMakeupEnabled(nextVal);
     engine.setAutoMakeupEnabled(nextVal);
   };
 
   const handleToggleHeadroom = () => {
+    setSelectedPresetId('custom');
     const nextVal = !headroomMode;
     setHeadroomMode(nextVal);
     engine.setHeadroomTrim(nextVal ? -2.0 : 0);
   };
 
   const handleUpdateCompressor = (threshold: number, ratio: number, knee: number, attack: number) => {
+    setSelectedPresetId('custom');
     setCompThreshold(threshold);
     setCompRatio(ratio);
     setCompKnee(knee);
@@ -1103,18 +1114,21 @@ export default function App() {
 
   // Crossover & Subsonic
   const handleToggleCrossover = () => {
+    setSelectedPresetId('custom');
     const nextVal = !crossoverActive;
     setCrossoverActive(nextVal);
     engine.setCrossover(crossoverFreq, nextVal ? 'LOWPASS' : 'BYPASS');
   };
 
   const handleUpdateCrossover = (freq: number) => {
+    setSelectedPresetId('custom');
     setCrossoverFreq(freq);
     engine.setCrossover(freq, crossoverActive ? 'LOWPASS' : 'BYPASS');
     recordSnapshot({ ...getCurrentStateSnapshot(), crossoverFreq: freq }, false);
   };
 
   const handleUpdateSubsonic = (freq: number) => {
+    setSelectedPresetId('custom');
     setSubsonicFreq(freq);
     engine.setSubsonic(freq);
     recordSnapshot({ ...getCurrentStateSnapshot(), subsonicFreq: freq }, false);
@@ -1122,6 +1136,7 @@ export default function App() {
 
   // Bass Boost (dedicated enable toggle + 0-12 dB level + center frequency)
   const handleToggleBassBoost = () => {
+    setSelectedPresetId('custom');
     const nextEnabled = !bassBoostEnabled;
     const nextGain = nextEnabled && bassBoostGain <= 0 ? 4.0 : bassBoostGain;
     setBassBoostEnabled(nextEnabled);
@@ -1138,6 +1153,7 @@ export default function App() {
   };
 
   const handleUpdateBassBoost = (freq: number, gain: number, enabled: boolean = bassBoostEnabled) => {
+    setSelectedPresetId('custom');
     setBassBoostFreq(freq);
     setBassBoostGain(gain);
     setBassBoostEnabled(enabled);
@@ -1152,6 +1168,7 @@ export default function App() {
 
   // Spatial Stereo Width
   const handleUpdateStereoWidth = (width: number) => {
+    setSelectedPresetId('custom');
     setStereoWidth(width);
     engine.setStereoWidth(width);
     AudioDspPlugin.setVirtualizer({ enabled: width !== 100, strength: (width / 200) * 1000 });
@@ -1172,16 +1189,19 @@ export default function App() {
   }, [engine, fxEnabled, virtualizerEnabled, fxPreset, reverbTime, echoDelay, echoFeedback, fxMix]);
 
   const handleToggleFx = () => {
+    setSelectedPresetId('custom');
     void engine.initContext();
     setFxEnabled((prev) => !prev);
   };
 
   const handleToggleVirtualizer = () => {
+    setSelectedPresetId('custom');
     void engine.initContext();
     setVirtualizerEnabled((prev) => !prev);
   };
 
   const handleSelectFxPreset = (preset: 'STUDIO' | 'CLUB_DELAY' | 'STADIUM_REVERB' | 'VOCAL_AIR') => {
+    setSelectedPresetId('custom');
     void engine.initContext();
     setFxPreset(preset);
     setFxEnabled(true);
@@ -1214,6 +1234,7 @@ export default function App() {
     echoFeedback?: number;
     fxMix?: number;
   }) => {
+    setSelectedPresetId('custom');
     void engine.initContext();
     setFxPreset('CUSTOM');
     if (typeof patch.reverbTime === 'number') setReverbTime(patch.reverbTime);
@@ -1231,17 +1252,11 @@ export default function App() {
   // Presets Application with full AudioPreset schema (30-band L/R + Parametric + Mixer + Dynamics + Spatial + FX)
   // Preserves user's current L VOL / R VOL sliders and engages DSP with real-time auditioning
   const handleApplyPreset = (preset: AudioPreset) => {
-    // 1. Ensure Master DSP is actively engaged and in tuned Mode A
-    setMasterDspOn(true);
-    engine.setMasterDsp(true);
-    setAbCompareMode('A');
-    engine.setAbCompareMode('A');
-
+    // Preserve the user's current DSP ON/OFF and A/B comparison state.
     setSelectedPresetId(preset.id);
     const nextBands = [...preset.eq30Bands];
     setBandsL(nextBands);
     setBandsR([...nextBands]);
-    setLinkLR(preset.linkLR);
 
     // 2. Apply all 30 EQ bands atomically to Web Audio filters and Native Android plugin
     engine.setAllBands('BOTH', nextBands);
@@ -1260,16 +1275,10 @@ export default function App() {
           { id: 6, freq: 16000, gain: nextBands[28] ?? 0, q: 0.8, type: 'BELL', enabled: true }
         ];
     setParamPoints(nextParamPoints);
-    nextParamPoints.forEach((p, idx) => engine.updateParamPoint(idx, p));
+    engine.setParamPoints(nextParamPoints);
 
-    // 4. Update Mixer tone levels in real time (keeping user L VOL / R VOL untouched)
-    setLowTrimDb(preset.mixer.lowDb);
-    setMidTrimDb(preset.mixer.midDb);
-    setHighTrimDb(preset.mixer.highDb);
+    // 4. Apply preset-defined sub-bass tuning only; preserve independent LOW/MID/HIGH trims.
     setSubBassDb(preset.mixer.subBassDb);
-    engine.setMixerTone('low', preset.mixer.lowDb);
-    engine.setMixerTone('mid', preset.mixer.midDb);
-    engine.setMixerTone('high', preset.mixer.highDb);
     engine.setMixerTone('subbass', preset.mixer.subBassDb);
 
     setSubsonicFreq(preset.mixer.subsonicHz);
@@ -1314,35 +1323,7 @@ export default function App() {
       release: 250
     });
 
-    // 6. Spatial parameters
-    const width = preset.spatial.enabled ? 100 + preset.spatial.widthPct : 100;
-    setStereoWidth(width);
-    engine.setStereoWidth(width);
-    AudioDspPlugin.setVirtualizer({
-      enabled: width !== 100,
-      strength: (width / 200) * 1000
-    });
-
-    // 7. FX bus parameters if defined in preset
-    if (preset.fx) {
-      const virt = typeof preset.fx.virtualizerEnabled === 'boolean' ? preset.fx.virtualizerEnabled : virtualizerEnabled;
-      setVirtualizerEnabled(virt);
-      setFxEnabled(preset.fx.enabled);
-      setFxPreset(preset.fx.preset);
-      setReverbTime(preset.fx.reverbTime);
-      setEchoDelay(preset.fx.echoDelayMs);
-      setEchoFeedback(preset.fx.echoFeedbackPct);
-      setFxMix(preset.fx.fxMixPct);
-      engine.setFxState({
-        enabled: preset.fx.enabled,
-        virtualizerEnabled: virt,
-        preset: preset.fx.preset,
-        reverbTime: preset.fx.reverbTime,
-        echoDelayMs: preset.fx.echoDelayMs,
-        echoFeedbackPct: preset.fx.echoFeedbackPct,
-        fxMixPct: preset.fx.fxMixPct
-      });
-    }
+    // Spatial width and FX are independent user controls; preserve them when loading a preset.
 
     // 8. Preset selection is DSP-only: never resume AudioContext or start/unpause
     // any demo, audition, test track, or preview. Existing playback is left untouched.
@@ -1354,7 +1335,7 @@ export default function App() {
         bandsR: [...nextBands],
         lVol,
         rVol,
-        linkLR: preset.linkLR,
+        linkLR,
         paramPoints: nextParamPoints,
         mbcEnabled: preset.dynamics.mbcEnabled,
         limiterEnabled: preset.mixer.limiterEnabled,
@@ -1364,10 +1345,10 @@ export default function App() {
         bassBoostGain: boostGain,
         bassBoostFreq: nextBoostFreq,
         subBassDb: preset.mixer.subBassDb,
-        lowTrimDb: preset.mixer.lowDb,
-        midTrimDb: preset.mixer.midDb,
-        highTrimDb: preset.mixer.highDb,
-        stereoWidth: width
+        lowTrimDb,
+        midTrimDb,
+        highTrimDb,
+        stereoWidth
       },
       true
     );
@@ -1376,6 +1357,7 @@ export default function App() {
   const [longThrowMode, setLongThrowMode] = useState<'OFF' | 'NEAR' | 'MID' | 'FAR'>('OFF');
 
   const handleUpdateLongThrow = useCallback((mode: 'OFF' | 'NEAR' | 'MID' | 'FAR') => {
+    setSelectedPresetId('custom');
     setLongThrowMode(mode);
     const boost = mode === 'FAR' ? 4.5 : mode === 'MID' ? 3.0 : mode === 'NEAR' ? 1.5 : 0.0;
     setBandsL((prev) => {
@@ -1413,6 +1395,7 @@ export default function App() {
 
 
   const handleResetBands = () => {
+    setSelectedPresetId('custom');
     const zeroBands = new Array(30).fill(0);
     setBandsL(zeroBands);
     setBandsR(zeroBands);
@@ -1770,6 +1753,7 @@ export default function App() {
   };
 
   const handleFaderChange = (channelId: string, val: number) => {
+    setSelectedPresetId('custom');
     if (channelId === 'input') {
       setInputTrimDb(val);
       engine.setInputTrim(val);
@@ -1802,6 +1786,7 @@ export default function App() {
   };
 
   const handleConsoleChannelToggle = (channelId: string, enabled: boolean) => {
+    setSelectedPresetId('custom');
     if (channelId === 'input') {
       setInputTrimEnabled(enabled);
       engine.setInputTrimEnabled(enabled);

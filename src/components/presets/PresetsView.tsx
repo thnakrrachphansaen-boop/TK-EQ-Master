@@ -115,7 +115,7 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
   };
 
   useEffect(() => {
-    if (activePresetId) {
+    if (activePresetId && activePresetId !== 'custom') {
       setSelectedPresetId(activePresetId);
     }
   }, [activePresetId]);
@@ -354,9 +354,16 @@ export const PresetsView: React.FC<PresetsViewProps> = ({
               <div className="px-3 py-1 bg-[#0B0D10] rounded border border-[#2A2F3A] text-[11px] font-ui-i18n font-bold text-cyan-400 shadow-inner whitespace-nowrap">
                 {t.presets.loadBankHeader}
               </div>
-              <span className="text-[10px] font-ui-i18n text-slate-400 tabular-nums whitespace-nowrap">
-                {filteredPresets.length} {t.presets.presetsCountSuffix}
-              </span>
+              <div className="flex items-center gap-2">
+                {activePresetId === 'custom' && (
+                  <span className="text-[9px] font-bold tracking-wide text-amber-300 border border-amber-700/70 rounded px-1.5 py-1 whitespace-nowrap">
+                    CUSTOM / MANUAL
+                  </span>
+                )}
+                <span className="text-[10px] font-ui-i18n text-slate-400 tabular-nums whitespace-nowrap">
+                  {filteredPresets.length} {t.presets.presetsCountSuffix}
+                </span>
+              </div>
             </div>
 
             {/* Category Filter Tabs */}
