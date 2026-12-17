@@ -39,7 +39,6 @@ import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
-import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
@@ -81,16 +80,25 @@ class AudioDspPlugin : Plugin() {
     private var isDspActive = true
     private var audioSessionId = AUDIO_SESSION_GLOBAL
 
+    private data class CaptureSession(val sessionId: String, val generation: Long)
+    private data class PendingCapture(val call: PluginCall, val session: CaptureSession)
+    private data class CaptureResources(
+        val session: CaptureSession,
+        val record: AudioRecord?,
+        val worker: Thread?,
+        val projection: MediaProjection?
+    )
+
+    private val captureSessionLock = Any()
+    @Volatile private var activeCaptureSessionId: String? = null
+    @Volatile private var activeCaptureGeneration: Long = 0L
+    private var captureGenerationCounter = 0L
+    private var pendingCapture: PendingCapture? = null
     private var mediaProjection: MediaProjection? = null
     private var audioRecord: AudioRecord? = null
-    @Volatile
-    private var isCapturingSystemAudio = false
-    @Volatile
-    private var captureStopInProgress = false
-    @Volatile
-    private var captureStatus: String = "idle"
+    @Volatile private var isCapturingSystemAudio = false
+    @Volatile private var captureStatus: String = "idle"
     private var captureThread: Thread? = null
-    private var pendingCaptureCall: PluginCall? = null
 
     override fun load() {
         super.load()
@@ -351,6 +359,7 @@ class AudioDspPlugin : Plugin() {
                     .put("active", false)
                     .put("mode", "native_effect_unavailable")
                     .put("routingVerified", false)
+                    .put("gainReductionAvailable", false)
                     .put("reason", "Android DynamicsProcessing could not be created")
             )
             return
@@ -389,14 +398,29 @@ class AudioDspPlugin : Plugin() {
                 val ratio = item.getDouble("ratio").toFloat()
                 val threshold = item.getDouble("thresholdDb").toFloat()
                 val makeup = item.optDouble("makeupGainDb", 0.0).toFloat()
+                val cutoff = item.getDouble("cutoffHz").toFloat()
+                val attack = item.getDouble("attackMs").toFloat()
+                val release = item.getDouble("releaseMs").toFloat()
+                val knee = item.optDouble("kneeDb", 6.0).toFloat()
+                require(
+                    cutoff.isFinite() && attack.isFinite() && release.isFinite() &&
+                        ratio.isFinite() && threshold.isFinite() &&
+                        makeup.isFinite() && knee.isFinite()
+                ) { "MBC band contains a non-finite parameter at index " + index }
+                require(attack > 0f && release > 0f) {
+                    "MBC attack and release must be positive at index " + index
+                }
+                require(ratio >= 1f && ratio <= 20f) {
+                    "MBC ratio out of range at index " + index
+                }
                 val band = DynamicsProcessing.MbcBand(
                     true,
-                    item.getDouble("cutoffHz").toFloat(),
-                    item.getDouble("attackMs").toFloat(),
-                    item.getDouble("releaseMs").toFloat(),
+                    cutoff,
+                    attack,
+                    release,
                     if (enabled) ratio else 1f,
                     if (enabled) threshold else 0f,
-                    if (enabled) item.optDouble("kneeDb", 6.0).toFloat() else 0f,
+                    if (enabled) knee else 0f,
                     -80f,
                     1f,
                     0f,
@@ -428,7 +452,9 @@ class AudioDspPlugin : Plugin() {
                 val mbcStage = DynamicsProcessing.Mbc(
                     effect.getMbcByChannelIndex(channel)
                 ).apply {
-                    setEnabled(requestedEnabled)
+                    // Keep the stage enabled. Disabled bands are neutralized
+                    // by ratio=1, threshold=0, knee=0 and makeup=0 above.
+                    setEnabled(true)
                 }
                 effect.setMbcByChannelIndex(channel, mbcStage)
             }
@@ -473,13 +499,8 @@ class AudioDspPlugin : Plugin() {
 
             if (!verified) {
                 nativeMbcEnabled = false
+                // Disable only the shared effect; never bypass individual MBC stages.
                 effect.enabled = false
-                for (channel in 0 until channels) {
-                    val disabledStage = DynamicsProcessing.Mbc(
-                        effect.getMbcByChannelIndex(channel)
-                    ).apply { setEnabled(false) }
-                    effect.setMbcByChannelIndex(channel, disabledStage)
-                }
             }
 
             call.resolve(
@@ -596,58 +617,236 @@ class AudioDspPlugin : Plugin() {
         }
     }
 
+    private fun isCurrentCaptureSession(session: CaptureSession): Boolean =
+        synchronized(captureSessionLock) {
+            activeCaptureSessionId == session.sessionId &&
+                activeCaptureGeneration == session.generation
+        }
+
+    private fun isCaptureOwner(
+        session: CaptureSession,
+        projection: MediaProjection,
+        record: AudioRecord
+    ): Boolean = synchronized(captureSessionLock) {
+        activeCaptureSessionId == session.sessionId &&
+            activeCaptureGeneration == session.generation &&
+            mediaProjection === projection &&
+            audioRecord === record &&
+            isCapturingSystemAudio
+    }
+
+    private fun detachCaptureResourcesLocked(
+        session: CaptureSession,
+        expectedProjection: MediaProjection? = null
+    ): CaptureResources? {
+        if (activeCaptureSessionId != session.sessionId ||
+            activeCaptureGeneration != session.generation
+        ) return null
+
+        val currentProjection = mediaProjection
+        if (expectedProjection != null && currentProjection !== expectedProjection) {
+            return null
+        }
+
+        val detached = CaptureResources(
+            session = session,
+            record = audioRecord,
+            worker = captureThread,
+            projection = currentProjection
+        )
+        audioRecord = null
+        captureThread = null
+        mediaProjection = null
+        isCapturingSystemAudio = false
+        activeCaptureSessionId = null
+        activeCaptureGeneration = 0L
+        return detached
+    }
+
+    private fun cleanupDetachedCapture(
+        resources: CaptureResources,
+        stopProjection: Boolean
+    ) {
+        try {
+            try { resources.record?.stop() } catch (_: Exception) {}
+            try {
+                resources.worker?.let {
+                    if (it !== Thread.currentThread()) it.join(1000)
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } catch (_: Exception) {}
+            try { resources.record?.release() } catch (_: Exception) {}
+            if (stopProjection) {
+                try { resources.projection?.stop() } catch (_: Exception) {}
+            }
+        } finally {
+            PlaybackCaptureService.stopSession(
+                context,
+                resources.session.sessionId,
+                resources.session.generation
+            )
+        }
+    }
+
+    private fun stopCaptureInternal(
+        session: CaptureSession,
+        expectedProjection: MediaProjection? = null,
+        stopProjection: Boolean = true
+    ) {
+        val detached = synchronized(captureSessionLock) {
+            detachCaptureResourcesLocked(session, expectedProjection)
+        } ?: return
+        cleanupDetachedCapture(detached, stopProjection)
+    }
+
+    private fun clearPendingCapture(session: CaptureSession, resolveCancelled: Boolean) {
+        val pending = synchronized(captureSessionLock) {
+            val current = pendingCapture
+            if (current?.session == session) {
+                pendingCapture = null
+                current
+            } else null
+        }
+        if (resolveCancelled) {
+            pending?.call?.resolve(
+                JSObject()
+                    .put("started", false)
+                    .put("status", "cancelled")
+                    .put("sessionId", session.sessionId)
+            )
+        }
+    }
+
+    private fun beginCaptureSession(call: PluginCall): CaptureSession {
+        var oldPending: PendingCapture? = null
+        var oldResources: CaptureResources? = null
+        val session = synchronized(captureSessionLock) {
+            oldPending = pendingCapture
+            val oldId = activeCaptureSessionId
+            if (oldId != null) {
+                oldResources = detachCaptureResourcesLocked(
+                    CaptureSession(oldId, activeCaptureGeneration)
+                )
+            }
+            captureGenerationCounter += 1L
+            val next = CaptureSession(
+                java.util.UUID.randomUUID().toString(),
+                captureGenerationCounter
+            )
+            activeCaptureSessionId = next.sessionId
+            activeCaptureGeneration = next.generation
+            pendingCapture = PendingCapture(call, next)
+            next
+        }
+
+        oldPending?.call?.resolve(
+            JSObject().put("started", false).put("status", "cancelled")
+                .put("reason", "Superseded by a newer capture request")
+        )
+        oldResources?.let { cleanupDetachedCapture(it, true) }
+        return session
+    }
+
+    private fun emitSystemStatus(
+        status: String,
+        reason: String,
+        session: CaptureSession
+    ) {
+        val current = synchronized(captureSessionLock) {
+            activeCaptureSessionId == session.sessionId &&
+                activeCaptureGeneration == session.generation
+        }
+        if (!current) return
+        captureStatus = status
+        val ev = JSObject().apply {
+            put("sessionId", session.sessionId)
+            put("generation", session.generation)
+            put("status", status)
+            put("reason", reason)
+        }
+        notifyListeners("systemAudioStatus", ev)
+    }
+
     @PermissionCallback
     private fun audioPermissionCallback(call: PluginCall) {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (pendingCaptureCall != null && call == pendingCaptureCall) {
-            pendingCaptureCall = null
-            if (granted) {
-                launchMediaProjectionPrompt(call)
-            } else {
-                emitSystemStatus("permission_denied", "RECORD_AUDIO denied")
-                call.resolve(JSObject().put("started", false).put("status", "permission_denied"))
-            }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        val pending = synchronized(captureSessionLock) {
+            pendingCapture?.takeIf { it.call === call }
+        }
+        if (pending == null) {
+            call.resolve(JSObject().put("granted", granted))
             return
         }
-        call.resolve(JSObject().put("granted", granted))
+        if (!isCurrentCaptureSession(pending.session)) {
+            call.resolve(JSObject().put("started", false).put("status", "stale_session"))
+            return
+        }
+        if (granted) {
+            launchMediaProjectionPrompt(call, pending.session)
+        } else {
+            emitSystemStatus("permission_denied", "RECORD_AUDIO denied", pending.session)
+            clearPendingCapture(pending.session, false)
+            stopCaptureInternal(pending.session)
+            call.resolve(
+                JSObject().put("started", false).put("status", "permission_denied")
+                    .put("sessionId", pending.session.sessionId)
+            )
+        }
     }
 
     @PluginMethod
     fun startSystemCapture(call: PluginCall) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            emitSystemStatus("restricted_browser", "AudioPlaybackCapture requires Android 10 (API 29+)")
             call.resolve(
-                JSObject()
-                    .put("started", false)
-                    .put("status", "restricted_browser")
-                    .put("reason", "Requires Android 10+")
+                JSObject().put("started", false).put("status", "restricted_browser")
+                    .put("reason", "AudioPlaybackCapture requires Android 10 (API 29+)")
             )
             return
         }
 
-        val hasRecordAudio = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (!hasRecordAudio) {
-            pendingCaptureCall = call
-            requestPermissionForAlias("audio", call, "audioPermissionCallback")
-            return
-        }
+        val session = beginCaptureSession(call)
+        emitSystemStatus("starting", "Waiting for capture consent", session)
 
-        launchMediaProjectionPrompt(call)
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchMediaProjectionPrompt(call, session)
+        } else {
+            requestPermissionForAlias("audio", call, "audioPermissionCallback")
+        }
     }
 
-    private fun launchMediaProjectionPrompt(call: PluginCall) {
+    private fun launchMediaProjectionPrompt(call: PluginCall, session: CaptureSession) {
+        if (!isCurrentCaptureSession(session)) {
+            call.resolve(JSObject().put("started", false).put("status", "stale_session"))
+            return
+        }
         try {
-            val mpManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-            if (mpManager == null) {
-                emitSystemStatus("error", "MediaProjectionManager unavailable")
+            val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
+                as? MediaProjectionManager
+            if (manager == null) {
+                emitSystemStatus("error", "MediaProjectionManager unavailable", session)
+                clearPendingCapture(session, false)
+                stopCaptureInternal(session)
                 call.resolve(JSObject().put("started", false).put("status", "error"))
                 return
             }
-            val intent = mpManager.createScreenCaptureIntent()
-            startActivityForResult(call, intent, "mediaProjectionResult")
+            startActivityForResult(
+                call,
+                manager.createScreenCaptureIntent(),
+                "mediaProjectionResult"
+            )
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start MediaProjection prompt: ${e.message}")
-            emitSystemStatus("error", e.message ?: "MediaProjection prompt failed")
+            Log.e(TAG, "Failed to start MediaProjection prompt: " + e.message, e)
+            emitSystemStatus("error", e.message ?: "MediaProjection prompt failed", session)
+            clearPendingCapture(session, false)
+            stopCaptureInternal(session)
             call.resolve(JSObject().put("started", false).put("status", "error"))
         }
     }
@@ -655,131 +854,176 @@ class AudioDspPlugin : Plugin() {
     @ActivityCallback
     private fun mediaProjectionResult(call: PluginCall?, result: ActivityResult) {
         if (call == null) return
+        val pending = synchronized(captureSessionLock) {
+            pendingCapture?.takeIf { it.call === call }
+        }
+        if (pending == null || !isCurrentCaptureSession(pending.session)) {
+            call.resolve(JSObject().put("started", false).put("status", "stale_session"))
+            return
+        }
+        val session = pending.session
         val resultCode = result.resultCode
         val data = result.data
-
         if (resultCode != Activity.RESULT_OK || data == null) {
-            emitSystemStatus("permission_denied", "User cancelled screen/audio capture")
+            emitSystemStatus("permission_denied", "User cancelled screen/audio capture", session)
+            clearPendingCapture(session, false)
+            stopCaptureInternal(session)
             call.resolve(JSObject().put("started", false).put("status", "permission_denied"))
             return
         }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            emitSystemStatus("restricted_browser", "Requires Android 10+")
+            emitSystemStatus("restricted_browser", "Requires Android 10+", session)
+            clearPendingCapture(session, false)
+            stopCaptureInternal(session)
             call.resolve(JSObject().put("started", false).put("status", "restricted_browser"))
             return
         }
 
-        stopCaptureInternal()
-
-        PlaybackCaptureService.onForegroundReady = {
-            startPlaybackAudioRecord(call, resultCode, data)
-        }
-
-        val serviceIntent = Intent(context, PlaybackCaptureService::class.java)
-        ContextCompat.startForegroundService(context, serviceIntent)
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun startPlaybackAudioRecord(call: PluginCall, resultCode: Int, data: Intent) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            call.resolve(JSObject().put("started", false).put("status", "restricted_browser"))
-            return
-        }
-
-        // Do not allow a second AudioRecord/MediaProjection pair to overlap an old one.
-        if (audioRecord != null || mediaProjection != null || captureThread != null) {
-            stopCaptureInternal()
+        synchronized(captureSessionLock) {
+            if (pendingCapture?.session == session) pendingCapture = null
         }
 
         try {
-            val mpManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val projection = mpManager.getMediaProjection(resultCode, data)
-            if (projection == null) {
-                emitSystemStatus("error", "Could not acquire MediaProjection")
-                call.resolve(JSObject().put("started", false).put("status", "error"))
+            PlaybackCaptureService.registerForegroundCallback(
+                session.sessionId,
+                session.generation
+            ) { callbackSessionId, callbackGeneration ->
+                if (callbackSessionId == session.sessionId &&
+                    callbackGeneration == session.generation &&
+                    isCurrentCaptureSession(session)
+                ) {
+                    startPlaybackAudioRecord(call, resultCode, data, session)
+                }
+            }
+            PlaybackCaptureService.startSession(
+                context,
+                session.sessionId,
+                session.generation
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to start capture foreground service: " + e.message, e)
+            emitSystemStatus("error", e.message ?: "Foreground service start failed", session)
+            stopCaptureInternal(session)
+            call.resolve(JSObject().put("started", false).put("status", "service_start_failed"))
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startPlaybackAudioRecord(
+        call: PluginCall,
+        resultCode: Int,
+        data: Intent,
+        session: CaptureSession
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            !isCurrentCaptureSession(session)
+        ) {
+            call.resolve(JSObject().put("started", false).put("status", "stale_session"))
+            return
+        }
+
+        var projection: MediaProjection? = null
+        var record: AudioRecord? = null
+        try {
+            val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
+                as MediaProjectionManager
+            projection = manager.getMediaProjection(resultCode, data)
+                ?: throw IllegalStateException("Could not acquire MediaProjection")
+
+            val acceptedProjection = synchronized(captureSessionLock) {
+                if (activeCaptureSessionId != session.sessionId ||
+                    activeCaptureGeneration != session.generation ||
+                    mediaProjection != null
+                ) false else {
+                    mediaProjection = projection
+                    true
+                }
+            }
+            if (!acceptedProjection) {
+                projection.stop()
+                call.resolve(JSObject().put("started", false).put("status", "stale_session"))
                 return
             }
 
-            projection.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() {
-                    stopCaptureInternal()
-                    emitSystemStatus("idle", "MediaProjection stopped")
-                }
-            }, null)
+            val currentProjection = projection
+            currentProjection.registerCallback(
+                object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        if (!isCaptureProjectionOwner(session, currentProjection)) return
+                        emitSystemStatus("idle", "MediaProjection stopped", session)
+                        stopCaptureInternal(
+                            session,
+                            expectedProjection = currentProjection,
+                            stopProjection = false
+                        )
+                    }
+                },
+                android.os.Handler(android.os.Looper.getMainLooper())
+            )
 
-            mediaProjection = projection
-
-            val config = AudioPlaybackCaptureConfiguration.Builder(projection)
+            val config = AudioPlaybackCaptureConfiguration.Builder(currentProjection)
                 .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                 .addMatchingUsage(AudioAttributes.USAGE_GAME)
                 .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
                 .build()
-
-            val audioFormat = AudioFormat.Builder()
+            val format = AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(CAPTURE_SAMPLE_RATE)
                 .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
                 .build()
-
-            val minBuf = AudioRecord.getMinBufferSize(
+            val minBuffer = AudioRecord.getMinBufferSize(
                 CAPTURE_SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT
             )
-            val bufferSizeBytes = maxOf(minBuf * 2, 4096)
-
-            val record = AudioRecord.Builder()
-                .setAudioFormat(audioFormat)
-                .setBufferSizeInBytes(bufferSizeBytes)
+            if (minBuffer <= 0) {
+                throw IllegalStateException("AudioRecord minimum buffer size invalid: " + minBuffer)
+            }
+            record = AudioRecord.Builder()
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(maxOf(minBuffer * 2, 4096))
                 .setAudioPlaybackCaptureConfig(config)
                 .build()
-
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                record.release()
-                stopCaptureInternal()
-                emitSystemStatus("blocked_by_app", "AudioRecord failed to initialize")
-                call.resolve(JSObject().put("started", false).put("status", "blocked_by_app"))
-                return
+            val currentRecord = record
+            if (currentRecord.state != AudioRecord.STATE_INITIALIZED) {
+                throw IllegalStateException("AudioRecord failed to initialize")
             }
 
-            audioRecord = record
-            isCapturingSystemAudio = true
-            record.startRecording()
-            emitSystemStatus("active", "AudioPlaybackCapture running")
+            // Start the local handle first; it is not published to shared state until
+            // the exact Session and Projection are revalidated under the lock.
+            currentRecord.startRecording()
+            if (currentRecord.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw IllegalStateException("AudioRecord did not enter RECORDSTATE_RECORDING")
+            }
 
-            call.resolve(JSObject().put("started", true).put("status", "active"))
-
-            captureThread = thread(start = true, name = "TkEqSystemCapture") {
+            val worker = Thread({
                 val readBuf = ByteArray(2048)
                 var zeroChunks = 0
                 var announcedBlocked = false
+                var readFailure: Int? = null
 
-                while (isCapturingSystemAudio) {
-                    val read = record.read(readBuf, 0, readBuf.size)
+                while (isCaptureOwner(session, currentProjection, currentRecord)) {
+                    val read = currentRecord.read(readBuf, 0, readBuf.size)
+                    if (!isCaptureOwner(session, currentProjection, currentRecord)) break
                     if (read < 0) {
-                        if (isCapturingSystemAudio) {
-                            Log.w(TAG, "AudioRecord read stopped with error=$read")
-                        }
+                        readFailure = read
                         break
                     }
                     if (read == 0) continue
 
                     var sumSq = 0.0
                     var nonZero = false
-                    var i = 0
-                    while (i + 1 < read) {
-                        val lo = readBuf[i].toInt() and 0xFF
-                        val hi = readBuf[i + 1].toInt()
+                    var offset = 0
+                    while (offset + 1 < read) {
+                        val lo = readBuf[offset].toInt() and 0xFF
+                        val hi = readBuf[offset + 1].toInt()
                         val sample = ((hi shl 8) or lo).toShort()
-                        if (abs(sample.toInt()) > 4) {
-                            nonZero = true
-                        }
-                        val norm = sample.toDouble() / 32768.0
-                        sumSq += norm * norm
-                        i += 2
+                        if (abs(sample.toInt()) > 4) nonZero = true
+                        val normalized = sample.toDouble() / 32768.0
+                        sumSq += normalized * normalized
+                        offset += 2
                     }
-
                     val rms = sqrt(sumSq / maxOf(1, read / 2))
                     val rmsDb = if (rms > 0.0001) 20.0 * log10(rms) else -60.0
 
@@ -787,32 +1031,172 @@ class AudioDspPlugin : Plugin() {
                         zeroChunks++
                         if (zeroChunks >= 120 && !announcedBlocked && isExternalMediaPlaying()) {
                             announcedBlocked = true
-                            emitSystemStatus("blocked_by_app", "Captured frames are silent while external app is playing")
+                            emitSystemStatus(
+                                "blocked_by_app",
+                                "Captured frames are silent while external app is playing",
+                                session
+                            )
                         }
                     } else {
                         zeroChunks = 0
                         if (announcedBlocked) {
                             announcedBlocked = false
-                            emitSystemStatus("active", "Audio frames resumed")
+                            emitSystemStatus("active", "Audio frames resumed", session)
                         }
                     }
 
-                    val b64 = Base64.encodeToString(readBuf, 0, read, Base64.NO_WRAP)
-                    val ev = JSObject().apply {
+                    if (!isCaptureOwner(session, currentProjection, currentRecord)) break
+                    val event = JSObject().apply {
+                        put("sessionId", session.sessionId)
+                        put("generation", session.generation)
                         put("sampleRate", CAPTURE_SAMPLE_RATE)
                         put("channels", 2)
-                        put("pcmBase64", b64)
+                        put("pcmBase64", Base64.encodeToString(readBuf, 0, read, Base64.NO_WRAP))
                         put("rmsDb", rmsDb)
                         put("allZero", !nonZero)
                     }
-                    notifyListeners("systemAudioPcm", ev)
+                    notifyListeners("systemAudioPcm", event)
+                }
+
+                if (readFailure != null && isCaptureOwner(session, currentProjection, currentRecord)) {
+                    emitSystemStatus("error", "AudioRecord read failed: " + readFailure, session)
+                    stopCaptureInternal(
+                        session,
+                        expectedProjection = currentProjection,
+                        stopProjection = true
+                    )
+                }
+            }, "TkEqSystemCapture-" + session.generation)
+
+            val installed = synchronized(captureSessionLock) {
+                if (activeCaptureSessionId != session.sessionId ||
+                    activeCaptureGeneration != session.generation ||
+                    mediaProjection !== currentProjection ||
+                    audioRecord != null ||
+                    captureThread != null
+                ) false else {
+                    audioRecord = currentRecord
+                    captureThread = worker
+                    isCapturingSystemAudio = true
+                    true
                 }
             }
+            if (!installed) {
+                try { currentRecord.stop() } catch (_: Exception) {}
+                currentRecord.release()
+                try { currentProjection.stop() } catch (_: Exception) {}
+                call.resolve(JSObject().put("started", false).put("status", "stale_session"))
+                return
+            }
+
+            emitSystemStatus("active", "AudioPlaybackCapture running", session)
+            try {
+                worker.start()
+            } catch (e: Exception) {
+                emitSystemStatus("error", e.message ?: "Capture worker failed to start", session)
+                stopCaptureInternal(session, currentProjection, true)
+                call.resolve(JSObject().put("started", false).put("status", "worker_start_failed"))
+                return
+            }
+            call.resolve(
+                JSObject().put("started", true).put("status", "active")
+                    .put("sessionId", session.sessionId)
+                    .put("generation", session.generation)
+            )
         } catch (e: Exception) {
-            Log.e(TAG, "AudioPlaybackCapture failed: ${e.message}", e)
-            stopCaptureInternal()
-            emitSystemStatus("error", e.message ?: "Capture exception")
-            call.resolve(JSObject().put("started", false).put("status", "error"))
+            Log.e(TAG, "AudioPlaybackCapture failed: " + e.message, e)
+            val localRecord = record
+            try { localRecord?.stop() } catch (_: Exception) {}
+            try { localRecord?.release() } catch (_: Exception) {}
+            val currentProjection = projection
+            if (currentProjection != null) {
+                emitSystemStatus("error", e.message ?: "AudioRecord start failed", session)
+                stopCaptureInternal(session, currentProjection, true)
+            } else {
+                emitSystemStatus("error", e.message ?: "Capture setup failed", session)
+                stopCaptureInternal(session)
+            }
+            call.resolve(
+                JSObject().put("started", false).put("status", "audio_record_start_failed")
+                    .put("reason", e.message ?: "AudioRecord start failed")
+                    .put("sessionId", session.sessionId)
+            )
+        }
+    }
+
+    private fun isCaptureProjectionOwner(
+        session: CaptureSession,
+        projection: MediaProjection
+    ): Boolean = synchronized(captureSessionLock) {
+        activeCaptureSessionId == session.sessionId &&
+            activeCaptureGeneration == session.generation &&
+            mediaProjection === projection
+    }
+
+    private fun isExternalMediaPlaying(): Boolean {
+        return try {
+            val manager = context.getSystemService(Context.MEDIA_SESSION_SERVICE)
+                as? MediaSessionManager
+            val component = ComponentName(
+                context,
+                "com.mixer360pro.audio.NotificationMediaService"
+            )
+            val controllers = manager?.getActiveSessions(component) ?: emptyList()
+            controllers.any {
+                it.packageName != context.packageName &&
+                    it.playbackState?.state == PlaybackState.STATE_PLAYING
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @PluginMethod
+    fun stopSystemCapture(call: PluginCall) {
+        val session = synchronized(captureSessionLock) {
+            val id = activeCaptureSessionId
+            if (id == null) null else CaptureSession(id, activeCaptureGeneration)
+        }
+        if (session != null) {
+            emitSystemStatus("idle", "Stopped by user", session)
+            clearPendingCapture(session, true)
+            stopCaptureInternal(session)
+        }
+        call.resolve(JSObject().put("stopped", true))
+    }
+
+    @PluginMethod
+    fun getSystemCaptureStatus(call: PluginCall) {
+        call.resolve(
+            JSObject()
+                .put("status", captureStatus)
+                .put("active", isCapturingSystemAudio && captureStatus == "active")
+                .put("sessionId", activeCaptureSessionId)
+                .put("generation", activeCaptureGeneration)
+        )
+    }
+
+    @PluginMethod
+    fun resumeSystemCaptureIfAuthorized(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            call.resolve(JSObject().put("resumed", false).put("requiresPrompt", false).put("status", "idle"))
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            call.resolve(JSObject().put("resumed", false).put("requiresPrompt", true).put("status", "idle"))
+            return
+        }
+        val active = synchronized(captureSessionLock) {
+            isCapturingSystemAudio && audioRecord != null && mediaProjection != null
+        }
+        if (active) {
+            call.resolve(JSObject().put("resumed", true).put("requiresPrompt", false).put("status", "active"))
+        } else {
+            call.resolve(JSObject().put("resumed", false).put("requiresPrompt", true).put("status", "idle"))
         }
     }
 
@@ -1030,63 +1414,6 @@ class AudioDspPlugin : Plugin() {
         }
     }
 
-    @Synchronized
-    private fun stopCaptureInternal() {
-        // MediaProjection.stop() can invoke its onStop callback synchronously.
-        // Guard re-entry so cleanup remains idempotent.
-        if (captureStopInProgress) return
-        captureStopInProgress = true
-        try {
-            isCapturingSystemAudio = false
-
-            // Stop AudioRecord first to unblock a thread currently waiting in read().
-            val recordToRelease = audioRecord
-            audioRecord = null
-            try {
-                recordToRelease?.stop()
-            } catch (_: Exception) {
-                // AudioRecord may already be stopped or uninitialized.
-            }
-
-            val workerToJoin = captureThread
-            captureThread = null
-            try {
-                if (workerToJoin != null && workerToJoin !== Thread.currentThread()) {
-                    workerToJoin.join(1000)
-                    if (workerToJoin.isAlive) {
-                        Log.w(TAG, "Audio capture thread did not exit within 1000ms")
-                    }
-                }
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            } catch (_: Exception) {
-                // Continue releasing native resources even if join fails.
-            }
-
-            try {
-                recordToRelease?.release()
-            } catch (_: Exception) {
-                // Continue cleanup of projection/service.
-            }
-
-            val projectionToStop = mediaProjection
-            mediaProjection = null
-            try {
-                projectionToStop?.stop()
-            } catch (_: Exception) {
-                // Projection may already have been revoked by Android.
-            }
-
-            try {
-                context.stopService(Intent(context, PlaybackCaptureService::class.java))
-            } catch (_: Exception) {
-                // Service may already be stopped.
-            }
-        } finally {
-            captureStopInProgress = false
-        }
-    }
-
     @PluginMethod
     fun requestNotificationListener(call: PluginCall) {
         try {
@@ -1166,8 +1493,16 @@ class AudioDspPlugin : Plugin() {
     }
 
     override fun handleOnDestroy() {
+        val active = synchronized(captureSessionLock) {
+            val id = activeCaptureSessionId
+            if (id == null) null else CaptureSession(id, activeCaptureGeneration)
+        }
+        if (active != null) {
+            emitSystemStatus("idle", "Plugin destroyed", active)
+            clearPendingCapture(active, true)
+            stopCaptureInternal(active)
+        }
         super.handleOnDestroy()
-        stopCaptureInternal()
         try {
             equalizer?.release()
             bassBoost?.release()
