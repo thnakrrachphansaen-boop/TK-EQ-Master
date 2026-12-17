@@ -1311,8 +1311,10 @@ export default function App() {
       if (!result.configured) {
         setMbcProcessorMode('APP_DSP');
         engine.setMbcProcessorMode('APP_DSP');
-        engine.setMbcEnabled(mbcEnabled);
-        showAppToast('Native MBC ใช้งานไม่ได้บนอุปกรณ์นี้ — กลับไปใช้ App DSP LR4');
+        const fallbackEnabled = mbcEnabled && crossoverValidation?.passed === true;
+        setMbcEnabled(fallbackEnabled);
+        engine.setMbcEnabled(fallbackEnabled);
+        showAppToast('Native MBC ใช้งานไม่ได้บนอุปกรณ์นี้ — กลับไปใช้ App DSP LR4 หลังตรวจ Crossover ผ่าน');
         return;
       }
     } else {
