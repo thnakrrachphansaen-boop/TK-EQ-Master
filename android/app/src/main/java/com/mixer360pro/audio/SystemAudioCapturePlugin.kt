@@ -61,6 +61,14 @@ class SystemAudioCapturePlugin : Plugin() {
     private var projection: MediaProjection? = null
     private var recorder: AudioRecord? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val captureSessionLock = Any()
+    private var captureSessionId: String? = null
+    private var captureSessionGeneration: Long = 0L
+
+    private fun isCurrentCaptureSession(sessionId: String, generation: Long): Boolean =
+        synchronized(captureSessionLock) {
+            captureSessionId == sessionId && captureSessionGeneration == generation
+        }
 
     @PluginMethod
     fun isSupported(call: PluginCall) {
@@ -225,17 +233,38 @@ class SystemAudioCapturePlugin : Plugin() {
 
         stopCapture("restarting")
 
-        // Android 14+ requires an active ForegroundService of type mediaProjection before calling getMediaProjection()
-        PlaybackCaptureService.onForegroundReady = {
-            startPlaybackCapture(call, resultCode, data)
+        // Use the shared Session-aware foreground service API.
+        val sessionId = java.util.UUID.randomUUID().toString()
+        val generation = System.nanoTime().coerceAtLeast(1L)
+        synchronized(captureSessionLock) {
+            captureSessionId = sessionId
+            captureSessionGeneration = generation
         }
-        val serviceIntent = Intent(context, PlaybackCaptureService::class.java)
-        ContextCompat.startForegroundService(context, serviceIntent)
+        PlaybackCaptureService.registerForegroundCallback(
+            sessionId,
+            generation
+        ) { callbackSessionId, callbackGeneration ->
+            if (callbackSessionId == sessionId &&
+                callbackGeneration == generation &&
+                isCurrentCaptureSession(sessionId, generation)
+            ) {
+                startPlaybackCapture(call, resultCode, data, sessionId, generation)
+            }
+        }
+        PlaybackCaptureService.startSession(context, sessionId, generation)
     }
 
     @SuppressLint("MissingPermission")
-    private fun startPlaybackCapture(call: PluginCall, resultCode: Int, data: Intent) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+    private fun startPlaybackCapture(
+        call: PluginCall,
+        resultCode: Int,
+        data: Intent,
+        sessionId: String,
+        generation: Long
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            !isCurrentCaptureSession(sessionId, generation)
+        ) {
             call.resolve(
                 JSObject()
                     .put("started", false)
@@ -251,12 +280,28 @@ class SystemAudioCapturePlugin : Plugin() {
             val mediaProjection = manager.getMediaProjection(resultCode, data)
                 ?: throw IllegalStateException("Android did not provide a MediaProjection session")
 
+            val projectionAccepted = synchronized(captureSessionLock) {
+                if (captureSessionId != sessionId ||
+                    captureSessionGeneration != generation
+                ) false else {
+                    projection = mediaProjection
+                    true
+                }
+            }
+            if (!projectionAccepted) {
+                mediaProjection.stop()
+                call.resolve(JSObject().put("started", false).put("status", "stale_session"))
+                return
+            }
             mediaProjection.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
-                    stopCapture("projection_stopped")
+                    if (isCurrentCaptureSession(sessionId, generation) &&
+                        projection === mediaProjection
+                    ) {
+                        stopCapture("projection_stopped", sessionId, generation)
+                    }
                 }
             }, mainHandler)
-            projection = mediaProjection
 
             val config = AudioPlaybackCaptureConfiguration.Builder(mediaProjection)
                 .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
@@ -291,15 +336,39 @@ class SystemAudioCapturePlugin : Plugin() {
                 throw IllegalStateException("Android could not initialize AudioRecord playback capture")
             }
 
-            recorder = audioRecord
+            val recorderAccepted = synchronized(captureSessionLock) {
+                if (captureSessionId != sessionId ||
+                    captureSessionGeneration != generation ||
+                    projection == null
+                ) false else {
+                    recorder = audioRecord
+                    true
+                }
+            }
+            if (!recorderAccepted) {
+                audioRecord.release()
+                mediaProjection.stop()
+                call.resolve(JSObject().put("started", false).put("status", "stale_session"))
+                return
+            }
             audioRecord.startRecording()
             if (audioRecord.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                 throw IllegalStateException("AudioRecord failed to enter recording state")
             }
 
-            running = true
+            synchronized(captureSessionLock) {
+                if (captureSessionId != sessionId ||
+                    captureSessionGeneration != generation
+                ) {
+                    audioRecord.release()
+                    mediaProjection.stop()
+                    call.resolve(JSObject().put("started", false).put("status", "stale_session"))
+                    return
+                }
+                running = true
+            }
             emitState("waiting_for_audio", "Capture active; waiting for media playback frames.")
-            startReadLoop(audioRecord)
+            startReadLoop(audioRecord, sessionId, generation)
 
             call.resolve(
                 JSObject()
@@ -311,7 +380,7 @@ class SystemAudioCapturePlugin : Plugin() {
             )
         } catch (e: Exception) {
             Log.e(TAG, "System playback capture failed to start", e)
-            stopCapture("start_failed")
+            stopCapture("start_failed", sessionId, generation)
             call.resolve(
                 JSObject()
                     .put("started", false)
@@ -323,14 +392,19 @@ class SystemAudioCapturePlugin : Plugin() {
         }
     }
 
-    private fun startReadLoop(audioRecord: AudioRecord) {
-        captureThread = thread(start = true, name = "TKSystemAudioCapture") {
+    private fun startReadLoop(audioRecord: AudioRecord, sessionId: String, generation: Long) {
+        captureThread = thread(start = true, name = "TKSystemAudioCapture-" + generation) {
             val bytes = ByteArray(FRAMES_PER_CHUNK * 4)
             var zeroChunks = 0
             var announcedBlocked = false
             var announcedActive = false
 
-            while (running && !Thread.currentThread().isInterrupted) {
+            while (running &&
+                !Thread.currentThread().isInterrupted &&
+                isCurrentCaptureSession(sessionId, generation) &&
+                projection != null &&
+                recorder === audioRecord
+            ) {
                 val count = try {
                     audioRecord.read(bytes, 0, bytes.size, AudioRecord.READ_BLOCKING)
                 } catch (e: Exception) {
@@ -338,6 +412,7 @@ class SystemAudioCapturePlugin : Plugin() {
                     -1
                 }
 
+                if (!isCurrentCaptureSession(sessionId, generation) || recorder !== audioRecord) break
                 if (count > 0) {
                     val usable = count - (count % 4)
                     if (usable > 0) {
@@ -377,6 +452,8 @@ class SystemAudioCapturePlugin : Plugin() {
 
                         val b64 = Base64.encodeToString(bytes, 0, usable, Base64.NO_WRAP)
                         val payload = JSObject()
+                            .put("sessionId", sessionId)
+                            .put("generation", generation)
                             .put("pcm16", b64)
                             .put("pcmBase64", b64)
                             .put("sampleRate", SAMPLE_RATE)
@@ -393,8 +470,8 @@ class SystemAudioCapturePlugin : Plugin() {
                 }
             }
 
-            if (running) {
-                stopCapture("capture_ended")
+            if (running && isCurrentCaptureSession(sessionId, generation)) {
+                stopCapture("capture_ended", sessionId, generation)
             }
         }
     }
@@ -456,30 +533,44 @@ class SystemAudioCapturePlugin : Plugin() {
         notifyListeners("systemAudioState", ev)
     }
 
-    private fun stopCapture(reason: String) {
-        running = false
-        try {
-            captureThread?.join(150)
-        } catch (_: Exception) {
+    private fun stopCapture(
+        reason: String,
+        expectedSessionId: String? = null,
+        expectedGeneration: Long? = null
+    ) {
+        val detached = synchronized(captureSessionLock) {
+            val currentId = captureSessionId
+            val currentGeneration = captureSessionGeneration
+            if (expectedSessionId != null &&
+                (currentId != expectedSessionId || currentGeneration != expectedGeneration)
+            ) return
+            val resources = Triple(captureThread, recorder, projection)
+            captureThread = null
+            recorder = null
+            projection = null
+            captureSessionId = null
+            captureSessionGeneration = 0L
+            running = false
+            resources to (currentId to currentGeneration)
         }
-        captureThread = null
 
-        val currentRecorder = recorder
-        recorder = null
+        val worker = detached.first.first
+        val currentRecorder = detached.first.second
+        val currentProjection = detached.first.third
+        try {
+            if (worker != null && worker !== Thread.currentThread()) worker.join(150)
+        } catch (_: Exception) {}
         try { currentRecorder?.stop() } catch (_: Exception) {}
         try { currentRecorder?.release() } catch (_: Exception) {}
-
-        val currentProjection = projection
-        projection = null
         try { currentProjection?.stop() } catch (_: Exception) {}
 
-        try {
-            context.stopService(Intent(context, PlaybackCaptureService::class.java))
-        } catch (_: Exception) {}
-
-        if (reason != "restarting") {
-            emitState(reason)
+        val oldSessionId = detached.second.first
+        val oldGeneration = detached.second.second
+        if (oldSessionId != null) {
+            PlaybackCaptureService.stopSession(context, oldSessionId, oldGeneration)
         }
+
+        if (reason != "restarting") emitState(reason)
     }
 
     override fun handleOnDestroy() {
