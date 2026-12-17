@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bluetooth, CircleHelp, LockKeyhole, RefreshCw, Router, ShieldCheck, Usb, X } from 'lucide-react';
 import { AudioHealthDiagnostics, AudioSourceKind, AbCompareMode } from '../../types/dsp';
 import { AudioDspPlugin, AudioRoutingStatus } from '../../plugins/audioDsp';
-import { SystemAudioCapture } from '../../plugins/SystemAudioCapture';
 import { AudioDspEngine } from '../../services/audioDspEngine';
 import { LineInPanel } from '../common/LineInPanel';
 import { getTranslation } from '../../i18n/translations';
@@ -110,27 +109,22 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
   const [systemCaptureStatus, setSystemCaptureStatus] = useState<SystemCaptureStatus>('idle');
 
   const stopSystemCapture = useCallback(async () => {
-    try { await SystemAudioCapture.stopSystemAudioCapture(); } catch { /* capture may already be stopped */ }
-    engine.stopSystemAudio();
+    await engine.stopSystemCapture();
     setSystemCaptureStatus('idle');
   }, [engine]);
 
   useEffect(() => {
     let disposed = false;
     const handles: Array<{ remove: () => Promise<void> }> = [];
-    void SystemAudioCapture.addCaptureListener('systemAudioState', (event) => {
+    void AudioDspPlugin.addListener('systemAudioStatus', (event) => {
       if (disposed) return;
-      if (event.status === 'active' || event.state === 'active') {
+      if (event.status === 'active') {
         setSystemCaptureStatus('capturing');
-      } else if (event.state === 'waiting_for_audio') {
-        setSystemCaptureStatus('waiting');
-      } else if (
-        event.state === 'stopped_by_user' ||
-        event.state === 'projection_stopped' ||
-        event.state === 'plugin_destroyed' ||
-        event.state === 'read_error' ||
-        event.state === 'start_failed'
-      ) {
+      } else if (event.status === 'blocked_by_app' || event.status === 'error') {
+        setSystemCaptureStatus('error');
+      } else if (event.status === 'permission_denied') {
+        setSystemCaptureStatus('error');
+      } else if (event.status === 'idle') {
         setSystemCaptureStatus('idle');
       }
     }).then((handle) => { if (disposed) void handle.remove(); else handles.push(handle); }).catch(() => {});
