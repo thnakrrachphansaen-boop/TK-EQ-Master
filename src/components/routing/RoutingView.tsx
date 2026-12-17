@@ -16,6 +16,7 @@ interface RoutingViewProps {
   masterDspOn: boolean;
   abCompareMode: AbCompareMode;
   isLineInActive: boolean;
+  sourceApp?: string;
   engine: AudioDspEngine;
   isAudioPlaying: boolean;
   onTogglePlayDemo: () => void;
@@ -107,7 +108,7 @@ const emptyStatus: AudioRoutingStatus = {
   outputRoute: 'Browser-managed audio output (exact route unavailable)', native: false
 };
 
-export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics, masterDspOn, abCompareMode, isLineInActive, engine, isAudioPlaying, onTogglePlayDemo, onUploadAudioFile, onShowToast }) => {
+export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics, masterDspOn, abCompareMode, isLineInActive, sourceApp, engine, isAudioPlaying, onTogglePlayDemo, onUploadAudioFile, onShowToast }) => {
   const c = copy[language] || copy.th;
   const t = getTranslation(language);
   const [deviceStatus, setDeviceStatus] = useState<AudioRoutingStatus>(emptyStatus);
@@ -230,6 +231,7 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
             <div className="text-[9px] uppercase tracking-widest text-cyan-400 mb-1">{c.input}</div>
             <div className="text-xs font-semibold break-words">{sourceLabel}</div>
             <div className="text-[9px] text-slate-500 mt-2">{isNativeSystemCapturing ? c.systemCapturing : systemCaptureStatus === 'waiting' ? c.systemWaiting : isLineInActive ? c.inputDetected : diagnostics.activeSource.toUpperCase()}</div>
+            <div className="text-[9px] text-cyan-300/80 mt-1 truncate" title={sourceApp || 'No active media session'}>MEDIA SESSION · {sourceApp || 'No active media session'}</div>
           </div>
           <div className="rounded-lg border border-amber-900/70 bg-amber-950/20 p-3 min-w-0">
             <div className="text-[9px] uppercase tracking-widest text-amber-400 mb-1">{c.dsp}</div>
