@@ -86,6 +86,8 @@ class AudioDspPlugin : Plugin() {
     @Volatile
     private var isCapturingSystemAudio = false
     @Volatile
+    private var captureStopInProgress = false
+    @Volatile
     private var captureStatus: String = "idle"
     private var captureThread: Thread? = null
     private var pendingCaptureCall: PluginCall? = null
@@ -639,6 +641,11 @@ class AudioDspPlugin : Plugin() {
             return
         }
 
+        // Do not allow a second AudioRecord/MediaProjection pair to overlap an old one.
+        if (audioRecord != null || mediaProjection != null || captureThread != null) {
+            stopCaptureInternal()
+        }
+
         try {
             val mpManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val projection = mpManager.getMediaProjection(resultCode, data)
@@ -704,7 +711,13 @@ class AudioDspPlugin : Plugin() {
 
                 while (isCapturingSystemAudio) {
                     val read = record.read(readBuf, 0, readBuf.size)
-                    if (read <= 0) continue
+                    if (read < 0) {
+                        if (isCapturingSystemAudio) {
+                            Log.w(TAG, "AudioRecord read stopped with error=$read")
+                        }
+                        break
+                    }
+                    if (read == 0) continue
 
                     var sumSq = 0.0
                     var nonZero = false
@@ -971,33 +984,60 @@ class AudioDspPlugin : Plugin() {
         }
     }
 
+    @Synchronized
     private fun stopCaptureInternal() {
-        isCapturingSystemAudio = false
+        // MediaProjection.stop() can invoke its onStop callback synchronously.
+        // Guard re-entry so cleanup remains idempotent.
+        if (captureStopInProgress) return
+        captureStopInProgress = true
         try {
-            captureThread?.join(150)
-        } catch (_: Exception) {
-        }
-        captureThread = null
+            isCapturingSystemAudio = false
 
-        try {
-            audioRecord?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            audioRecord?.release()
-        } catch (_: Exception) {
-        }
-        audioRecord = null
+            // Stop AudioRecord first to unblock a thread currently waiting in read().
+            val recordToRelease = audioRecord
+            audioRecord = null
+            try {
+                recordToRelease?.stop()
+            } catch (_: Exception) {
+                // AudioRecord may already be stopped or uninitialized.
+            }
 
-        try {
-            mediaProjection?.stop()
-        } catch (_: Exception) {
-        }
-        mediaProjection = null
+            val workerToJoin = captureThread
+            captureThread = null
+            try {
+                if (workerToJoin != null && workerToJoin !== Thread.currentThread()) {
+                    workerToJoin.join(1000)
+                    if (workerToJoin.isAlive) {
+                        Log.w(TAG, "Audio capture thread did not exit within 1000ms")
+                    }
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } catch (_: Exception) {
+                // Continue releasing native resources even if join fails.
+            }
 
-        try {
-            context.stopService(Intent(context, PlaybackCaptureService::class.java))
-        } catch (_: Exception) {
+            try {
+                recordToRelease?.release()
+            } catch (_: Exception) {
+                // Continue cleanup of projection/service.
+            }
+
+            val projectionToStop = mediaProjection
+            mediaProjection = null
+            try {
+                projectionToStop?.stop()
+            } catch (_: Exception) {
+                // Projection may already have been revoked by Android.
+            }
+
+            try {
+                context.stopService(Intent(context, PlaybackCaptureService::class.java))
+            } catch (_: Exception) {
+                // Service may already be stopped.
+            }
+        } finally {
+            captureStopInProgress = false
         }
     }
 
