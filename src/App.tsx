@@ -319,6 +319,7 @@ export default function App() {
         eq35: 100,
         eq45: 100,
         eq60: 100,
+        eq100: 100,
         param: 100,
         xover: 100
       }
@@ -1967,6 +1968,7 @@ export default function App() {
       channelId === 'eq35' ||
       channelId === 'eq45' ||
       channelId === 'eq60' ||
+      channelId === 'eq100' ||
       channelId === 'param' ||
       channelId === 'xover'
     ) {
@@ -2337,6 +2339,10 @@ export default function App() {
             limiterEnabled={limiterEnabled}
             autoMakeupEnabled={autoMakeupEnabled}
             headroomMode={headroomMode}
+            threshold={compThreshold}
+            ratio={compRatio}
+            knee={compKnee}
+            attack={compAttackMs}
             onToggleMbc={handleToggleMbc}
             onToggleLimiter={handleToggleLimiter}
             onToggleAutoMakeup={handleToggleAutoMakeup}
