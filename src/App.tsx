@@ -564,17 +564,47 @@ export default function App() {
 
   // Now Playing metadata
   const [nowPlaying, setNowPlaying] = useState<NowPlayingTrack>({
-    title: 'Studio Sub-Bass Master Track',
-    artist: 'TK EQ Master Audio Engine',
-    album: 'Reference Console Vol. 1',
-    sourceApp: 'TK EQ Master Native DSP',
-    duration: 180,
-    currentTime: 45,
-    isPlaying: true,
+    title: '',
+    artist: '',
+    album: '',
+    sourceApp: 'No active media session',
+    duration: 0,
+    currentTime: 0,
+    isPlaying: false,
     sampleRate: 48000,
     bitDepth: 24,
     channels: 2
   });
+
+  // Keep the source-app card synchronized with Android MediaSessionManager.
+  // Missing notification-listener access is reported as unavailable, never as fake playback.
+  useEffect(() => {
+    let disposed = false;
+    const refreshNowPlaying = async () => {
+      if (!Capacitor.isNativePlatform()) return;
+      try {
+        const meta = await AudioDspPlugin.getNowPlayingMetadata();
+        if (disposed) return;
+        setNowPlaying((prev) => ({
+          ...prev,
+          title: meta.title,
+          artist: meta.artist,
+          album: meta.album,
+          sourceApp: meta.sourceApp,
+          isPlaying: meta.isPlaying
+        }));
+      } catch {
+        if (disposed) return;
+        setNowPlaying((prev) => ({ ...prev, sourceApp: 'Media session access unavailable', isPlaying: false }));
+      }
+    };
+    void refreshNowPlaying();
+    const timer = window.setInterval(() => { void refreshNowPlaying(); }, 3000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   // Mobile portrait orientation detector
   const [isPortrait, setIsPortrait] = useState<boolean>(false);
@@ -2424,6 +2454,7 @@ export default function App() {
             masterDspOn={masterDspOn}
             abCompareMode={abCompareMode}
             isLineInActive={isLineInActive}
+            sourceApp={nowPlaying.sourceApp}
             engine={engine}
             isAudioPlaying={isAudioPlaying}
             onTogglePlayDemo={handleTogglePlayDemo}
