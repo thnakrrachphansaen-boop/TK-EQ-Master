@@ -163,7 +163,7 @@ class AudioDspPlugin : Plugin() {
             bassBoost?.enabled = false
             // Stereo width, compression and limiting are owned by AudioDspEngine.
             virtualizer?.enabled = false
-            dynamicsProcessing?.enabled = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { dynamicsProcessing?.enabled = false }
 
             val ret = JSObject().apply {
                 put("success", true)
@@ -319,7 +319,7 @@ class AudioDspPlugin : Plugin() {
         // Do not enable Android session-0 DynamicsProcessing here: it is not a
         // reliable system-wide insert and can double-process the monitor signal.
         try {
-            dynamicsProcessing?.enabled = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { dynamicsProcessing?.enabled = false }
         } catch (e: Exception) {
             Log.w(TAG, "Unable to keep native DynamicsProcessing disabled: ${e.message}")
         }
@@ -337,7 +337,7 @@ class AudioDspPlugin : Plugin() {
         // The real limiter is the Web Audio DynamicsCompressorNode in the
         // processed-monitor graph. Keep the native session-0 limiter out of path.
         try {
-            dynamicsProcessing?.enabled = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { dynamicsProcessing?.enabled = false }
         } catch (e: Exception) {
             Log.w(TAG, "Unable to keep native limiter disabled: ${e.message}")
         }
