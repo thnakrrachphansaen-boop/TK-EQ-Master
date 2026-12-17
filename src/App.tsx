@@ -706,6 +706,8 @@ export default function App() {
 
   // One-time startup hydration of AudioDspEngine & Native Android Capacitor Plugin from restored state
   useEffect(() => {
+    const startupMbcEnabled = mbcEnabled && mbcProcessorMode === 'NATIVE_SESSION_0';
+    if (mbcEnabled && mbcProcessorMode === 'APP_DSP') setMbcEnabled(false);
     engine.hydrateFullState({
       masterDspOn,
       abCompareMode,
@@ -714,7 +716,7 @@ export default function App() {
       lVol,
       rVol,
       paramPoints,
-      mbcEnabled,
+      mbcEnabled: startupMbcEnabled,
       mbcBands,
       mbcProcessorMode,
       limiterEnabled,
@@ -1230,6 +1232,10 @@ export default function App() {
   // Compressor & Dynamics
   const handleToggleMbc = () => {
     const nextVal = !mbcEnabled;
+    if (nextVal && mbcProcessorMode === 'APP_DSP' && !crossoverValidation?.passed) {
+      showAppToast('ต้อง Run LR4 Crossover / Phase offline check ให้ผ่านก่อนเปิด MBC');
+      return;
+    }
     setMbcEnabled(nextVal);
     engine.setMbcEnabled(nextVal);
     void AudioDspPlugin.setNativeMbc({
@@ -1255,6 +1261,14 @@ export default function App() {
     }
     setMbcBands(next);
     engine.setMbcBands(next);
+    if (typeof patch.cutoffHz === 'number') {
+      setCrossoverValidation(null);
+      if (mbcProcessorMode === 'APP_DSP' && mbcEnabled) {
+        setMbcEnabled(false);
+        engine.setMbcEnabled(false);
+        showAppToast('เปลี่ยน Crossover แล้ว: ปิด MBC จนกว่าจะตรวจ LR4 ใหม่');
+      }
+    }
     if (mbcProcessorMode === 'NATIVE_SESSION_0') {
       void AudioDspPlugin.setNativeMbc({ enabled: mbcEnabled, bands: next })
         .then((result) => setNativeMbcStatus(result.note || result.mode));
@@ -1276,6 +1290,11 @@ export default function App() {
     } else {
       const result = await AudioDspPlugin.setNativeMbc({ enabled: false, bands: mbcBands });
       setNativeMbcStatus(result.note || result.mode);
+      if (mbcEnabled && !crossoverValidation?.passed) {
+        setMbcEnabled(false);
+        engine.setMbcEnabled(false);
+        showAppToast('App DSP MBC ถูกปิดไว้จนกว่าจะตรวจ LR4 Crossover ผ่าน');
+      }
     }
     setMbcProcessorMode(mode);
     engine.setMbcProcessorMode(mode);
@@ -1565,10 +1584,17 @@ export default function App() {
           attackMs: preset.dynamics.attackMs,
           releaseMs: preset.dynamics.releaseMs ?? 250
         }));
+    const crossoverChanged = nextMbcBands.some((band, index) => band.cutoffHz !== mbcBands[index]?.cutoffHz);
+    if (crossoverChanged) setCrossoverValidation(null);
+    const applyMbcEnabled = preset.dynamics.mbcEnabled &&
+      (mbcProcessorMode === 'NATIVE_SESSION_0' || (!crossoverChanged && crossoverValidation?.passed === true));
     setMbcBands(nextMbcBands);
     engine.setMbcBands(nextMbcBands);
-    setMbcEnabled(preset.dynamics.mbcEnabled);
-    engine.setMbcEnabled(preset.dynamics.mbcEnabled);
+    setMbcEnabled(applyMbcEnabled);
+    engine.setMbcEnabled(applyMbcEnabled);
+    if (preset.dynamics.mbcEnabled && !applyMbcEnabled) {
+      showAppToast('Preset โหลดค่า MBC แล้ว แต่ต้อง Run LR4 Crossover check ก่อนเปิด App DSP MBC');
+    }
     if (mbcProcessorMode === 'NATIVE_SESSION_0') {
       void AudioDspPlugin.setNativeMbc({
         enabled: preset.dynamics.mbcEnabled,
@@ -1628,7 +1654,7 @@ export default function App() {
         rVol,
         linkLR: preset.linkLR,
         paramPoints: nextParamPoints,
-        mbcEnabled: preset.dynamics.mbcEnabled,
+        mbcEnabled: applyMbcEnabled,
         mbcBands: nextMbcBands,
         limiterEnabled: preset.mixer.limiterEnabled,
         crossoverFreq,
