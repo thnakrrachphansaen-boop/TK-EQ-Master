@@ -304,7 +304,9 @@ export default function App() {
   );
 
   // Dynamics, Filter & Mixer Level settings
-  const [mbcEnabled, setMbcEnabled] = useState<boolean>(() => savedInit.mbcEnabled ?? false);
+  const [mbcEnabled, setMbcEnabled] = useState<boolean>(() =>
+    (savedInit.mbcEnabled ?? false) && savedInit.mbcProcessorMode === 'NATIVE_SESSION_0'
+  );
   const [limiterEnabled, setLimiterEnabled] = useState<boolean>(() => savedInit.limiterEnabled ?? true);
   const [autoMakeupEnabled, setAutoMakeupEnabled] = useState<boolean>(() => savedInit.autoMakeupEnabled ?? true);
   const [headroomMode, setHeadroomMode] = useState<boolean>(() => savedInit.headroomMode ?? false);
