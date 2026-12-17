@@ -2729,6 +2729,7 @@ export class AudioDspEngine {
     }
 
     this.systemCaptureStatus = 'starting';
+    this.setSystemCaptureMode(this.systemCaptureMode);
     this.notifyStateChange();
 
     try {
