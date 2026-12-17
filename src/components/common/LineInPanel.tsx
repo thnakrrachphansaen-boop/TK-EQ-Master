@@ -64,6 +64,7 @@ export const LineInPanel: React.FC<LineInPanelProps> = ({
   const [trimDb, setTrimDb] = useState<number>(savedPrefs.trimDb);
   const [monoSum, setMonoSum] = useState<boolean>(savedPrefs.monoSum);
   const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [systemCaptureMode, setSystemCaptureMode] = useState<'analysis' | 'monitor'>(() => engine.getSystemCaptureMode());
   const [selectedModeIntent, setSelectedModeIntent] = useState<SourceModeTab>(() =>
     isLineInActive
       ? 'line_in'
@@ -133,6 +134,7 @@ export const LineInPanel: React.FC<LineInPanelProps> = ({
   const handleStartSystemCapture = async () => {
     setSelectedModeIntent('system_capture');
     setIsMuted(false);
+    engine.setSystemCaptureMode(systemCaptureMode);
     const ok = await engine.startSystemCapture(trimDb, monoSum, false);
     if (ok) {
       onShowToast(t.lineIn.systemBadge);
@@ -155,6 +157,11 @@ export const LineInPanel: React.FC<LineInPanelProps> = ({
       await onStopSystemAudio();
     }
     setSelectedModeIntent('internal');
+  };
+
+  const handleSystemCaptureModeChange = (mode: 'analysis' | 'monitor') => {
+    setSystemCaptureMode(mode);
+    engine.setSystemCaptureMode(mode);
   };
 
   const handleOutputDeviceChange = async (deviceId: string) => {
@@ -349,6 +356,38 @@ export const LineInPanel: React.FC<LineInPanelProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {effectiveMode === 'system_capture' && (
+        <section className="rounded-lg border border-cyan-900/70 bg-[#0B1720] p-2.5 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[9px] font-mono-console font-bold tracking-wider text-cyan-300">EXTERNAL AUDIO PROCESSING MODE</span>
+            <span className="text-[9px] text-slate-500">ONE CAPTURE → ONE DSP ENGINE</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              aria-pressed={systemCaptureMode === 'analysis'}
+              onClick={() => handleSystemCaptureModeChange('analysis')}
+              className={`rounded border px-3 py-2 text-[10px] font-bold transition-colors ${systemCaptureMode === 'analysis' ? 'bg-emerald-950/70 border-emerald-500 text-emerald-200' : 'bg-[#151B25] border-[#30394A] text-slate-400'}`}
+            >
+              ANALYSIS / วิเคราะห์
+            </button>
+            <button
+              type="button"
+              aria-pressed={systemCaptureMode === 'monitor'}
+              onClick={() => handleSystemCaptureModeChange('monitor')}
+              className={`rounded border px-3 py-2 text-[10px] font-bold transition-colors ${systemCaptureMode === 'monitor' ? 'bg-cyan-950/70 border-cyan-400 text-cyan-100' : 'bg-[#151B25] border-[#30394A] text-slate-400'}`}
+            >
+              PROCESSED MONITOR / ฟังผ่าน DSP
+            </button>
+          </div>
+          <p className="text-[9px] leading-relaxed text-slate-400">
+            {systemCaptureMode === 'analysis'
+              ? 'Analysis: เสียงที่จับได้จะผ่าน DSP และมิเตอร์ แต่ปิดเสียงออกจาก TK EQ เพื่อไม่ให้เกิดเสียงซ้อน (เสียง YouTube ต้นฉบับยังเล่นตามปกติ)'
+              : 'Monitor: เปิดเสียงที่ผ่าน DSP ออกลำโพงแล้ว โปรดลดหรือปิดเสียง YouTube ต้นฉบับด้วยตนเองเพื่อป้องกันเสียงซ้อน เพราะ Android ไม่อนุญาตให้ TK EQ ปิดเสียงแอปต้นทาง'}
+          </p>
+        </section>
       )}
 
       {/* Feedback Safety Guard Warning Banner (When Live Line-In is Active) */}
