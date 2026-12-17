@@ -81,6 +81,10 @@ export interface AudioLevels {
   rightPeak: number;
   leftVuNeedle: number; // 0 to 100% position
   rightVuNeedle: number;
+  subLeftRms?: number; // 25Hz-80Hz L channel RMS dB
+  subRightRms?: number; // 25Hz-80Hz R channel RMS dB
+  subLeftVuNeedle?: number; // 25Hz-80Hz L SUB VU 0-100%
+  subRightVuNeedle?: number; // 25Hz-80Hz R SUB VU 0-100%
 }
 
 export type AudioContextHealthState =
@@ -92,7 +96,31 @@ export type AudioContextHealthState =
 
 export type AudioHealthOverallStatus = 'optimal' | 'standby' | 'attention';
 
-export type AudioSourceKind = 'none' | 'file' | 'test_beat' | 'microphone';
+export type AudioSourceKind =
+  | 'none'
+  | 'file'
+  | 'test_beat'
+  | 'microphone'
+  | 'line_in'
+  | 'system_capture';
+
+export type SystemCaptureStatus =
+  | 'idle'
+  | 'starting'
+  | 'active'
+  | 'restricted_browser'
+  | 'blocked_by_app'
+  | 'permission_denied'
+  | 'error';
+
+export interface InputMeterLevels {
+  leftPeakDb: number;
+  rightPeakDb: number;
+  leftRmsDb: number;
+  rightRmsDb: number;
+  clipping: boolean;
+  active: boolean;
+}
 
 export type AudioHealthIssueCode =
   | 'context_uninitialized'
@@ -114,6 +142,7 @@ export interface AudioHealthDiagnostics {
   channelCount: number;
   maxChannelCount: number;
   activeSource: AudioSourceKind;
+  systemCaptureStatus: SystemCaptureStatus;
   dspGraphConnected: boolean;
   dspNodeCount: number;
   masterDspOn: boolean;

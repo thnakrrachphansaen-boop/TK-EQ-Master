@@ -1,33 +1,45 @@
 package com.mixer360pro.audio
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioDeviceInfo
-import android.net.Uri
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
 import android.media.MediaMetadata
 import android.media.audiofx.BassBoost
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
 import android.provider.Settings
+import android.util.Base64
 import android.util.Log
+import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
-import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
+import kotlin.concurrent.thread
+import kotlin.math.abs
+import kotlin.math.log10
+import kotlin.math.sqrt
 
 @CapacitorPlugin(
     name = "AudioDspPlugin",
@@ -43,6 +55,7 @@ class AudioDspPlugin : Plugin() {
     companion object {
         private const val TAG = "AudioDspPlugin"
         private const val AUDIO_SESSION_GLOBAL = 0
+        private const val CAPTURE_SAMPLE_RATE = 48000
     }
 
     private var equalizer: Equalizer? = null
@@ -53,17 +66,23 @@ class AudioDspPlugin : Plugin() {
     private var isDspActive = true
     private var audioSessionId = AUDIO_SESSION_GLOBAL
 
+    private var mediaProjection: MediaProjection? = null
+    private var audioRecord: AudioRecord? = null
+    @Volatile
+    private var isCapturingSystemAudio = false
+    @Volatile
+    private var captureStatus: String = "idle"
+    private var captureThread: Thread? = null
+    private var pendingCaptureCall: PluginCall? = null
+
     override fun load() {
         super.load()
         Log.d(TAG, "AudioDspPlugin loaded into Capacitor bridge")
-        // Do not attach Android AudioEffect instances to global session 0.
-        // Internal Player and captured USB/Line-In audio are processed by the single Web Audio DSP graph.
-        // Global session-0 effects would create a second, device-dependent DSP chain and double-process output.
+        initAudioEffects()
     }
 
     private fun initAudioEffects() {
         try {
-            // Equalizer initialization
             if (equalizer == null) {
                 equalizer = Equalizer(0, audioSessionId).apply {
                     enabled = isDspActive
@@ -71,7 +90,6 @@ class AudioDspPlugin : Plugin() {
                 Log.d(TAG, "Native Equalizer initialized. Bands: ${equalizer?.numberOfBands}")
             }
 
-            // BassBoost initialization
             if (bassBoost == null) {
                 bassBoost = BassBoost(0, audioSessionId).apply {
                     enabled = isDspActive
@@ -79,7 +97,6 @@ class AudioDspPlugin : Plugin() {
                 Log.d(TAG, "Native BassBoost initialized. Strength supported: ${bassBoost?.strengthSupported}")
             }
 
-            // Virtualizer initialization
             if (virtualizer == null) {
                 virtualizer = Virtualizer(0, audioSessionId).apply {
                     enabled = isDspActive
@@ -87,20 +104,19 @@ class AudioDspPlugin : Plugin() {
                 Log.d(TAG, "Native Virtualizer initialized. Strength supported: ${virtualizer?.strengthSupported}")
             }
 
-            // Android 9+ (API 28+) DynamicsProcessing for Multi-Band Compressor & Limiter
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 if (dynamicsProcessing == null) {
                     try {
                         val dpConfig = DynamicsProcessing.Config.Builder(
-                            0, // CONFIG_DEFAULT_VARIANT (0 = favor frequency; framework constant is private)
-                            2, // 2 Channels (Stereo L/R)
-                            true, // Eq pre
-                            10,   // 10 bands MBC
-                            true, // Multi-band compressor
-                            10,   // 10 bands
-                            true, // Eq post
-                            10,   // 10 bands
-                            true  // Limiter
+                            0,
+                            2,
+                            true,
+                            10,
+                            true,
+                            10,
+                            true,
+                            10,
+                            true
                         ).build()
 
                         dynamicsProcessing = DynamicsProcessing(0, audioSessionId, dpConfig).apply {
@@ -153,7 +169,6 @@ class AudioDspPlugin : Plugin() {
                 if (bandIndex in 0 until numBands) {
                     val minLevel = eq.bandLevelRange[0]
                     val maxLevel = eq.bandLevelRange[1]
-                    // Android Equalizer uses millibels (1 dB = 100 mB)
                     val targetMilliBels = (gainDb * 100).toInt()
                     val clampedMilliBels = targetMilliBels.coerceIn(minLevel.toInt(), maxLevel.toInt()).toShort()
                     eq.setBandLevel(bandIndex.toShort(), clampedMilliBels)
@@ -202,8 +217,7 @@ class AudioDspPlugin : Plugin() {
 
         try {
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            audioManager?.let { am ->
-                // Channel balance / output level adjust
+            audioManager?.let {
                 Log.d(TAG, "Volume adjust for channel $channel to $gainDb dB")
             }
             call.resolve(JSObject().put("success", true))
@@ -314,92 +328,6 @@ class AudioDspPlugin : Plugin() {
         }
     }
 
-
-    private fun audioDeviceKind(device: AudioDeviceInfo): String = when (device.type) {
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth A2DP output"
-        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth SCO audio"
-        AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth LE headset"
-        AudioDeviceInfo.TYPE_BLE_SPEAKER -> "Bluetooth LE speaker"
-        AudioDeviceInfo.TYPE_USB_DEVICE -> "USB audio device"
-        AudioDeviceInfo.TYPE_USB_HEADSET -> "USB audio headset"
-        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired headphones"
-        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headset"
-        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Built-in speaker"
-        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Built-in earpiece"
-        AudioDeviceInfo.TYPE_HDMI -> "HDMI audio"
-        AudioDeviceInfo.TYPE_DOCK -> "Dock audio"
-        else -> if (device.isSource) "Audio input" else "Audio output"
-    }
-
-    private fun audioDeviceJson(device: AudioDeviceInfo): JSObject {
-        val kind = audioDeviceKind(device)
-        val exposedName = try {
-            device.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        } catch (_: SecurityException) {
-            null
-        }
-        return JSObject().apply {
-            // Use the product name only when Android actually exposes one; otherwise show the device class.
-            put("name", exposedName ?: kind)
-            put("kind", kind)
-        }
-    }
-
-    @PluginMethod
-    fun getAudioRoutingStatus(call: PluginCall) {
-        try {
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val inputs = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).toList()
-            val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
-            val bluetoothTypes = setOf(
-                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-                AudioDeviceInfo.TYPE_BLE_HEADSET,
-                AudioDeviceInfo.TYPE_BLE_SPEAKER
-            )
-            val wiredUsbTypes = setOf(
-                AudioDeviceInfo.TYPE_USB_DEVICE,
-                AudioDeviceInfo.TYPE_USB_HEADSET,
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                AudioDeviceInfo.TYPE_WIRED_HEADSET
-            )
-            val inputArray = JSArray()
-            inputs.forEach { inputArray.put(audioDeviceJson(it)) }
-            val outputArray = JSArray()
-            outputs.forEach { outputArray.put(audioDeviceJson(it)) }
-
-            val result = JSObject().apply {
-                put("bluetoothConnected", inputs.any { it.type in bluetoothTypes } || outputs.any { it.type in bluetoothTypes })
-                put("wiredUsbConnected", inputs.any { it.type in wiredUsbTypes } || outputs.any { it.type in wiredUsbTypes })
-                put("inputDevices", inputArray)
-                put("outputDevices", outputArray)
-                // Android's public AudioManager API enumerates connected devices but does not
-                // consistently reveal the selected media sink for an app's WebView AudioContext.
-                put("outputRoute", "Android system-managed media route (selected sink not exposed)")
-                put("native", true)
-            }
-            call.resolve(result)
-        } catch (e: Exception) {
-            Log.e(TAG, "getAudioRoutingStatus failed: ${e.message}", e)
-            call.reject("Unable to read Android audio routing status: ${e.message}")
-        }
-    }
-
-    @PluginMethod
-    fun openPermissionSettings(call: PluginCall) {
-        try {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.parse("package:${context.packageName}")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-            call.resolve(JSObject().put("opened", true))
-        } catch (e: Exception) {
-            Log.e(TAG, "openPermissionSettings failed: ${e.message}", e)
-            call.reject("Unable to open app permission settings: ${e.message}")
-        }
-    }
-
     @PluginMethod
     fun requestAudioPermission(call: PluginCall) {
         val permissionState = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
@@ -413,7 +341,279 @@ class AudioDspPlugin : Plugin() {
     @PermissionCallback
     private fun audioPermissionCallback(call: PluginCall) {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (pendingCaptureCall != null && call == pendingCaptureCall) {
+            pendingCaptureCall = null
+            if (granted) {
+                launchMediaProjectionPrompt(call)
+            } else {
+                emitSystemStatus("permission_denied", "RECORD_AUDIO denied")
+                call.resolve(JSObject().put("started", false).put("status", "permission_denied"))
+            }
+            return
+        }
         call.resolve(JSObject().put("granted", granted))
+    }
+
+    @PluginMethod
+    fun startSystemCapture(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            emitSystemStatus("restricted_browser", "AudioPlaybackCapture requires Android 10 (API 29+)")
+            call.resolve(
+                JSObject()
+                    .put("started", false)
+                    .put("status", "restricted_browser")
+                    .put("reason", "Requires Android 10+")
+            )
+            return
+        }
+
+        val hasRecordAudio = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!hasRecordAudio) {
+            pendingCaptureCall = call
+            requestPermissionForAlias("audio", call, "audioPermissionCallback")
+            return
+        }
+
+        launchMediaProjectionPrompt(call)
+    }
+
+    private fun launchMediaProjectionPrompt(call: PluginCall) {
+        try {
+            val mpManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+            if (mpManager == null) {
+                emitSystemStatus("error", "MediaProjectionManager unavailable")
+                call.resolve(JSObject().put("started", false).put("status", "error"))
+                return
+            }
+            val intent = mpManager.createScreenCaptureIntent()
+            startActivityForResult(call, intent, "mediaProjectionResult")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start MediaProjection prompt: ${e.message}")
+            emitSystemStatus("error", e.message ?: "MediaProjection prompt failed")
+            call.resolve(JSObject().put("started", false).put("status", "error"))
+        }
+    }
+
+    @ActivityCallback
+    private fun mediaProjectionResult(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val resultCode = result.resultCode
+        val data = result.data
+
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            emitSystemStatus("permission_denied", "User cancelled screen/audio capture")
+            call.resolve(JSObject().put("started", false).put("status", "permission_denied"))
+            return
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            emitSystemStatus("restricted_browser", "Requires Android 10+")
+            call.resolve(JSObject().put("started", false).put("status", "restricted_browser"))
+            return
+        }
+
+        stopCaptureInternal()
+
+        PlaybackCaptureService.onForegroundReady = {
+            startPlaybackAudioRecord(call, resultCode, data)
+        }
+
+        val serviceIntent = Intent(context, PlaybackCaptureService::class.java)
+        ContextCompat.startForegroundService(context, serviceIntent)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startPlaybackAudioRecord(call: PluginCall, resultCode: Int, data: Intent) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            call.resolve(JSObject().put("started", false).put("status", "restricted_browser"))
+            return
+        }
+
+        try {
+            val mpManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val projection = mpManager.getMediaProjection(resultCode, data)
+            if (projection == null) {
+                emitSystemStatus("error", "Could not acquire MediaProjection")
+                call.resolve(JSObject().put("started", false).put("status", "error"))
+                return
+            }
+
+            projection.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    stopCaptureInternal()
+                    emitSystemStatus("idle", "MediaProjection stopped")
+                }
+            }, null)
+
+            mediaProjection = projection
+
+            val config = AudioPlaybackCaptureConfiguration.Builder(projection)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+
+            val audioFormat = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(CAPTURE_SAMPLE_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                .build()
+
+            val minBuf = AudioRecord.getMinBufferSize(
+                CAPTURE_SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_STEREO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            val bufferSizeBytes = maxOf(minBuf * 2, 4096)
+
+            val record = AudioRecord.Builder()
+                .setAudioFormat(audioFormat)
+                .setBufferSizeInBytes(bufferSizeBytes)
+                .setAudioPlaybackCaptureConfig(config)
+                .build()
+
+            if (record.state != AudioRecord.STATE_INITIALIZED) {
+                record.release()
+                stopCaptureInternal()
+                emitSystemStatus("blocked_by_app", "AudioRecord failed to initialize")
+                call.resolve(JSObject().put("started", false).put("status", "blocked_by_app"))
+                return
+            }
+
+            audioRecord = record
+            isCapturingSystemAudio = true
+            record.startRecording()
+            emitSystemStatus("active", "AudioPlaybackCapture running")
+
+            call.resolve(JSObject().put("started", true).put("status", "active"))
+
+            captureThread = thread(start = true, name = "TkEqSystemCapture") {
+                val readBuf = ByteArray(2048)
+                var zeroChunks = 0
+                var announcedBlocked = false
+
+                while (isCapturingSystemAudio) {
+                    val read = record.read(readBuf, 0, readBuf.size)
+                    if (read <= 0) continue
+
+                    var sumSq = 0.0
+                    var nonZero = false
+                    var i = 0
+                    while (i + 1 < read) {
+                        val lo = readBuf[i].toInt() and 0xFF
+                        val hi = readBuf[i + 1].toInt()
+                        val sample = ((hi shl 8) or lo).toShort()
+                        if (abs(sample.toInt()) > 4) {
+                            nonZero = true
+                        }
+                        val norm = sample.toDouble() / 32768.0
+                        sumSq += norm * norm
+                        i += 2
+                    }
+
+                    val rms = sqrt(sumSq / maxOf(1, read / 2))
+                    val rmsDb = if (rms > 0.0001) 20.0 * log10(rms) else -60.0
+
+                    if (!nonZero) {
+                        zeroChunks++
+                        if (zeroChunks >= 120 && !announcedBlocked && isExternalMediaPlaying()) {
+                            announcedBlocked = true
+                            emitSystemStatus("blocked_by_app", "Captured frames are silent while external app is playing")
+                        }
+                    } else {
+                        zeroChunks = 0
+                        if (announcedBlocked) {
+                            announcedBlocked = false
+                            emitSystemStatus("active", "Audio frames resumed")
+                        }
+                    }
+
+                    val b64 = Base64.encodeToString(readBuf, 0, read, Base64.NO_WRAP)
+                    val ev = JSObject().apply {
+                        put("sampleRate", CAPTURE_SAMPLE_RATE)
+                        put("channels", 2)
+                        put("pcmBase64", b64)
+                        put("rmsDb", rmsDb)
+                        put("allZero", !nonZero)
+                    }
+                    notifyListeners("systemAudioPcm", ev)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "AudioPlaybackCapture failed: ${e.message}", e)
+            stopCaptureInternal()
+            emitSystemStatus("error", e.message ?: "Capture exception")
+            call.resolve(JSObject().put("started", false).put("status", "error"))
+        }
+    }
+
+    private fun isExternalMediaPlaying(): Boolean {
+        return try {
+            val sessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+            val componentName = ComponentName(context, "com.mixer360pro.audio.NotificationMediaService")
+            val controllers = sessionManager?.getActiveSessions(componentName) ?: emptyList()
+            controllers.any {
+                it.packageName != context.packageName &&
+                    it.playbackState?.state == PlaybackState.STATE_PLAYING
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun emitSystemStatus(status: String, reason: String) {
+        captureStatus = status
+        val ev = JSObject().apply {
+            put("status", status)
+            put("reason", reason)
+        }
+        notifyListeners("systemAudioStatus", ev)
+    }
+
+    @PluginMethod
+    fun stopSystemCapture(call: PluginCall) {
+        stopCaptureInternal()
+        emitSystemStatus("idle", "Stopped by user")
+        call.resolve(JSObject().put("stopped", true))
+    }
+
+    @PluginMethod
+    fun getSystemCaptureStatus(call: PluginCall) {
+        call.resolve(
+            JSObject()
+                .put("status", captureStatus)
+                .put("active", isCapturingSystemAudio && captureStatus == "active")
+        )
+    }
+
+    private fun stopCaptureInternal() {
+        isCapturingSystemAudio = false
+        try {
+            captureThread?.join(150)
+        } catch (_: Exception) {
+        }
+        captureThread = null
+
+        try {
+            audioRecord?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            audioRecord?.release()
+        } catch (_: Exception) {
+        }
+        audioRecord = null
+
+        try {
+            mediaProjection?.stop()
+        } catch (_: Exception) {
+        }
+        mediaProjection = null
+
+        try {
+            context.stopService(Intent(context, PlaybackCaptureService::class.java))
+        } catch (_: Exception) {
+        }
     }
 
     @PluginMethod
@@ -445,7 +645,7 @@ class AudioDspPlugin : Plugin() {
         try {
             val sessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
             val componentName = ComponentName(context, "com.mixer360pro.audio.NotificationMediaService")
-            
+
             val controllers: List<MediaController> = try {
                 sessionManager?.getActiveSessions(componentName) ?: emptyList()
             } catch (e: SecurityException) {
@@ -489,6 +689,7 @@ class AudioDspPlugin : Plugin() {
 
     override fun handleOnDestroy() {
         super.handleOnDestroy()
+        stopCaptureInternal()
         try {
             equalizer?.release()
             bassBoost?.release()

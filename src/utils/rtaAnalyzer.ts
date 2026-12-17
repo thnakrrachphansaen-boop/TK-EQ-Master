@@ -69,19 +69,13 @@ export function computeRta60Bands(
   fftData: Uint8Array<ArrayBuffer> | null,
   sampleRate: number,
   weighting: RtaWeighting,
-  masterDspOn: boolean,
-  idlePhase: number
+  _masterDspOn: boolean,
+  _idlePhase: number
 ): Float32Array {
   const bands = new Float32Array(RTA_BAND_COUNT);
 
   if (!fftData || fftData.length === 0) {
-    // Gentle acoustic noise-floor trace when AudioContext is not yet started
-    for (let i = 0; i < RTA_BAND_COUNT; i++) {
-      const wave = masterDspOn
-        ? 4 + 3 * Math.sin(idlePhase * 0.06 + i * 0.25) + 1.5 * Math.cos(idlePhase * 0.03 - i * 0.12)
-        : 1.5;
-      bands[i] = Math.max(0, Math.min(100, wave));
-    }
+    // Genuine silence when AudioContext is not yet started or no signal is present
     return bands;
   }
 
@@ -133,11 +127,9 @@ export function computeRta60Bands(
     bands[i] = Math.max(0, Math.min(100, pct));
   }
 
-  // If audio engine is initialized but silent (0 signal), provide subtle live-ready floor shimmer
-  if (maxRaw < 1.5 && masterDspOn) {
-    for (let i = 0; i < RTA_BAND_COUNT; i++) {
-      bands[i] = Math.max(1.5, 4 + 2.5 * Math.sin(idlePhase * 0.06 + i * 0.25));
-    }
+  // Strictly reflect real signal (no fake shimmer when audio is paused or capture is blocked)
+  if (maxRaw < 1.0) {
+    bands.fill(0);
   }
 
   return bands;

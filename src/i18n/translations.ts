@@ -178,6 +178,8 @@ export interface TranslationDictionary {
     sourceFile: string;
     sourceTestBeat: string;
     sourceMic: string;
+    sourceLineIn: string;
+    sourceSystemCapture: string;
     chainConnected: (nodes: number) => string;
     chainBypassed: string;
     chainNotReady: string;
@@ -227,13 +229,53 @@ export interface TranslationDictionary {
     title: string;
     internalMode: string;
     lineInMode: string;
+    systemCaptureMode: string;
     deviceSelect: string;
+    outputDeviceSelect: string;
     warningBanner: string;
     muteInput: string;
+    unmuteInput: string;
     trimGain: string;
     monoStereo: string;
     liveBadge: string;
+    systemBadge: string;
     defaultDevice: string;
+    outputDefault: string;
+    outputUnsupported: string;
+    inputMeter: string;
+    clipLed: string;
+    deviceHint: string;
+    statusIdle: string;
+    statusStarting: string;
+    statusCaptureActive: string;
+    statusBrowserRestricted: string;
+    statusBlockedByApp: string;
+    statusPermissionDenied: string;
+    statusError: string;
+    fallbackActionLabel: string;
+    stopCapture: string;
+    retryCapture: string;
+  };
+  routing: {
+    title: string;
+    dspStatusLabel: string;
+    dspActive: string;
+    dspBypass: string;
+    dspOff: string;
+    stageSource: string;
+    stageDsp: string;
+    stageOutput: string;
+    sourceInternalReady: string;
+    sourceInternalPlaying: string;
+    sourceLineInActive: string;
+    sourceSystemActive: string;
+    sourceSystemBlocked: string;
+    sourceMicActive: string;
+    dspChainSummary: string;
+    subVuTitle: string;
+    statusCaptureOn: string;
+    statusBlocked: string;
+    statusReady: string;
   };
   navigation: {
     exitPrompt: string;
@@ -415,6 +457,8 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       sourceFile: 'ไฟล์เพลง MP3/WAV',
       sourceTestBeat: 'บีททดสอบ DSP',
       sourceMic: 'ไมโครโฟนสด',
+      sourceLineIn: 'สัญญาณเข้าภายนอก (Line-In / USB)',
+      sourceSystemCapture: 'เสียงจากแอปอื่น / ระบบ',
       chainConnected: (nodes) => `เชื่อมต่อครบ (${nodes} โหนด)`,
       chainBypassed: 'บายพาสเสียงตรง (Bypass)',
       chainNotReady: 'รอการเริ่มต้นระบบเสียง',
@@ -538,16 +582,56 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       envSwitcher: 'โหมดด่วน'
     },
     lineIn: {
-      title: 'รับเสียงภายนอก / มิกเซอร์ (Line-In)',
+      title: 'เลือกแหล่งเสียงเข้า & มิกเซอร์ดิจิทัล',
       internalMode: 'เล่นเพลงในเครื่อง / บลูทูธ',
       lineInMode: 'รับเสียงภายนอก / มิกเซอร์ (USB / Line-In)',
-      deviceSelect: 'เลือกช่องสัญญาณเข้า (Input Device)',
+      systemCaptureMode: 'เสียงจากแอปอื่น / ระบบ',
+      deviceSelect: 'ช่องสัญญาณเข้า (Input Device)',
+      outputDeviceSelect: 'ช่องสัญญาณออก (Output Device)',
       warningBanner: 'คำเตือนกันเสียงหอน: กำลังรับเสียงภายนอก กรุณาใช้หูฟังหรือสาย Line-In / Sound Card หลีกเลี่ยงการเปิดลำโพงร่วมกับไมค์ในตัว',
       muteInput: 'ปิดเสียงเข้าฉุกเฉิน (MUTE)',
+      unmuteInput: 'เปิดเสียงเข้า (UNMUTE)',
       trimGain: 'เกนขาเข้า (Input Trim)',
       monoStereo: 'โมโน / สเตอริโอ',
       liveBadge: 'LIVE LINE-IN ACTIVE',
-      defaultDevice: 'ค่าเริ่มต้นระบบ'
+      systemBadge: 'SYSTEM CAPTURE ACTIVE',
+      defaultDevice: 'ค่าเริ่มต้นระบบ (Default)',
+      outputDefault: 'ลำโพง / อุปกรณ์หลักของระบบ',
+      outputUnsupported: 'ระบบ/เบราว์เซอร์จัดการอุปกรณ์ออกอัตโนมัติ',
+      inputMeter: 'ไฟวัดสัญญาณเข้า (Input Peak)',
+      clipLed: 'CLIP',
+      deviceHint: 'รองรับ USB Audio Interface, OTG Sound Card และสาย Line-In',
+      statusIdle: 'พร้อมรับเสียงจากแอปอื่นเข้าสู่ระบบ DSP 30 แบนด์โดยตรง',
+      statusStarting: 'กำลังขอสิทธิ์ AudioPlaybackCapture / ระบบ...',
+      statusCaptureActive: 'กำลังรับเสียงจากแอปอื่น/ระบบเข้าสู่เชน DSP (Subsonic -> EQ30 -> Bass Boost -> Limiter) แบบเรียลไทม์',
+      statusBrowserRestricted: 'เบราว์เซอร์ / WebView นี้ไม่อนุญาตให้ดักจับเสียงข้ามแอป (เช่น YouTube) โดยตรง กรุณาเปิดในแอป Android หรือใช้โหมดเล่นไฟล์/Line-In แทน',
+      statusBlockedByApp: 'แอปต้นทางหรือระบบ OS จำกัดการดักจับเสียง (ALLOW_CAPTURE_BY_NONE / DRM) จึงไม่มีสัญญาณ PCM ส่งเข้ามา — ไม่มีการจำลองสัญญาณหลอก',
+      statusPermissionDenied: 'ไม่ได้รับอนุญาตให้จับเสียงหน้าจอ/ระบบ (MediaProjection) กดลองใหม่หรือสลับไปใช้โหมดเล่นเพลงในเครื่อง / Line-In',
+      statusError: 'ไม่สามารถเริ่มการรับเสียงจากแอปอื่นได้ กรุณาลองใหม่หรือใช้โหมด Line-In / ไฟล์เสียง',
+      fallbackActionLabel: 'สลับใช้โหมดสำรองทันที:',
+      stopCapture: 'หยุดรับเสียงระบบ',
+      retryCapture: 'ลองเชื่อมต่อใหม่'
+    },
+    routing: {
+      title: 'เส้นทางเสียง (SIGNAL ROUTING)',
+      dspStatusLabel: 'สถานะ DSP',
+      dspActive: 'DSP ทำงานอยู่',
+      dspBypass: 'BYPASS [B]',
+      dspOff: 'DSP ปิด',
+      stageSource: '1. แหล่งสัญญาณ (SOURCE)',
+      stageDsp: '2. ประมวลผลหลัก (MASTER DSP)',
+      stageOutput: '3. ขาออก & ซับ VU (OUTPUT)',
+      sourceInternalReady: 'พร้อมเล่นไฟล์เพลง / บลูทูธ',
+      sourceInternalPlaying: 'เครื่องเล่นในแอปกำลังส่งสัญญาณ',
+      sourceLineInActive: 'Line-In / USB สดเข้า DSP',
+      sourceSystemActive: 'ดึงเสียงแอปอื่น/ระบบเข้า DSP สด',
+      sourceSystemBlocked: 'ถูกจำกัดสิทธิ์จากแอป/เบราว์เซอร์',
+      sourceMicActive: 'ไมโครโฟนวัดเสียงสด',
+      dspChainSummary: 'Subsonic HPF → EQ30 → Param → Bass Boost → Limiter',
+      subVuTitle: 'SUB VU 25–80Hz (L / R)',
+      statusCaptureOn: 'ACTIVE',
+      statusBlocked: 'BLOCKED',
+      statusReady: 'STANDBY'
     },
     navigation: {
       exitPrompt: 'กดย้อนกลับอีกครั้งเพื่อออกจากแอป',
@@ -726,6 +810,8 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       sourceFile: 'Audio File (MP3/WAV)',
       sourceTestBeat: 'Internal Test Beat',
       sourceMic: 'Live Microphone',
+      sourceLineIn: 'External Live Line-In / USB',
+      sourceSystemCapture: 'System / Other App Audio',
       chainConnected: (nodes) => `CONNECTED (${nodes} NODES)`,
       chainBypassed: 'DIRECT BYPASS ACTIVE',
       chainNotReady: 'AWAITING AUDIO INIT',
@@ -849,16 +935,56 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       envSwitcher: 'Quick Environment'
     },
     lineIn: {
-      title: 'External Audio Input / Live Line-In',
+      title: 'Audio Source & Live Mixer I/O',
       internalMode: 'Internal Player / Bluetooth',
       lineInMode: 'External Live Line-In / USB Audio',
+      systemCaptureMode: 'System / Other App Audio',
       deviceSelect: 'Input Device Selector',
+      outputDeviceSelect: 'Output Device Selector',
       warningBanner: 'Feedback Safety Guard: Live Line-In active. Please use headphones or a wired Line-In / USB interface to avoid acoustic feedback.',
       muteInput: 'MUTE INPUT',
+      unmuteInput: 'UNMUTE INPUT',
       trimGain: 'Input Trim / Gain',
       monoStereo: 'Mono / Stereo',
       liveBadge: 'LIVE LINE-IN ACTIVE',
-      defaultDevice: 'System Default'
+      systemBadge: 'SYSTEM CAPTURE ACTIVE',
+      defaultDevice: 'System Default',
+      outputDefault: 'System Default Output',
+      outputUnsupported: 'Managed automatically by OS / browser',
+      inputMeter: 'Input Signal & Clip Meter',
+      clipLed: 'CLIP',
+      deviceHint: 'Supports USB Audio Interfaces, OTG sound cards, & analog line-in cables.',
+      statusIdle: 'Ready to route other app/system playback straight into the 30-band DSP engine.',
+      statusStarting: 'Requesting Android AudioPlaybackCapture / system share permission...',
+      statusCaptureActive: 'Live system / other-app audio is feeding directly into Subsonic -> EQ30 -> Param -> Bass Boost -> Limiter.',
+      statusBrowserRestricted: 'This browser or mobile WebView blocks cross-app audio capture (such as YouTube). Use the native Android app, or switch to Internal Player / External Line-In.',
+      statusBlockedByApp: 'Source app or OS blocked audio playback capture (ALLOW_CAPTURE_BY_NONE / DRM). No signal is received — meters stay silent with zero fake activity.',
+      statusPermissionDenied: 'System audio capture permission was denied or cancelled. Retry or use Internal Player / External Line-In.',
+      statusError: 'Could not initialize system audio capture. Retry or switch to External Line-In / Audio File.',
+      fallbackActionLabel: 'Reliable alternatives:',
+      stopCapture: 'Stop System Capture',
+      retryCapture: 'Retry Capture'
+    },
+    routing: {
+      title: 'SIGNAL ROUTING',
+      dspStatusLabel: 'DSP STATUS',
+      dspActive: 'DSP ACTIVE',
+      dspBypass: 'BYPASS [B]',
+      dspOff: 'DSP OFF',
+      stageSource: '1. INPUT SOURCE',
+      stageDsp: '2. MASTER DSP CHAIN',
+      stageOutput: '3. OUTPUT & SUB VU',
+      sourceInternalReady: 'Internal Player / File Ready',
+      sourceInternalPlaying: 'Internal Player Active',
+      sourceLineInActive: 'External USB / Line-In Live',
+      sourceSystemActive: 'System / Other App Capture Live',
+      sourceSystemBlocked: 'Capture Restricted by App / OS',
+      sourceMicActive: 'Live Microphone Input',
+      dspChainSummary: 'Subsonic HPF → EQ30 → Param → Bass Boost → Limiter',
+      subVuTitle: 'SUB VU 25–80Hz (L / R)',
+      statusCaptureOn: 'ACTIVE',
+      statusBlocked: 'BLOCKED',
+      statusReady: 'STANDBY'
     },
     navigation: {
       exitPrompt: 'Press Back again to exit',
@@ -1037,6 +1163,8 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       sourceFile: 'ໄຟລ໌ເພງ MP3/WAV',
       sourceTestBeat: 'ບີດທົດສອບ DSP',
       sourceMic: 'ໄມໂຄຣໂຟນສົດ',
+      sourceLineIn: 'ສັນຍານເຂົ້າພາຍນອກ (Line-In / USB)',
+      sourceSystemCapture: 'ສຽງຈາກແອັບອື່ນ / ລະບົບ',
       chainConnected: (nodes) => `ເຊື່ອມຕໍ່ຄົບ (${nodes} ໂໜດ)`,
       chainBypassed: 'ບາຍພາສສຽງກົງ (Bypass)',
       chainNotReady: 'ລໍຖ້າການເລີ່ມຕົ້ນລະບົບສຽງ',
@@ -1160,16 +1288,56 @@ const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       envSwitcher: 'ໂໝດດ່ວນ'
     },
     lineIn: {
-      title: 'ຮັບສຽງພາຍນອກ / ມິກເຊີ (Line-In)',
+      title: 'ເລືອກແຫຼ່ງສຽງເຂົ້າ & ມິກເຊີດິຈິຕອນ',
       internalMode: 'ຫຼິ້ນເພງໃນເຄື່ອງ / ບລູທູດ',
       lineInMode: 'ຮັບສຽງພາຍນອກ / ມິກເຊີ (USB / Line-In)',
-      deviceSelect: 'ເລືອກຊ່ອງສັນຍານເຂົ້າ (Input Device)',
+      systemCaptureMode: 'ສຽງຈາກແອັບອື່ນ / ລະບົບ',
+      deviceSelect: 'ຊ່ອງສັນຍານເຂົ້າ (Input Device)',
+      outputDeviceSelect: 'ຊ່ອງສັນຍານອອກ (Output Device)',
       warningBanner: 'ຄຳເຕືອນກັນສຽງຫອນ: ກຳລັງຮັບສຽງພາຍນອກ ກະລຸນາໃຊ້ຫູຟັງ ຫຼື ສາຍ Line-In / Sound Card ຫຼີກລ້ຽງການເປີດລຳໂພງຮ່ວມກັບໄມໃນຕົວ',
       muteInput: 'ປິດສຽງເຂົ້າສຸກເສີນ (MUTE)',
+      unmuteInput: 'ເປີດສຽງເຂົ້າ (UNMUTE)',
       trimGain: 'ເກນຂາເຂົ້າ (Input Trim)',
       monoStereo: 'ໂມໂນ / ສະເຕລິໂອ',
       liveBadge: 'LIVE LINE-IN ACTIVE',
-      defaultDevice: 'ຄ່າເລີ່ມຕົ້ນລະບົບ'
+      systemBadge: 'SYSTEM CAPTURE ACTIVE',
+      defaultDevice: 'ຄ່າເລີ່ມຕົ້ນລະບົບ (Default)',
+      outputDefault: 'ລຳໂພງ / ອຸປະກອນຫຼັກຂອງລະບົບ',
+      outputUnsupported: 'ລະບົບຈັດການອຸປະກອນອອກອັດຕະໂນມັດ',
+      inputMeter: 'ໄຟວັດສັນຍານເຂົ້າ (Input Peak)',
+      clipLed: 'CLIP',
+      deviceHint: 'ຮອງຮັບ USB Audio Interface, OTG Sound Card ແລະ ສາຍ Line-In',
+      statusIdle: 'ພ້ອມຮັບສຽງຈາກແອັບອື່ນເຂົ້າສູ່ລະບົບ DSP 30 ແບນໂດຍກົງ',
+      statusStarting: 'ກຳລັງຂໍສິດ AudioPlaybackCapture / ລະບົບ...',
+      statusCaptureActive: 'ກຳລັງຮັບສຽງຈາກແອັບອື່ນ/ລະບົບເຂົ້າສູ່ DSP (Subsonic -> EQ30 -> Bass Boost -> Limiter) ແບບສົດໆ',
+      statusBrowserRestricted: 'ບຣາວເຊີ / WebView ນີ້ບໍ່ອະນຸຍາດໃຫ້ດັກຈັບສຽງຂ້າມແອັບ (ເຊັ່ນ YouTube) ໂດຍກົງ ກະລຸນາໃຊ້ໃນແອັບ Android ຫຼື ຫຼິ້ນໄຟລ໌ / Line-In ແທນ',
+      statusBlockedByApp: 'ແອັບຕົ້ນທາງ ຫຼື ລະບົບ OS ຈຳກັດການດັກຈັບສຽງ (ALLOW_CAPTURE_BY_NONE / DRM) ບໍ່ມີສັນຍານເຂົ້າ — ບໍ່ມີການຈຳລອງສັນຍານຫຼອກ',
+      statusPermissionDenied: 'ບໍ່ໄດ້ຮັບອະນຸຍາດດັກຈັບສຽງລະບົບ (MediaProjection) ລອງໃໝ່ ຫຼື ສະຫຼັບໄປຫຼິ້ນເພງໃນເຄື່ອງ / Line-In',
+      statusError: 'ບໍ່ສາມາດເລີ່ມຮັບສຽງຈາກແອັບອື່ນໄດ້ ກະລຸນາລອງໃໝ່ ຫຼື ໃຊ້ Line-In / ໄຟລ໌ສຽງ',
+      fallbackActionLabel: 'ໂໝດສຳຮອງທີ່ໃຊ້ໄດ້ທັນທີ:',
+      stopCapture: 'ຢຸດຮັບສຽງລະບົບ',
+      retryCapture: 'ລອງເຊື່ອມຕໍ່ໃໝ່'
+    },
+    routing: {
+      title: 'ເສັ້ນທາງສັນຍານ (SIGNAL ROUTING)',
+      dspStatusLabel: 'ສະຖານະ DSP',
+      dspActive: 'DSP ເຮັດວຽກຢູ່',
+      dspBypass: 'BYPASS [B]',
+      dspOff: 'DSP ປິດ',
+      stageSource: '1. ແຫຼ່ງສັນຍານ (SOURCE)',
+      stageDsp: '2. ປະມວນຜົນຫຼັກ (MASTER DSP)',
+      stageOutput: '3. ຂາອອກ & ຊັບ VU (OUTPUT)',
+      sourceInternalReady: 'ພ້ອມຫຼິ້ນໄຟລ໌ເພງ / ບລູທູດ',
+      sourceInternalPlaying: 'ເຄື່ອງຫຼິ້ນໃນແອັບກຳລັງສົ່ງສັນຍານ',
+      sourceLineInActive: 'Line-In / USB ສົດເຂົ້າ DSP',
+      sourceSystemActive: 'ດຶງສຽງແອັບອື່ນ/ລະບົບເຂົ້າ DSP ສົດ',
+      sourceSystemBlocked: 'ຖືກຈຳກັດສິດຈາກແອັບ / ລະບົບ',
+      sourceMicActive: 'ໄມໂຄຣໂຟນວັດສຽງສົດ',
+      dspChainSummary: 'Subsonic HPF → EQ30 → Param → Bass Boost → Limiter',
+      subVuTitle: 'SUB VU 25–80Hz (L / R)',
+      statusCaptureOn: 'ACTIVE',
+      statusBlocked: 'BLOCKED',
+      statusReady: 'STANDBY'
     },
     navigation: {
       exitPrompt: 'ກົດກັບຄືນອີກຄັ້ງເພື່ອອອກຈາກແອັບ',

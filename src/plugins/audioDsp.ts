@@ -1,5 +1,19 @@
-import { registerPlugin } from '@capacitor/core';
+import { registerPlugin, PluginListenerHandle } from '@capacitor/core';
 import { AudioDspEngine } from '../services/audioDspEngine';
+import { SystemCaptureStatus } from '../types/dsp';
+
+export interface SystemAudioPcmEvent {
+  sampleRate: number;
+  channels: number;
+  pcmBase64: string;
+  rmsDb?: number;
+  allZero?: boolean;
+}
+
+export interface SystemAudioStatusEvent {
+  status: SystemCaptureStatus;
+  reason?: string;
+}
 
 export interface AudioRoutingDevice {
   name: string;
@@ -42,6 +56,17 @@ export interface AudioDspPluginInterface {
     sourceApp: string;
     isPlaying: boolean;
   }>;
+  startSystemCapture(): Promise<{ started: boolean; status: SystemCaptureStatus; reason?: string }>;
+  stopSystemCapture(): Promise<{ stopped: boolean }>;
+  getSystemCaptureStatus(): Promise<{ status: SystemCaptureStatus; active: boolean }>;
+  addListener(
+    eventName: 'systemAudioPcm',
+    listenerFunc: (event: SystemAudioPcmEvent) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'systemAudioStatus',
+    listenerFunc: (event: SystemAudioStatusEvent) => void
+  ): Promise<PluginListenerHandle>;
 }
 
 // Web fallback implementation that routes to Web Audio DSP engine
@@ -166,6 +191,28 @@ class AudioDspWebFallback implements AudioDspPluginInterface {
       sourceApp: 'TK EQ Master Internal DSP',
       isPlaying: this.engine.isAudioPlaying()
     };
+  }
+
+  async startSystemCapture(): Promise<{ started: boolean; status: SystemCaptureStatus; reason?: string }> {
+    const started = await this.engine.startSystemCapture();
+    return {
+      started,
+      status: this.engine.getSystemCaptureStatus()
+    };
+  }
+
+  async stopSystemCapture(): Promise<{ stopped: boolean }> {
+    await this.engine.stopSystemCapture();
+    return { stopped: true };
+  }
+
+  async getSystemCaptureStatus(): Promise<{ status: SystemCaptureStatus; active: boolean }> {
+    const status = this.engine.getSystemCaptureStatus();
+    return { status, active: status === 'active' };
+  }
+
+  async addListener(): Promise<PluginListenerHandle> {
+    return { remove: async () => {} };
   }
 }
 

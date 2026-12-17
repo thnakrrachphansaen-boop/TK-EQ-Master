@@ -7,11 +7,12 @@ import {
   BUILTIN_PRESETS,
   DEFAULT_PARAM_POINTS,
   AudioLevels,
-  SubBassLevels,
   NowPlayingTrack,
   AbCompareMode,
   ConsoleTuningState,
-  AudioHealthDiagnostics
+  AudioHealthDiagnostics,
+  InputMeterLevels,
+  SystemCaptureStatus
 } from './types/dsp';
 import { AudioDspEngine } from './services/audioDspEngine';
 import { AudioDspPlugin } from './plugins/audioDsp';
@@ -29,7 +30,7 @@ import { PresetQrModal } from './components/presets/PresetQrModal';
 import { SignalVuView } from './components/signal/SignalVuView';
 import { CrossoverView } from './components/xover/CrossoverView';
 import { SubLabView } from './components/sublab/SubLabView';
-import { RoutingView } from './components/routing/RoutingView';
+import { ExtIoView } from './components/extio/ExtIoView';
 import { RtaSpeed } from './utils/rtaAnalyzer';
 import { getTranslation, LanguageCode } from './i18n/translations';
 import { DecodedDspConfig, decodeSharedDspInput } from './utils/presetShareCodec';
@@ -51,11 +52,6 @@ interface PersistedAppState {
   selectedPresetId: string;
   lVol: number;
   rVol: number;
-  inputTrimDb: number;
-  inputTrimEnabled: boolean;
-  parametricEnabled: boolean;
-  toneChannelEnabled: { low: boolean; mid: boolean; high: boolean; subbass: boolean };
-  parametricMixPct: number;
   bandsL: number[];
   bandsR: number[];
   paramPoints: ParametricPoint[];
@@ -89,7 +85,7 @@ interface PersistedAppState {
 
 const VALID_TABS: ConsoleTab[] = [
   'MIXER', 'EQ 30', 'PARAM', 'CONSOLE', 'PRESETS', 'FX / DSP',
-  'DYNAMICS', 'SPATIAL', 'VU / SIGNAL', 'XOVER', 'SUB LAB', 'ROUTING'
+  'DYNAMICS', 'SPATIAL', 'VU / SIGNAL', 'XOVER', 'SUB LAB', 'EXT / IO'
 ];
 
 const VALID_BAND_MODES: BandMode[] = ['EQ 5', 'EQ 10', 'EQ 15', 'EQ 30', 'EQ 31', 'EQ 45'];
@@ -112,7 +108,7 @@ function loadPersistedAppState(): Partial<PersistedAppState> {
         : undefined;
 
     return {
-      activeTab: parsed.activeTab === 'EXT / IO' ? 'ROUTING' : VALID_TABS.includes(parsed.activeTab) ? parsed.activeTab : undefined,
+      activeTab: VALID_TABS.includes(parsed.activeTab) ? parsed.activeTab : undefined,
       masterDspOn: typeof parsed.masterDspOn === 'boolean' ? parsed.masterDspOn : undefined,
       abCompareMode: parsed.abCompareMode === 'A' || parsed.abCompareMode === 'B' ? parsed.abCompareMode : undefined,
       linkLR: typeof parsed.linkLR === 'boolean' ? parsed.linkLR : undefined,
@@ -121,16 +117,6 @@ function loadPersistedAppState(): Partial<PersistedAppState> {
       selectedPresetId: typeof parsed.selectedPresetId === 'string' ? parsed.selectedPresetId : undefined,
       lVol: typeof parsed.lVol === 'number' ? clampNum(parsed.lVol, -18, 6, 0) : undefined,
       rVol: typeof parsed.rVol === 'number' ? clampNum(parsed.rVol, -18, 6, 0) : undefined,
-      inputTrimDb: typeof parsed.inputTrimDb === 'number' ? clampNum(parsed.inputTrimDb, -24, 12, 0) : undefined,
-      inputTrimEnabled: typeof parsed.inputTrimEnabled === 'boolean' ? parsed.inputTrimEnabled : undefined,
-      parametricEnabled: typeof parsed.parametricEnabled === 'boolean' ? parsed.parametricEnabled : undefined,
-      toneChannelEnabled: parsed.toneChannelEnabled && typeof parsed.toneChannelEnabled === 'object' ? {
-        low: typeof parsed.toneChannelEnabled.low === 'boolean' ? parsed.toneChannelEnabled.low : true,
-        mid: typeof parsed.toneChannelEnabled.mid === 'boolean' ? parsed.toneChannelEnabled.mid : true,
-        high: typeof parsed.toneChannelEnabled.high === 'boolean' ? parsed.toneChannelEnabled.high : true,
-        subbass: typeof parsed.toneChannelEnabled.subbass === 'boolean' ? parsed.toneChannelEnabled.subbass : true
-      } : undefined,
-      parametricMixPct: typeof parsed.parametricMixPct === 'number' ? clampNum(parsed.parametricMixPct, 0, 100, 100) : undefined,
       bandsL: sanitizeBands(parsed.bandsL),
       bandsR: sanitizeBands(parsed.bandsR),
       paramPoints: Array.isArray(parsed.paramPoints) && parsed.paramPoints.length > 0 ? parsed.paramPoints : undefined,
@@ -191,14 +177,6 @@ export default function App() {
 
   // Navigation & EQ Mode State
   const [activeTab, setActiveTab] = useState<ConsoleTab>(() => savedInit.activeTab ?? 'MIXER');
-  const mainContentRef = useRef<HTMLElement | null>(null);
-
-  // Reset the tab canvas to its top whenever the user changes console sections.
-  // This keeps the Console monitor deck (including SUB VU) visible instead of
-  // inheriting the previous tab's scroll position.
-  useEffect(() => {
-    if (mainContentRef.current) mainContentRef.current.scrollTop = 0;
-  }, [activeTab]);
   const tabHistoryRef = useRef<ConsoleTab[]>(
     savedInit.activeTab && savedInit.activeTab !== 'MIXER' ? ['MIXER', savedInit.activeTab] : ['MIXER']
   );
@@ -294,8 +272,6 @@ export default function App() {
   const [compAttackMs, setCompAttackMs] = useState<number>(() => savedInit.compAttackMs ?? 30);
   const [crossoverActive, setCrossoverActive] = useState<boolean>(() => savedInit.crossoverActive ?? false);
   const [crossoverFreq, setCrossoverFreq] = useState<number>(() => savedInit.crossoverFreq ?? 120);
-  const [parametricEnabled, setParametricEnabled] = useState<boolean>(() => savedInit.parametricEnabled ?? true);
-  const [toneChannelEnabled, setToneChannelEnabled] = useState(() => savedInit.toneChannelEnabled ?? { low: true, mid: true, high: true, subbass: true });
   const [subsonicFreq, setSubsonicFreq] = useState<number>(() => savedInit.subsonicFreq ?? 20);
   const [bassBoostEnabled, setBassBoostEnabled] = useState<boolean>(
     () => savedInit.bassBoostEnabled ?? ((savedInit.bassBoostGain ?? 0) > 0)
@@ -307,26 +283,6 @@ export default function App() {
   const [midTrimDb, setMidTrimDb] = useState<number>(() => savedInit.midTrimDb ?? 0);
   const [highTrimDb, setHighTrimDb] = useState<number>(() => savedInit.highTrimDb ?? 0);
   const [stereoWidth, setStereoWidth] = useState<number>(() => savedInit.stereoWidth ?? 100);
-  const [inputTrimDb, setInputTrimDb] = useState<number>(() => savedInit.inputTrimDb ?? 0);
-  const [inputTrimEnabled, setInputTrimEnabled] = useState<boolean>(() => savedInit.inputTrimEnabled ?? true);
-  const [parametricMixPct, setParametricMixPct] = useState<number>(() => savedInit.parametricMixPct ?? 100);
-
-  useEffect(() => {
-    engine.setInputTrim(inputTrimDb);
-    engine.setInputTrimEnabled(inputTrimEnabled);
-  }, [engine, inputTrimDb, inputTrimEnabled]);
-
-  useEffect(() => {
-    engine.setParametricMix(parametricMixPct);
-  }, [engine, parametricMixPct]);
-
-  useEffect(() => {
-    engine.setParametricEnabled(parametricEnabled);
-    engine.setMixerToneEnabled('low', toneChannelEnabled.low);
-    engine.setMixerToneEnabled('mid', toneChannelEnabled.mid);
-    engine.setMixerToneEnabled('high', toneChannelEnabled.high);
-    engine.setMixerToneEnabled('subbass', toneChannelEnabled.subbass);
-  }, [engine, parametricEnabled, toneChannelEnabled.low, toneChannelEnabled.mid, toneChannelEnabled.high, toneChannelEnabled.subbass]);
 
   // Real-Time Digital FX Bus State (persists across tabs, synced live to Web Audio FX bus)
   const [fxEnabled, setFxEnabled] = useState<boolean>(() => savedInit.fxEnabled ?? false);
@@ -511,21 +467,26 @@ export default function App() {
     leftPeak: -60,
     rightPeak: -60,
     leftVuNeedle: 0,
-    rightVuNeedle: 0
-  });
-  const [subBassLevels, setSubBassLevels] = useState<SubBassLevels>({
-    leftRmsDb: -120,
-    rightRmsDb: -120,
-    leftPeakDb: -120,
-    rightPeakDb: -120,
-    leftNeedle: 0,
-    rightNeedle: 0,
-    leftPeakLed: false,
-    rightPeakLed: false
+    rightVuNeedle: 0,
+    subLeftRms: -60,
+    subRightRms: -60,
+    subLeftVuNeedle: 0,
+    subRightVuNeedle: 0
   });
   const [fftData, setFftData] = useState<Uint8Array<ArrayBuffer> | null>(null);
   const [rtaFftData, setRtaFftData] = useState<Uint8Array<ArrayBuffer> | null>(null);
   const [isMicActive, setIsMicActive] = useState<boolean>(false);
+  const [isLineInActive, setIsLineInActive] = useState<boolean>(false);
+  const [systemCaptureStatus, setSystemCaptureStatus] = useState<SystemCaptureStatus>('idle');
+  const [inputLevels, setInputLevels] = useState<InputMeterLevels>({
+    leftPeakDb: -60,
+    rightPeakDb: -60,
+    leftRmsDb: -60,
+    rightRmsDb: -60,
+    clipping: false,
+    active: false
+  });
+  const [outputDeviceLabel, setOutputDeviceLabel] = useState<string | undefined>(undefined);
   const [isAudioPlaying, setIsAudioPlaying] = useState<boolean>(false);
   const [diagnostics, setDiagnostics] = useState<AudioHealthDiagnostics>(() => engine.getDiagnostics());
 
@@ -679,11 +640,6 @@ export default function App() {
     selectedPresetId,
     lVol,
     rVol,
-    inputTrimDb,
-    inputTrimEnabled,
-    parametricEnabled,
-    toneChannelEnabled,
-    parametricMixPct,
     bandsL,
     bandsR,
     paramPoints,
@@ -739,11 +695,6 @@ export default function App() {
     selectedPresetId,
     lVol,
     rVol,
-    inputTrimDb,
-    inputTrimEnabled,
-    parametricEnabled,
-    toneChannelEnabled,
-    parametricMixPct,
     bandsL,
     bandsR,
     paramPoints,
@@ -781,6 +732,9 @@ export default function App() {
       setDiagnostics(engine.getDiagnostics());
       setIsAudioPlaying(engine.isAudioPlaying());
       setIsMicActive(engine.isMicActive());
+      setIsLineInActive(engine.isLineInActive());
+      setSystemCaptureStatus(engine.getSystemCaptureStatus());
+      setInputLevels(engine.getInputMeterLevels());
     };
 
     const unsubscribe = engine.subscribeStateChange(refreshDiagnostics);
@@ -873,9 +827,7 @@ export default function App() {
         return;
       }
 
-      const audioActive = engine.isAudioPlaying() || engine.isMicActive() || engine.isLineInActive();
-      // Keep audio-thread work independent from display refresh. The SUB VU analyser
-      // is sampled only when the UI meter frame is due (about 24 Hz during playback).
+      const audioActive = engine.hasAnyActiveSignalSource();
       if (audioActive) {
         settleFramesRef.current = 40;
       }
@@ -897,10 +849,11 @@ export default function App() {
           }
 
           const currentLevels = engine.getAudioLevels();
-          const currentSubBassLevels = engine.getSubBassLevels(audioActive);
           setLevels(currentLevels);
-          setSubBassLevels(currentSubBassLevels);
           setIsAudioPlaying(engine.isAudioPlaying());
+          setIsLineInActive(engine.isLineInActive());
+          setSystemCaptureStatus(engine.getSystemCaptureStatus());
+          setInputLevels(engine.getInputMeterLevels());
 
           const slot = fftPingPongIdxRef.current;
           fftPingPongIdxRef.current = slot === 0 ? 1 : 0;
@@ -958,7 +911,6 @@ export default function App() {
 
   // Band Gain Change
   const handleBandGainChange = (channel: 'L' | 'R' | 'BOTH', index: number, value: number) => {
-    setSelectedPresetId('custom');
     let nextBandsL = bandsL;
     let nextBandsR = bandsR;
 
@@ -993,7 +945,6 @@ export default function App() {
 
   // Master Channel Volumes
   const handleVolumeChange = (channel: 'L' | 'R', value: number) => {
-    setSelectedPresetId('custom');
     if (channel === 'L') {
       setLVol(value);
       engine.setChannelVolume('L', value);
@@ -1015,7 +966,6 @@ export default function App() {
 
   // Parametric Points
   const handleUpdateParamPoint = (point: ParametricPoint) => {
-    setSelectedPresetId('custom');
     const updated = paramPoints.map((p, idx) => {
       if (p.id === point.id) {
         engine.updateParamPoint(idx, point);
@@ -1028,7 +978,6 @@ export default function App() {
   };
 
   const handleAddParamPoint = () => {
-    setSelectedPresetId('custom');
     if (paramPoints.length >= 8) return;
     const newId = paramPoints.length + 1;
     const newPoint: ParametricPoint = {
@@ -1046,16 +995,13 @@ export default function App() {
   };
 
   const handleRemoveParamPoint = (id: number) => {
-    setSelectedPresetId('custom');
     if (paramPoints.length <= 1) return;
     const updated = paramPoints.filter((p) => p.id !== id);
     setParamPoints(updated);
-    engine.setParamPoints(updated);
     recordSnapshot({ ...getCurrentStateSnapshot(), paramPoints: updated }, true);
   };
 
   const handleResetParamPoints = () => {
-    setSelectedPresetId('custom');
     const reset = paramPoints.map((p) => ({ ...p, gain: 0 }));
     setParamPoints(reset);
     reset.forEach((p, idx) => engine.updateParamPoint(idx, p));
@@ -1064,7 +1010,6 @@ export default function App() {
 
   // Compressor & Dynamics
   const handleToggleMbc = () => {
-    setSelectedPresetId('custom');
     const nextVal = !mbcEnabled;
     setMbcEnabled(nextVal);
     engine.setMbcEnabled(nextVal);
@@ -1072,7 +1017,6 @@ export default function App() {
   };
 
   const handleToggleLimiter = () => {
-    setSelectedPresetId('custom');
     const nextVal = !limiterEnabled;
     setLimiterEnabled(nextVal);
     engine.setLimiterEnabled(nextVal);
@@ -1081,21 +1025,18 @@ export default function App() {
   };
 
   const handleToggleAutoMakeup = () => {
-    setSelectedPresetId('custom');
     const nextVal = !autoMakeupEnabled;
     setAutoMakeupEnabled(nextVal);
     engine.setAutoMakeupEnabled(nextVal);
   };
 
   const handleToggleHeadroom = () => {
-    setSelectedPresetId('custom');
     const nextVal = !headroomMode;
     setHeadroomMode(nextVal);
     engine.setHeadroomTrim(nextVal ? -2.0 : 0);
   };
 
   const handleUpdateCompressor = (threshold: number, ratio: number, knee: number, attack: number) => {
-    setSelectedPresetId('custom');
     setCompThreshold(threshold);
     setCompRatio(ratio);
     setCompKnee(knee);
@@ -1114,21 +1055,18 @@ export default function App() {
 
   // Crossover & Subsonic
   const handleToggleCrossover = () => {
-    setSelectedPresetId('custom');
     const nextVal = !crossoverActive;
     setCrossoverActive(nextVal);
     engine.setCrossover(crossoverFreq, nextVal ? 'LOWPASS' : 'BYPASS');
   };
 
   const handleUpdateCrossover = (freq: number) => {
-    setSelectedPresetId('custom');
     setCrossoverFreq(freq);
     engine.setCrossover(freq, crossoverActive ? 'LOWPASS' : 'BYPASS');
     recordSnapshot({ ...getCurrentStateSnapshot(), crossoverFreq: freq }, false);
   };
 
   const handleUpdateSubsonic = (freq: number) => {
-    setSelectedPresetId('custom');
     setSubsonicFreq(freq);
     engine.setSubsonic(freq);
     recordSnapshot({ ...getCurrentStateSnapshot(), subsonicFreq: freq }, false);
@@ -1136,7 +1074,6 @@ export default function App() {
 
   // Bass Boost (dedicated enable toggle + 0-12 dB level + center frequency)
   const handleToggleBassBoost = () => {
-    setSelectedPresetId('custom');
     const nextEnabled = !bassBoostEnabled;
     const nextGain = nextEnabled && bassBoostGain <= 0 ? 4.0 : bassBoostGain;
     setBassBoostEnabled(nextEnabled);
@@ -1153,7 +1090,6 @@ export default function App() {
   };
 
   const handleUpdateBassBoost = (freq: number, gain: number, enabled: boolean = bassBoostEnabled) => {
-    setSelectedPresetId('custom');
     setBassBoostFreq(freq);
     setBassBoostGain(gain);
     setBassBoostEnabled(enabled);
@@ -1168,7 +1104,6 @@ export default function App() {
 
   // Spatial Stereo Width
   const handleUpdateStereoWidth = (width: number) => {
-    setSelectedPresetId('custom');
     setStereoWidth(width);
     engine.setStereoWidth(width);
     AudioDspPlugin.setVirtualizer({ enabled: width !== 100, strength: (width / 200) * 1000 });
@@ -1189,19 +1124,16 @@ export default function App() {
   }, [engine, fxEnabled, virtualizerEnabled, fxPreset, reverbTime, echoDelay, echoFeedback, fxMix]);
 
   const handleToggleFx = () => {
-    setSelectedPresetId('custom');
     void engine.initContext();
     setFxEnabled((prev) => !prev);
   };
 
   const handleToggleVirtualizer = () => {
-    setSelectedPresetId('custom');
     void engine.initContext();
     setVirtualizerEnabled((prev) => !prev);
   };
 
   const handleSelectFxPreset = (preset: 'STUDIO' | 'CLUB_DELAY' | 'STADIUM_REVERB' | 'VOCAL_AIR') => {
-    setSelectedPresetId('custom');
     void engine.initContext();
     setFxPreset(preset);
     setFxEnabled(true);
@@ -1234,7 +1166,6 @@ export default function App() {
     echoFeedback?: number;
     fxMix?: number;
   }) => {
-    setSelectedPresetId('custom');
     void engine.initContext();
     setFxPreset('CUSTOM');
     if (typeof patch.reverbTime === 'number') setReverbTime(patch.reverbTime);
@@ -1252,11 +1183,17 @@ export default function App() {
   // Presets Application with full AudioPreset schema (30-band L/R + Parametric + Mixer + Dynamics + Spatial + FX)
   // Preserves user's current L VOL / R VOL sliders and engages DSP with real-time auditioning
   const handleApplyPreset = (preset: AudioPreset) => {
-    // Preserve the user's current DSP ON/OFF and A/B comparison state.
+    // 1. Ensure Master DSP is actively engaged and in tuned Mode A
+    setMasterDspOn(true);
+    engine.setMasterDsp(true);
+    setAbCompareMode('A');
+    engine.setAbCompareMode('A');
+
     setSelectedPresetId(preset.id);
     const nextBands = [...preset.eq30Bands];
     setBandsL(nextBands);
     setBandsR([...nextBands]);
+    setLinkLR(preset.linkLR);
 
     // 2. Apply all 30 EQ bands atomically to Web Audio filters and Native Android plugin
     engine.setAllBands('BOTH', nextBands);
@@ -1275,10 +1212,16 @@ export default function App() {
           { id: 6, freq: 16000, gain: nextBands[28] ?? 0, q: 0.8, type: 'BELL', enabled: true }
         ];
     setParamPoints(nextParamPoints);
-    engine.setParamPoints(nextParamPoints);
+    nextParamPoints.forEach((p, idx) => engine.updateParamPoint(idx, p));
 
-    // 4. Apply preset-defined sub-bass tuning only; preserve independent LOW/MID/HIGH trims.
+    // 4. Update Mixer tone levels in real time (keeping user L VOL / R VOL untouched)
+    setLowTrimDb(preset.mixer.lowDb);
+    setMidTrimDb(preset.mixer.midDb);
+    setHighTrimDb(preset.mixer.highDb);
     setSubBassDb(preset.mixer.subBassDb);
+    engine.setMixerTone('low', preset.mixer.lowDb);
+    engine.setMixerTone('mid', preset.mixer.midDb);
+    engine.setMixerTone('high', preset.mixer.highDb);
     engine.setMixerTone('subbass', preset.mixer.subBassDb);
 
     setSubsonicFreq(preset.mixer.subsonicHz);
@@ -1323,10 +1266,38 @@ export default function App() {
       release: 250
     });
 
-    // Spatial width and FX are independent user controls; preserve them when loading a preset.
+    // 6. Spatial parameters
+    const width = preset.spatial.enabled ? 100 + preset.spatial.widthPct : 100;
+    setStereoWidth(width);
+    engine.setStereoWidth(width);
+    AudioDspPlugin.setVirtualizer({
+      enabled: width !== 100,
+      strength: (width / 200) * 1000
+    });
 
-    // 8. Preset selection is DSP-only: never resume AudioContext or start/unpause
-    // any demo, audition, test track, or preview. Existing playback is left untouched.
+    // 7. FX bus parameters if defined in preset
+    if (preset.fx) {
+      const virt = typeof preset.fx.virtualizerEnabled === 'boolean' ? preset.fx.virtualizerEnabled : virtualizerEnabled;
+      setVirtualizerEnabled(virt);
+      setFxEnabled(preset.fx.enabled);
+      setFxPreset(preset.fx.preset);
+      setReverbTime(preset.fx.reverbTime);
+      setEchoDelay(preset.fx.echoDelayMs);
+      setEchoFeedback(preset.fx.echoFeedbackPct);
+      setFxMix(preset.fx.fxMixPct);
+      engine.setFxState({
+        enabled: preset.fx.enabled,
+        virtualizerEnabled: virt,
+        preset: preset.fx.preset,
+        reverbTime: preset.fx.reverbTime,
+        echoDelayMs: preset.fx.echoDelayMs,
+        echoFeedbackPct: preset.fx.echoFeedbackPct,
+        fxMixPct: preset.fx.fxMixPct
+      });
+    }
+
+    // 8. Initialize AudioContext cleanly without auto-playing demo or test tracks
+    void engine.initContext();
 
     // 9. Record immediate snapshot in undo history
     recordSnapshot(
@@ -1335,7 +1306,7 @@ export default function App() {
         bandsR: [...nextBands],
         lVol,
         rVol,
-        linkLR,
+        linkLR: preset.linkLR,
         paramPoints: nextParamPoints,
         mbcEnabled: preset.dynamics.mbcEnabled,
         limiterEnabled: preset.mixer.limiterEnabled,
@@ -1345,10 +1316,10 @@ export default function App() {
         bassBoostGain: boostGain,
         bassBoostFreq: nextBoostFreq,
         subBassDb: preset.mixer.subBassDb,
-        lowTrimDb,
-        midTrimDb,
-        highTrimDb,
-        stereoWidth
+        lowTrimDb: preset.mixer.lowDb,
+        midTrimDb: preset.mixer.midDb,
+        highTrimDb: preset.mixer.highDb,
+        stereoWidth: width
       },
       true
     );
@@ -1357,7 +1328,6 @@ export default function App() {
   const [longThrowMode, setLongThrowMode] = useState<'OFF' | 'NEAR' | 'MID' | 'FAR'>('OFF');
 
   const handleUpdateLongThrow = useCallback((mode: 'OFF' | 'NEAR' | 'MID' | 'FAR') => {
-    setSelectedPresetId('custom');
     setLongThrowMode(mode);
     const boost = mode === 'FAR' ? 4.5 : mode === 'MID' ? 3.0 : mode === 'NEAR' ? 1.5 : 0.0;
     setBandsL((prev) => {
@@ -1395,7 +1365,6 @@ export default function App() {
 
 
   const handleResetBands = () => {
-    setSelectedPresetId('custom');
     const zeroBands = new Array(30).fill(0);
     setBandsL(zeroBands);
     setBandsR(zeroBands);
@@ -1565,7 +1534,7 @@ export default function App() {
 
       // Priority 3: Root MIXER view with no open modals — require double-back confirmation
       const now = Date.now();
-      const audioOngoing = engine.isAudioPlaying() || engine.isMicActive();
+      const audioOngoing = engine.hasAnyActiveSignalSource();
       const withinDoubleBackWindow = now - lastRootBackAtRef.current < 2400;
 
       if (!withinDoubleBackWindow) {
@@ -1753,14 +1722,7 @@ export default function App() {
   };
 
   const handleFaderChange = (channelId: string, val: number) => {
-    setSelectedPresetId('custom');
-    if (channelId === 'input') {
-      setInputTrimDb(val);
-      engine.setInputTrim(val);
-    } else if (channelId === 'param') {
-      setParametricMixPct(val);
-      engine.setParametricMix(val);
-    } else if (channelId === 'low') {
+    if (channelId === 'low') {
       setLowTrimDb(val);
       engine.setMixerTone('low', val);
       recordSnapshot({ ...getCurrentStateSnapshot(), lowTrimDb: val }, false);
@@ -1772,8 +1734,6 @@ export default function App() {
       setHighTrimDb(val);
       engine.setMixerTone('high', val);
       recordSnapshot({ ...getCurrentStateSnapshot(), highTrimDb: val }, false);
-    } else if (channelId === 'xover') {
-      handleUpdateCrossover(val);
     } else if (channelId === 'bass') {
       handleUpdateBassBoost(bassBoostFreq, val, val > 0 ? true : bassBoostEnabled);
     } else if (channelId === 'subsonic') {
@@ -1782,28 +1742,6 @@ export default function App() {
       setSubBassDb(val);
       engine.setMixerTone('subbass', val);
       recordSnapshot({ ...getCurrentStateSnapshot(), subBassDb: val }, false);
-    }
-  };
-
-  const handleConsoleChannelToggle = (channelId: string, enabled: boolean) => {
-    setSelectedPresetId('custom');
-    if (channelId === 'input') {
-      setInputTrimEnabled(enabled);
-      engine.setInputTrimEnabled(enabled);
-    } else if (channelId === 'param') {
-      setParametricEnabled(enabled);
-      engine.setParametricEnabled(enabled);
-    } else if (channelId === 'xover') {
-      setCrossoverActive(enabled);
-      engine.setCrossover(crossoverFreq, enabled ? 'LOWPASS' : 'BYPASS');
-      recordSnapshot({ ...getCurrentStateSnapshot(), crossoverActive: enabled }, true);
-    } else if (channelId === 'low' || channelId === 'mid' || channelId === 'high' || channelId === 'subbass') {
-      setToneChannelEnabled((prev) => ({ ...prev, [channelId]: enabled }));
-      engine.setMixerToneEnabled(channelId as 'low' | 'mid' | 'high' | 'subbass', enabled);
-    } else if (channelId === 'bass') {
-      handleUpdateBassBoost(bassBoostFreq, bassBoostGain, enabled);
-    } else if (channelId === 'subsonic') {
-      handleUpdateSubsonic(enabled ? (subsonicFreq || 20) : 0);
     }
   };
 
@@ -1869,7 +1807,7 @@ export default function App() {
         void engine.initContext();
         armWebHistoryGuard();
       }}
-      className="app-safe-shell console-chassis m-0 bg-[#090b0f] text-slate-100 font-mono-console select-none relative"
+      className="app-safe-shell m-0 bg-[#090b0f] text-slate-100 font-mono-console select-none relative"
     >
       {showSplash && <StudioSplashIntro t={t} onComplete={handleSplashComplete} />}
       {/* Landscape Orientation Recommendation for Mobile Portrait */}
@@ -1918,6 +1856,8 @@ export default function App() {
         ledBarEnabled={ledBarEnabled}
         rtaOverlayEnabled={rtaOverlayEnabled}
         audioHealthStatus={diagnostics.overallStatus}
+        isLineInActive={isLineInActive}
+        systemCaptureStatus={systemCaptureStatus}
         onSelectTab={handleSelectTab}
         onChangeLanguage={handleChangeLanguage}
         onToggleMasterDsp={handleToggleMasterDsp}
@@ -1932,12 +1872,11 @@ export default function App() {
       />
 
       {/* Main Tab View Canvas */}
-      <main ref={mainContentRef} className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain flex flex-col relative">
+      <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain flex flex-col relative">
         {activeTab === 'MIXER' && (
           <MixerView
             t={t}
             levels={levels}
-            subBassLevels={subBassLevels}
             fftData={fftData}
             rtaFftData={rtaFftData}
             sampleRate={engine.getSampleRate()}
@@ -1979,6 +1918,16 @@ export default function App() {
             activePresetId={selectedPresetId}
             onChangeLongThrow={handleUpdateLongThrow}
             onSelectEnvironment={handleSelectEnvironment}
+            engine={engine}
+            abCompareMode={abCompareMode}
+            dspGraphConnected={diagnostics.dspGraphConnected}
+            isLineInActive={isLineInActive}
+            systemCaptureStatus={systemCaptureStatus}
+            activeSource={diagnostics.activeSource}
+            inputLevels={inputLevels}
+            outputDeviceLabel={outputDeviceLabel}
+            onOutputDeviceChanged={setOutputDeviceLabel}
+            onShowToast={showAppToast}
           />
         )}
 
@@ -2025,13 +1974,7 @@ export default function App() {
         {activeTab === 'CONSOLE' && (
           <ConsoleView
             t={t}
-            bandMode={eqBandMode}
-            onChangeBandMode={(mode) => {
-              setEqBandMode(mode);
-              recordSnapshot({ ...getCurrentStateSnapshot(), eqBandMode: mode }, true);
-            }}
             levels={levels}
-            subBassLevels={subBassLevels}
             fftData={fftData}
             rtaFftData={rtaFftData}
             sampleRate={engine.getSampleRate()}
@@ -2043,14 +1986,7 @@ export default function App() {
               bassBoostEnabled,
               bassBoostGain,
               subsonicFreq,
-              subBassDb,
-              inputTrimDb,
-              inputTrimEnabled,
-              parametricMixPct,
-              crossoverActive,
-              crossoverFreq,
-              parametricEnabled,
-              toneEnabled: toneChannelEnabled
+              subBassDb
             }}
             masterDspOn={masterDspOn && abCompareMode === 'A'}
             ledBarEnabled={ledBarEnabled}
@@ -2067,7 +2003,16 @@ export default function App() {
             onUploadAudioFile={handleUploadAudioFile}
             onChangeRtaSpeed={handleChangeRtaSpeed}
             onFaderChange={handleFaderChange}
-            onToggleChannelActive={handleConsoleChannelToggle}
+            engine={engine}
+            abCompareMode={abCompareMode}
+            dspGraphConnected={diagnostics.dspGraphConnected}
+            isLineInActive={isLineInActive}
+            systemCaptureStatus={systemCaptureStatus}
+            activeSource={diagnostics.activeSource}
+            inputLevels={inputLevels}
+            outputDeviceLabel={outputDeviceLabel}
+            onOutputDeviceChanged={setOutputDeviceLabel}
+            onShowToast={showAppToast}
           />
         )}
 
@@ -2186,18 +2131,11 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'ROUTING' && (
-          <RoutingView
-            language={language}
-            diagnostics={diagnostics}
-            masterDspOn={masterDspOn}
-            abCompareMode={abCompareMode}
-            isLineInActive={engine.isLineInActive()}
-            engine={engine}
-            isAudioPlaying={isAudioPlaying}
-            onTogglePlayDemo={handleTogglePlayDemo}
-            onUploadAudioFile={handleUploadAudioFile}
-            onShowToast={showAppToast}
+        {activeTab === 'EXT / IO' && (
+          <ExtIoView
+            sampleRate={nowPlaying.sampleRate}
+            bitDepth={nowPlaying.bitDepth}
+            channels={nowPlaying.channels}
           />
         )}
       </main>

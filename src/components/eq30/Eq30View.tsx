@@ -167,8 +167,6 @@ export const Eq30View: React.FC<Eq30ViewProps> = ({
             const bandMeter =
               fftVal > 3 || needle > 3
                 ? Math.min(100, Math.max(fftVal, needle * 0.75) * gainFactor)
-                : masterDspOn
-                ? Math.max(0, (10 + 8 * Math.sin(idlePhase * 0.1 + idx * 0.45 + (isLeft ? 0 : 1.1))) * gainFactor)
                 : 0;
 
             return (
@@ -330,7 +328,7 @@ export const Eq30View: React.FC<Eq30ViewProps> = ({
             step={0.5}
             defaultValue={0}
             unit="dB"
-            meterLevel={levels.leftVuNeedle > 2 ? levels.leftVuNeedle : masterDspOn ? 12 + 6 * Math.sin(idlePhase * 0.09) : 0}
+            meterLevel={levels.leftVuNeedle > 2 ? levels.leftVuNeedle : 0}
             peakLevel={((levels.leftPeak + 60) / 66) * 100}
             ledEnabled={ledBarEnabled}
             fillHeight={true}
@@ -356,7 +354,7 @@ export const Eq30View: React.FC<Eq30ViewProps> = ({
             step={0.5}
             defaultValue={0}
             unit="dB"
-            meterLevel={levels.rightVuNeedle > 2 ? levels.rightVuNeedle : masterDspOn ? 12 + 6 * Math.sin(idlePhase * 0.09 + 0.8) : 0}
+            meterLevel={levels.rightVuNeedle > 2 ? levels.rightVuNeedle : 0}
             peakLevel={((levels.rightPeak + 60) / 66) * 100}
             ledEnabled={ledBarEnabled}
             fillHeight={true}

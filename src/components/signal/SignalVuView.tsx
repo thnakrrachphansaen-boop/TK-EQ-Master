@@ -85,6 +85,10 @@ export const SignalVuView: React.FC<SignalVuViewProps> = ({
       ? d.sourceTestBeat
       : diagnostics.activeSource === 'microphone'
       ? d.sourceMic
+      : diagnostics.activeSource === 'line_in'
+      ? d.sourceLineIn
+      : diagnostics.activeSource === 'system_capture'
+      ? d.sourceSystemCapture
       : d.sourceNone;
 
   const chainLabel = !diagnostics.dspGraphConnected
@@ -200,8 +204,11 @@ export const SignalVuView: React.FC<SignalVuViewProps> = ({
               peakL={levels.leftPeak}
               peakR={levels.rightPeak}
             />
-            <div className="flex justify-between text-[9px] font-mono-console text-slate-400 mt-2 px-1">
+            <div className="flex flex-wrap justify-between text-[9px] font-mono-console text-slate-400 mt-2 px-1 gap-2">
               <span>HEADROOM: {Math.max(0, -levels.leftPeak).toFixed(1)} dB</span>
+              <span className="text-cyan-300 font-bold">
+                SUB 25–80Hz: L {(levels.subLeftRms ?? -60).toFixed(1)} / R {(levels.subRightRms ?? -60).toFixed(1)} dBFS
+              </span>
               <span className="text-emerald-400 font-bold">
                 24-BIT / {(diagnostics.sampleRate / 1000).toFixed(1)}kHz FLOAT32
               </span>

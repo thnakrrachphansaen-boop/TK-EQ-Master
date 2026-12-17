@@ -1,3 +1,4 @@
+import { Capacitor, PluginListenerHandle } from '@capacitor/core';
 import {
   AudioLevels,
   ParametricPoint,
@@ -5,7 +6,9 @@ import {
   AudioHealthDiagnostics,
   AudioHealthIssueCode,
   AudioContextHealthState,
-  AudioSourceKind
+  AudioSourceKind,
+  SystemCaptureStatus,
+  InputMeterLevels
 } from '../types/dsp';
 
 export const ISO_FREQUENCIES_30 = [
@@ -26,7 +29,7 @@ export class AudioDspEngine {
   private currentAudioUrl: string | null = null;
   private isSynthesizing = false;
   private synthInterval: number | null = null;
-  private synthOscillators: AudioScheduledSourceNode[] = [];
+  private synthOscillators: OscillatorNode[] = [];
   private lastAudioError: 'mic_permission_denied' | 'playback_error' | null = null;
   private lastClipTimestamp = 0;
   private latestPeakDb = -60;
@@ -35,9 +38,6 @@ export class AudioDspEngine {
   // Master toggles
   private masterDspOn = true;
   private masterGainNode: GainNode | null = null;
-  private inputTrimGainNode: GainNode | null = null;
-  private storedInputTrimDb = 0;
-  private inputTrimEnabled = true;
   private lVolGainNode: GainNode | null = null;
   private rVolGainNode: GainNode | null = null;
 
@@ -51,10 +51,6 @@ export class AudioDspEngine {
 
   // Parametric filters
   private paramFilters: BiquadFilterNode[] = [];
-  private paramDryGainNode: GainNode | null = null;
-  private paramWetGainNode: GainNode | null = null;
-  private parametricSumNode: GainNode | null = null;
-  private storedParametricMixPct = 100;
 
   // Dynamics & Limiter
   private compressorNode: DynamicsCompressorNode | null = null;
@@ -110,40 +106,41 @@ export class AudioDspEngine {
   private lastBuiltReverbTime = -1;
   private lastBuiltVirtualizer = true;
 
-  // Analysers
+  // Analysers (Full-range + Dedicated 25Hz-80Hz Sub-Bass L/R + Pre-DSP Input Peak/Clip)
   private analyserLeft: AnalyserNode | null = null;
   private analyserRight: AnalyserNode | null = null;
   private analyserMaster: AnalyserNode | null = null;
   private analyserRta: AnalyserNode | null = null;
-
-  // Isolated post-limiter 25–80 Hz stereo measurement branch (never feeds main output).
-  private subMeterSplitter: ChannelSplitterNode | null = null;
-  private subHighPassL: BiquadFilterNode | null = null;
-  private subHighPassR: BiquadFilterNode | null = null;
-  private subLowPassL: BiquadFilterNode | null = null;
-  private subLowPassR: BiquadFilterNode | null = null;
+  private subHpfL: BiquadFilterNode | null = null;
+  private subHpfR: BiquadFilterNode | null = null;
+  private subLpfL: BiquadFilterNode | null = null;
+  private subLpfR: BiquadFilterNode | null = null;
   private subAnalyserL: AnalyserNode | null = null;
   private subAnalyserR: AnalyserNode | null = null;
-  private subMeterSilentGain: GainNode | null = null;
-  private subTimeDataL: Float32Array<ArrayBuffer> | null = null;
-  private subTimeDataR: Float32Array<ArrayBuffer> | null = null;
-  private subVuL = 0;
-  private subVuR = 0;
-  private subVuVelL = 0;
-  private subVuVelR = 0;
-  private lastSubVuTimestampMs = 0;
+  private inputSplitter: ChannelSplitterNode | null = null;
+  private inputAnalyserL: AnalyserNode | null = null;
+  private inputAnalyserR: AnalyserNode | null = null;
 
   // FFT data arrays
   private fftData: Uint8Array<ArrayBuffer> | null = null;
   private rtaFftData: Uint8Array<ArrayBuffer> | null = null;
   private timeDataL: Uint8Array<ArrayBuffer> | null = null;
   private timeDataR: Uint8Array<ArrayBuffer> | null = null;
+  private subTimeDataL: Uint8Array<ArrayBuffer> | null = null;
+  private subTimeDataR: Uint8Array<ArrayBuffer> | null = null;
+  private inputTimeDataL: Uint8Array<ArrayBuffer> | null = null;
+  private inputTimeDataR: Uint8Array<ArrayBuffer> | null = null;
+  private lastInputClipAt = 0;
 
   // Ballistics for mechanical analog VU needle physics (position + angular velocity)
-  private vuL = 6;
-  private vuR = 6;
+  private vuL = 0;
+  private vuR = 0;
   private vuVelL = 0;
   private vuVelR = 0;
+  private subVuL = 0;
+  private subVuR = 0;
+  private subVuVelL = 0;
+  private subVuVelR = 0;
   private lastVuTimestampMs = 0;
 
   // Mic stream
@@ -156,14 +153,46 @@ export class AudioDspEngine {
   private lineInGainNode: GainNode | null = null;
   private lineInMonoSplitter: ChannelSplitterNode | null = null;
   private lineInMonoMerger: ChannelMergerNode | null = null;
+  private inputTrimDb = 0;
+  private inputMonoSum = false;
+  private outputDeviceId = 'default';
 
-  // Android MediaProjection PCM chunks are queued into the same input trim/DSP graph.
-  private systemAudioSources = new Set<AudioBufferSourceNode>();
-  private systemAudioNextStartTime = 0;
-
+  // System / Other-App Audio Capture (Android AudioPlaybackCapture or Browser getDisplayMedia)
+  private systemCaptureStatus: SystemCaptureStatus = 'idle';
+  private systemCaptureStream: MediaStream | null = null;
+  private systemCaptureSource: MediaStreamAudioSourceNode | null = null;
+  private systemCaptureScriptNode: ScriptProcessorNode | null = null;
+  private systemCaptureGainNode: GainNode | null = null;
+  private systemCaptureMonoSplitter: ChannelSplitterNode | null = null;
+  private systemCaptureMonoMerger: ChannelMergerNode | null = null;
+  private nativePcmListener: PluginListenerHandle | null = null;
+  private nativeStatusListener: PluginListenerHandle | null = null;
+  private readonly pcmRingCapacity = 16384;
+  private pcmRingL = new Float32Array(16384);
+  private pcmRingR = new Float32Array(16384);
+  private pcmRingReadIdx = 0;
+  private pcmRingWriteIdx = 0;
+  private pcmRingAvailable = 0;
 
   private constructor() {
-    // Lazy initialized on first user gesture
+    // Restore saved I/O preferences cleanly
+    try {
+      const saved = localStorage.getItem('tk_eq_io_prefs_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (typeof parsed.trimDb === 'number' && Number.isFinite(parsed.trimDb)) {
+          this.inputTrimDb = Math.max(-12, Math.min(12, parsed.trimDb));
+        }
+        if (typeof parsed.monoSum === 'boolean') {
+          this.inputMonoSum = parsed.monoSum;
+        }
+        if (typeof parsed.outputDeviceId === 'string') {
+          this.outputDeviceId = parsed.outputDeviceId;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   public static getInstance(): AudioDspEngine {
@@ -183,10 +212,7 @@ export class AudioDspEngine {
       const AudioCtxClass =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      // This app is primarily a music playback processor. Prefer the browser's
-      // playback-oriented buffering to reduce underruns on Android WebView.
-      // Control changes remain smoothed by AudioParam automation.
-      this.ctx = new AudioCtxClass({ latencyHint: 'playback' });
+      this.ctx = new AudioCtxClass({ latencyHint: 'interactive' });
       this.ctx.onstatechange = () => {
         this.notifyStateChange();
       };
@@ -256,10 +282,6 @@ export class AudioDspEngine {
     this.masterGainNode = this.ctx.createGain();
     this.masterGainNode.gain.value = 1.0;
 
-    // Shared input trim stage: every source enters this node before the DSP chain.
-    this.inputTrimGainNode = this.ctx.createGain();
-    this.inputTrimGainNode.gain.value = this.inputTrimEnabled ? Math.pow(10, this.storedInputTrimDb / 20) : 0;
-
     // 2. Channel Splitter & Merger for Dual 30-Band Graphic EQ
     this.splitter = this.ctx.createChannelSplitter(2);
     this.merger = this.ctx.createChannelMerger(2);
@@ -318,8 +340,6 @@ export class AudioDspEngine {
         : 'allpass';
     this.subsonicFilter.frequency.value = Math.max(15, this.storedSubsonicFreq || 20);
     this.subsonicFilter.Q.value = 0.707;
-    this.inputTrimGainNode.connect(this.subsonicFilter);
-    this.subsonicFilter.connect(this.splitter);
 
     // 4. Bass Boost (lowshelf filter) & Dedicated Sub-Bass / Mixer Tone Filters
     this.bassBoostFilter = this.ctx.createBiquadFilter();
@@ -369,20 +389,11 @@ export class AudioDspEngine {
       return pf;
     });
 
-    this.paramDryGainNode = this.ctx.createGain();
-    this.paramWetGainNode = this.ctx.createGain();
-    this.parametricSumNode = this.ctx.createGain();
-    this.merger.connect(this.paramDryGainNode);
-    this.paramDryGainNode.connect(this.parametricSumNode);
-
     let prevParam: AudioNode = this.merger;
     for (const pf of this.paramFilters) {
       prevParam.connect(pf);
       prevParam = pf;
     }
-    prevParam.connect(this.paramWetGainNode);
-    this.paramWetGainNode.connect(this.parametricSumNode);
-    this.applyParametricMix(true);
 
     // 7. Multi-band Dynamics Compressor
     this.compressorNode = this.ctx.createDynamicsCompressor();
@@ -472,38 +483,78 @@ export class AudioDspEngine {
 
     const fxDelaySplitter = this.ctx.createChannelSplitter(2);
 
-    // 11. Analysers
+    // 11. Analysers (Main L/R, Master, RTA 4096, Dual L/R 25-80Hz Sub, Pre-DSP Input L/R)
     this.analyserLeft = this.ctx.createAnalyser();
     this.analyserRight = this.ctx.createAnalyser();
     this.analyserMaster = this.ctx.createAnalyser();
     this.analyserRta = this.ctx.createAnalyser();
+    this.subAnalyserL = this.ctx.createAnalyser();
+    this.subAnalyserR = this.ctx.createAnalyser();
+    this.inputSplitter = this.ctx.createChannelSplitter(2);
+    this.inputAnalyserL = this.ctx.createAnalyser();
+    this.inputAnalyserR = this.ctx.createAnalyser();
 
     this.analyserLeft.fftSize = 256;
     this.analyserRight.fftSize = 256;
     this.analyserMaster.fftSize = 512;
     this.analyserMaster.smoothingTimeConstant = 0.85;
+    this.subAnalyserL.fftSize = 256;
+    this.subAnalyserR.fftSize = 256;
+    this.inputAnalyserL.fftSize = 256;
+    this.inputAnalyserR.fftSize = 256;
 
     this.analyserRta.fftSize = 4096;
     this.analyserRta.minDecibels = -90;
     this.analyserRta.maxDecibels = -6;
     this.analyserRta.smoothingTimeConstant = 0.68;
 
+    // 25Hz-80Hz Bandpass filters for dedicated Dual L/R SUB VU metering
+    this.subHpfL = this.ctx.createBiquadFilter();
+    this.subHpfL.type = 'highpass';
+    this.subHpfL.frequency.value = 25;
+    this.subHpfL.Q.value = 0.707;
+
+    this.subHpfR = this.ctx.createBiquadFilter();
+    this.subHpfR.type = 'highpass';
+    this.subHpfR.frequency.value = 25;
+    this.subHpfR.Q.value = 0.707;
+
+    this.subLpfL = this.ctx.createBiquadFilter();
+    this.subLpfL.type = 'lowpass';
+    this.subLpfL.frequency.value = 80;
+    this.subLpfL.Q.value = 0.707;
+
+    this.subLpfR = this.ctx.createBiquadFilter();
+    this.subLpfR.type = 'lowpass';
+    this.subLpfR.frequency.value = 80;
+    this.subLpfR.Q.value = 0.707;
+
     this.fftData = new Uint8Array(this.analyserMaster.frequencyBinCount);
     this.rtaFftData = new Uint8Array(this.analyserRta.frequencyBinCount);
     this.timeDataL = new Uint8Array(this.analyserLeft.fftSize);
     this.timeDataR = new Uint8Array(this.analyserRight.fftSize);
+    this.subTimeDataL = new Uint8Array(this.subAnalyserL.fftSize);
+    this.subTimeDataR = new Uint8Array(this.subAnalyserR.fftSize);
+    this.inputTimeDataL = new Uint8Array(this.inputAnalyserL.fftSize);
+    this.inputTimeDataR = new Uint8Array(this.inputAnalyserR.fftSize);
+
+    this.inputSplitter.connect(this.inputAnalyserL, 0);
+    this.inputSplitter.connect(this.inputAnalyserR, 1);
 
     // Link Post-Graphic Chain:
-    // Input Trim -> Subsonic HPF -> L/R Graphic EQ -> Parametric EQ -> Bass/Tone -> XOVER
-    // -> Stereo Width -> Compressor -> Makeup/Headroom -> FX Bus -> Peak Limiter -> Master Output.
-    this.parametricSumNode.connect(this.bassBoostFilter);
+    // prevParam -> Subsonic -> BassBoost -> SubBass -> ToneL/M/H -> Crossover -> Compressor -> MakeupGain -> M/S Width -> FX Bus -> Limiter -> MasterGain
+    prevParam.connect(this.subsonicFilter);
+    this.subsonicFilter.connect(this.bassBoostFilter);
     this.bassBoostFilter.connect(this.subBassFilter);
     this.subBassFilter.connect(this.toneLowFilter);
     this.toneLowFilter.connect(this.toneMidFilter);
     this.toneMidFilter.connect(this.toneHighFilter);
     this.toneHighFilter.connect(this.crossoverFilter);
-    // Connect XOVER -> M/S Stereo Width Matrix; dynamics follow the width stage.
-    this.crossoverFilter.connect(this.widthSplitter);
+    this.crossoverFilter.connect(this.compressorNode);
+    this.compressorNode.connect(this.makeupGainNode);
+
+    // Connect MakeupGain -> M/S Stereo Width Matrix
+    this.makeupGainNode.connect(this.widthSplitter);
     this.widthSplitter.connect(this.msMidLL, 0);
     this.widthSplitter.connect(this.msMidRL, 1);
     this.widthSplitter.connect(this.msSideLL, 0);
@@ -523,13 +574,11 @@ export class AudioDspEngine {
     this.msSideLR.connect(this.widthMerger, 0, 1);
     this.msSideRR.connect(this.widthMerger, 0, 1);
 
-    // Connect Stereo Width -> Dynamics -> Makeup/Headroom -> Parallel FX Bus -> Limiter.
-    this.widthMerger.connect(this.compressorNode);
-    this.compressorNode.connect(this.makeupGainNode);
-    this.makeupGainNode.connect(this.fxDryGain);
+    // Connect M/S Width Merger -> Parallel FX Bus -> Peak Limiter -> MasterGain
+    this.widthMerger.connect(this.fxDryGain);
     this.fxDryGain.connect(this.fxSummingBus);
 
-    this.makeupGainNode.connect(this.fxSendGain);
+    this.widthMerger.connect(this.fxSendGain);
     // Reverb branch (dual-convolver crossfade for click-free live IR updates)
     this.fxSendGain.connect(this.fxReverbPreHpf);
     this.fxReverbPreHpf.connect(this.fxConvolverA);
@@ -566,52 +615,25 @@ export class AudioDspEngine {
     this.masterGainNode.connect(this.analyserRta);
     this.masterGainNode.connect(this.ctx.destination);
 
-    // Also connect pre-output channels to L/R analysers for stereo VU meters
+    // Also connect pre-output channels to L/R analysers & 25-80Hz Sub analysers
     const postSplitter = this.ctx.createChannelSplitter(2);
     this.masterGainNode.connect(postSplitter);
     postSplitter.connect(this.analyserLeft, 0);
     postSplitter.connect(this.analyserRight, 1);
 
-    // Dedicated post-DSP stereo tap: after EQ, tone/bass, dynamics, FX and peak limiter.
-    // Each analyser is isolated from the audible route via a zero-gain sink.
-    this.subMeterSplitter = this.ctx.createChannelSplitter(2);
-    this.subHighPassL = this.ctx.createBiquadFilter();
-    this.subHighPassR = this.ctx.createBiquadFilter();
-    this.subLowPassL = this.ctx.createBiquadFilter();
-    this.subLowPassR = this.ctx.createBiquadFilter();
-    this.subAnalyserL = this.ctx.createAnalyser();
-    this.subAnalyserR = this.ctx.createAnalyser();
-    this.subMeterSilentGain = this.ctx.createGain();
+    if (this.subHpfL && this.subLpfL && this.subAnalyserL && this.subHpfR && this.subLpfR && this.subAnalyserR) {
+      postSplitter.connect(this.subHpfL, 0);
+      this.subHpfL.connect(this.subLpfL);
+      this.subLpfL.connect(this.subAnalyserL);
 
-    for (const filter of [this.subHighPassL, this.subHighPassR]) {
-      filter.type = 'highpass';
-      filter.frequency.value = 25;
-      filter.Q.value = 0.707;
+      postSplitter.connect(this.subHpfR, 1);
+      this.subHpfR.connect(this.subLpfR);
+      this.subLpfR.connect(this.subAnalyserR);
     }
-    for (const filter of [this.subLowPassL, this.subLowPassR]) {
-      filter.type = 'lowpass';
-      filter.frequency.value = 80;
-      filter.Q.value = 0.707;
-    }
-    for (const analyser of [this.subAnalyserL, this.subAnalyserR]) {
-      analyser.fftSize = 2048;
-      analyser.smoothingTimeConstant = 0.6;
-    }
-    this.subMeterSilentGain.gain.value = 0;
 
-    this.masterGainNode.connect(this.subMeterSplitter);
-    this.subMeterSplitter.connect(this.subHighPassL, 0);
-    this.subHighPassL.connect(this.subLowPassL);
-    this.subLowPassL.connect(this.subAnalyserL);
-    this.subMeterSplitter.connect(this.subHighPassR, 1);
-    this.subHighPassR.connect(this.subLowPassR);
-    this.subLowPassR.connect(this.subAnalyserR);
-    this.subAnalyserL.connect(this.subMeterSilentGain);
-    this.subAnalyserR.connect(this.subMeterSilentGain);
-    this.subMeterSilentGain.connect(this.ctx.destination);
-
-    this.subTimeDataL = new Float32Array(this.subAnalyserL.fftSize);
-    this.subTimeDataR = new Float32Array(this.subAnalyserR.fftSize);
+    if (this.outputDeviceId && this.outputDeviceId !== 'default') {
+      void this.setOutputDevice(this.outputDeviceId);
+    }
 
     // Build initial reverb impulse & hydrate any tuning values applied before AudioContext init
     this.rebuildReverbImpulse(this.storedFxReverbTime, this.storedFxVirtualizer, true);
@@ -638,8 +660,6 @@ export class AudioDspEngine {
   private storedBandsL: number[] = new Array(30).fill(0);
   private storedBandsR: number[] = new Array(30).fill(0);
   private storedParamPoints: ParametricPoint[] = [];
-  private parametricEnabled = true;
-  private mixerToneEnabled: Record<'low' | 'mid' | 'high' | 'subbass', boolean> = { low: true, mid: true, high: true, subbass: true };
   private storedLVol = 0;
   private storedRVol = 0;
   private storedBassBoostEnabled = false;
@@ -747,8 +767,8 @@ export class AudioDspEngine {
       this.fxDryGain.gain.setTargetAtTime(1.0, now, 0.025);
       this.fxWetGain.gain.setTargetAtTime(0.0, now, 0.025);
       this.fxSendGain.gain.setTargetAtTime(0.0, now, 0.025);
-      if (this.fxEchoFeedbackL) this.fxEchoFeedbackL.gain.setTargetAtTime(0, now, 0.015);
-      if (this.fxEchoFeedbackR) this.fxEchoFeedbackR.gain.setTargetAtTime(0, now, 0.015);
+      if (this.fxEchoFeedbackL) this.fxEchoFeedbackL.gain.setTargetAtTime(0, now, 0.02);
+      if (this.fxEchoFeedbackR) this.fxEchoFeedbackR.gain.setTargetAtTime(0, now, 0.02);
       return;
     }
 
@@ -829,7 +849,6 @@ export class AudioDspEngine {
     if (this.limiterNode) this.limiterNode.ratio.setTargetAtTime(1.0, now, 0.015);
     if (this.makeupGainNode) this.makeupGainNode.gain.setTargetAtTime(1.0, now, 0.015);
     this.applyStereoWidthGains(100);
-    this.applyParametricMix();
     this.applyFxBusState();
   }
 
@@ -869,7 +888,7 @@ export class AudioDspEngine {
     }
 
     const clampedDb = Math.max(-6, Math.min(4.5, netMakeupDb));
-    this.makeupGainNode.gain.setTargetAtTime(Math.pow(10, clampedDb / 20), now, 0.015);
+    this.makeupGainNode.gain.setTargetAtTime(Math.pow(10, clampedDb / 20), now, 0.02);
   }
 
   public setAbCompareMode(mode: 'A' | 'B'): void {
@@ -901,13 +920,8 @@ export class AudioDspEngine {
         this.filtersR[idx].gain.setTargetAtTime(g, now, 0.015);
       }
     });
-    this.paramFilters.forEach((filter, idx) => {
-      const point = this.storedParamPoints[idx];
-      if (point) {
-        this.applyParamNode(idx, point);
-      } else {
-        filter.gain.setTargetAtTime(0, now, 0.015);
-      }
+    this.storedParamPoints.forEach((pt, idx) => {
+      this.applyParamNode(idx, pt);
     });
     if (this.subsonicFilter) {
       this.subsonicFilter.type = this.storedSubsonicFreq > 0 ? 'highpass' : 'allpass';
@@ -926,16 +940,16 @@ export class AudioDspEngine {
       );
     }
     if (this.subBassFilter) {
-      this.subBassFilter.gain.setTargetAtTime(this.mixerToneEnabled.subbass ? this.storedSubBassGain : 0, now, 0.015);
+      this.subBassFilter.gain.setTargetAtTime(this.storedSubBassGain, now, 0.015);
     }
     if (this.toneLowFilter) {
-      this.toneLowFilter.gain.setTargetAtTime(this.mixerToneEnabled.low ? this.storedToneLowDb : 0, now, 0.015);
+      this.toneLowFilter.gain.setTargetAtTime(this.storedToneLowDb, now, 0.015);
     }
     if (this.toneMidFilter) {
-      this.toneMidFilter.gain.setTargetAtTime(this.mixerToneEnabled.mid ? this.storedToneMidDb : 0, now, 0.015);
+      this.toneMidFilter.gain.setTargetAtTime(this.storedToneMidDb, now, 0.015);
     }
     if (this.toneHighFilter) {
-      this.toneHighFilter.gain.setTargetAtTime(this.mixerToneEnabled.high ? this.storedToneHighDb : 0, now, 0.015);
+      this.toneHighFilter.gain.setTargetAtTime(this.storedToneHighDb, now, 0.015);
     }
     if (this.compressorNode) {
       this.compressorNode.threshold.setTargetAtTime(this.storedCompThreshold, now, 0.015);
@@ -947,7 +961,6 @@ export class AudioDspEngine {
       this.limiterNode.ratio.setTargetAtTime(this.limiterEnabled ? 12.0 : 1.0, now, 0.015);
     }
     this.applyStereoWidthGains(this.getEffectiveStereoWidth());
-    this.applyParametricMix();
     this.applyFxBusState();
     this.updateAutoMakeupGain();
   }
@@ -1064,12 +1077,12 @@ export class AudioDspEngine {
     if (this.masterDspOn && this.abCompareMode === 'A') {
       if (channel === 'L' || channel === 'BOTH') {
         if (this.filtersL[bandIndex]) {
-          this.filtersL[bandIndex].gain.setTargetAtTime(gainDb, this.ctx.currentTime, 0.015);
+          this.filtersL[bandIndex].gain.setTargetAtTime(gainDb, this.ctx.currentTime, 0.02);
         }
       }
       if (channel === 'R' || channel === 'BOTH') {
         if (this.filtersR[bandIndex]) {
-          this.filtersR[bandIndex].gain.setTargetAtTime(gainDb, this.ctx.currentTime, 0.015);
+          this.filtersR[bandIndex].gain.setTargetAtTime(gainDb, this.ctx.currentTime, 0.02);
         }
       }
     }
@@ -1111,31 +1124,16 @@ export class AudioDspEngine {
   }
 
 
-  public setInputTrimEnabled(enabled: boolean): void {
-    this.inputTrimEnabled = enabled;
-    if (this.inputTrimGainNode && this.ctx) {
-      const gain = enabled ? Math.pow(10, this.storedInputTrimDb / 20) : 0;
-      this.inputTrimGainNode.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.015);
-    }
-  }
-
-  public setInputTrim(gainDb: number): void {
-    this.storedInputTrimDb = Math.max(-24, Math.min(12, gainDb));
-    if (this.inputTrimGainNode && this.ctx) {
-      this.inputTrimGainNode.gain.setTargetAtTime(this.inputTrimEnabled ? Math.pow(10, this.storedInputTrimDb / 20) : 0, this.ctx.currentTime, 0.015);
-    }
-  }
-
   public setChannelVolume(channel: 'L' | 'R', gainDb: number): void {
     if (channel === 'L') this.storedLVol = gainDb;
     if (channel === 'R') this.storedRVol = gainDb;
     if (!this.ctx) return;
     const linearGain = Math.pow(10, gainDb / 20);
     if (channel === 'L' && this.lVolGainNode) {
-      this.lVolGainNode.gain.setTargetAtTime(linearGain, this.ctx.currentTime, 0.015);
+      this.lVolGainNode.gain.setTargetAtTime(linearGain, this.ctx.currentTime, 0.02);
     }
     if (channel === 'R' && this.rVolGainNode) {
-      this.rVolGainNode.gain.setTargetAtTime(linearGain, this.ctx.currentTime, 0.015);
+      this.rVolGainNode.gain.setTargetAtTime(linearGain, this.ctx.currentTime, 0.02);
     }
   }
 
@@ -1147,53 +1145,16 @@ export class AudioDspEngine {
 
     if (!this.ctx || !this.masterDspOn || this.abCompareMode !== 'A') return;
     const now = this.ctx.currentTime;
-    const effectiveGain = this.mixerToneEnabled[band] ? gainDb : 0;
     if (band === 'low' && this.toneLowFilter) {
-      this.toneLowFilter.gain.setTargetAtTime(effectiveGain, now, 0.015);
+      this.toneLowFilter.gain.setTargetAtTime(gainDb, now, 0.02);
     } else if (band === 'mid' && this.toneMidFilter) {
-      this.toneMidFilter.gain.setTargetAtTime(effectiveGain, now, 0.015);
+      this.toneMidFilter.gain.setTargetAtTime(gainDb, now, 0.02);
     } else if (band === 'high' && this.toneHighFilter) {
-      this.toneHighFilter.gain.setTargetAtTime(effectiveGain, now, 0.015);
+      this.toneHighFilter.gain.setTargetAtTime(gainDb, now, 0.02);
     } else if (band === 'subbass' && this.subBassFilter) {
-      this.subBassFilter.gain.setTargetAtTime(effectiveGain, now, 0.015);
+      this.subBassFilter.gain.setTargetAtTime(gainDb, now, 0.02);
     }
     this.updateAutoMakeupGain();
-  }
-
-  public setMixerToneEnabled(band: 'low' | 'mid' | 'high' | 'subbass', enabled: boolean): void {
-    this.mixerToneEnabled[band] = enabled;
-    if (!this.ctx || !this.masterDspOn || this.abCompareMode !== 'A') return;
-    const now = this.ctx.currentTime;
-    const gain = enabled
-      ? band === 'low' ? this.storedToneLowDb
-        : band === 'mid' ? this.storedToneMidDb
-          : band === 'high' ? this.storedToneHighDb : this.storedSubBassGain
-      : 0;
-    const node = band === 'low' ? this.toneLowFilter
-      : band === 'mid' ? this.toneMidFilter
-        : band === 'high' ? this.toneHighFilter : this.subBassFilter;
-    node?.gain.setTargetAtTime(gain, now, 0.015);
-    this.updateAutoMakeupGain();
-  }
-
-  private applyParametricMix(immediate = false): void {
-    if (!this.ctx || !this.paramDryGainNode || !this.paramWetGainNode) return;
-    const active = this.masterDspOn && this.abCompareMode === 'A' && this.parametricEnabled;
-    const mix = active ? Math.max(0, Math.min(100, this.storedParametricMixPct)) / 100 : 0;
-    const now = this.ctx.currentTime;
-    const timeConstant = immediate ? 0.001 : 0.015;
-    this.paramDryGainNode.gain.setTargetAtTime(1 - mix, now, timeConstant);
-    this.paramWetGainNode.gain.setTargetAtTime(mix, now, timeConstant);
-  }
-
-  public setParametricMix(mixPct: number): void {
-    this.storedParametricMixPct = Math.max(0, Math.min(100, mixPct));
-    this.applyParametricMix();
-  }
-
-  public setParametricEnabled(enabled: boolean): void {
-    this.parametricEnabled = enabled;
-    this.applyParametricMix();
   }
 
   private applyParamNode(index: number, point: ParametricPoint): void {
@@ -1201,16 +1162,16 @@ export class AudioDspEngine {
     const filter = this.paramFilters[index];
     const active = this.masterDspOn && this.abCompareMode === 'A' && point.enabled;
 
-    filter.frequency.setTargetAtTime(point.freq, this.ctx.currentTime, 0.015);
-    filter.Q.setTargetAtTime(point.q, this.ctx.currentTime, 0.015);
+    filter.frequency.setTargetAtTime(point.freq, this.ctx.currentTime, 0.02);
+    filter.Q.setTargetAtTime(point.q, this.ctx.currentTime, 0.02);
 
     if (!active) {
       filter.type = 'peaking';
-      filter.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015);
+      filter.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
       return;
     }
 
-    filter.gain.setTargetAtTime(point.gain, this.ctx.currentTime, 0.015);
+    filter.gain.setTargetAtTime(point.gain, this.ctx.currentTime, 0.02);
 
     switch (point.type) {
       case 'BELL':
@@ -1231,21 +1192,6 @@ export class AudioDspEngine {
     }
   }
 
-  public setParamPoints(points: ParametricPoint[]): void {
-    this.storedParamPoints = points.map((point) => ({ ...point }));
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    this.paramFilters.forEach((filter, index) => {
-      const point = this.storedParamPoints[index];
-      if (point) {
-        this.applyParamNode(index, point);
-      } else {
-        filter.type = 'peaking';
-        filter.gain.setTargetAtTime(0, now, 0.015);
-      }
-    });
-  }
-
   // Update Parametric Filter Point
   public updateParamPoint(index: number, point: ParametricPoint): void {
     this.storedParamPoints[index] = { ...point };
@@ -1259,14 +1205,14 @@ export class AudioDspEngine {
     this.storedCompKnee = knee;
     this.storedCompAttackMs = attackMs;
     if (!this.ctx || !this.compressorNode) return;
-    this.compressorNode.threshold.setTargetAtTime(threshold, this.ctx.currentTime, 0.015);
+    this.compressorNode.threshold.setTargetAtTime(threshold, this.ctx.currentTime, 0.02);
     this.compressorNode.ratio.setTargetAtTime(
       this.mbcEnabled && this.masterDspOn && this.abCompareMode === 'A' ? ratio : 1.0,
       this.ctx.currentTime,
       0.02
     );
-    this.compressorNode.knee.setTargetAtTime(knee, this.ctx.currentTime, 0.015);
-    this.compressorNode.attack.setTargetAtTime(attackMs / 1000, this.ctx.currentTime, 0.015);
+    this.compressorNode.knee.setTargetAtTime(knee, this.ctx.currentTime, 0.02);
+    this.compressorNode.attack.setTargetAtTime(attackMs / 1000, this.ctx.currentTime, 0.02);
     this.updateAutoMakeupGain();
   }
 
@@ -1274,7 +1220,7 @@ export class AudioDspEngine {
     this.mbcEnabled = enabled;
     if (this.compressorNode && this.ctx) {
       const targetRatio = enabled && this.masterDspOn && this.abCompareMode === 'A' ? this.storedCompRatio : 1.0;
-      this.compressorNode.ratio.setTargetAtTime(targetRatio, this.ctx.currentTime, 0.015);
+      this.compressorNode.ratio.setTargetAtTime(targetRatio, this.ctx.currentTime, 0.02);
     }
     this.updateAutoMakeupGain();
   }
@@ -1283,7 +1229,7 @@ export class AudioDspEngine {
     this.limiterEnabled = enabled;
     if (this.limiterNode && this.ctx) {
       const activeRatio = this.masterDspOn && this.abCompareMode === 'A' && enabled ? 12.0 : 1.0;
-      this.limiterNode.ratio.setTargetAtTime(activeRatio, this.ctx.currentTime, 0.015);
+      this.limiterNode.ratio.setTargetAtTime(activeRatio, this.ctx.currentTime, 0.02);
     }
   }
 
@@ -1293,7 +1239,7 @@ export class AudioDspEngine {
     if (this.subsonicFilter && this.ctx) {
       const active = this.masterDspOn && this.abCompareMode === 'A' && freq > 0;
       this.subsonicFilter.type = active ? 'highpass' : 'allpass';
-      this.subsonicFilter.frequency.setTargetAtTime(Math.max(15, freq || 20), this.ctx.currentTime, 0.015);
+      this.subsonicFilter.frequency.setTargetAtTime(Math.max(15, freq || 20), this.ctx.currentTime, 0.02);
     }
   }
 
@@ -1303,7 +1249,7 @@ export class AudioDspEngine {
     if (this.crossoverFilter && this.ctx) {
       this.crossoverFilter.type =
         this.masterDspOn && this.abCompareMode === 'A' && mode === 'LOWPASS' ? 'lowpass' : 'allpass';
-      this.crossoverFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.015);
+      this.crossoverFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.02);
     }
   }
 
@@ -1316,9 +1262,9 @@ export class AudioDspEngine {
     this.storedBassBoostGain = gainDb;
     this.storedBassBoostEnabled = enabled;
     if (this.bassBoostFilter && this.ctx) {
-      this.bassBoostFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.015);
+      this.bassBoostFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.02);
       const effectiveGain = this.masterDspOn && this.abCompareMode === 'A' && enabled ? gainDb : 0;
-      this.bassBoostFilter.gain.setTargetAtTime(effectiveGain, this.ctx.currentTime, 0.015);
+      this.bassBoostFilter.gain.setTargetAtTime(effectiveGain, this.ctx.currentTime, 0.02);
     }
     this.updateAutoMakeupGain();
   }
@@ -1364,6 +1310,8 @@ export class AudioDspEngine {
   public async playAudioFile(file: File): Promise<void> {
     await this.initContext();
     this.stopSynth();
+    this.stopLineIn();
+    await this.stopSystemCapture();
     this.lastAudioError = null;
 
     const audioUrl = URL.createObjectURL(file);
@@ -1383,10 +1331,11 @@ export class AudioDspEngine {
 
       if (!this.sourceNode && this.ctx && this.splitter) {
         this.sourceNode = this.ctx.createMediaElementSource(this.audioElement);
-        this.sourceNode.connect(this.inputTrimGainNode);
+        this.sourceNode.connect(this.splitter);
       }
 
       await this.audioElement.play();
+      this.notifyStateChange();
     } catch (err) {
       this.lastAudioError = 'playback_error';
       this.notifyStateChange();
@@ -1400,15 +1349,16 @@ export class AudioDspEngine {
 
   public async playTestTone(type: 'sub_sweep' | 'sub_40hz' | 'groove' | 'kick_808' | 'edm'): Promise<void> {
     await this.initContext();
-
-    // Strict single-source rule: stop and disconnect every previous test node
-    // before starting another test pattern, and pause any file source.
     this.stopSynth();
-    if (this.audioElement && !this.audioElement.paused) {
+    this.stopLineIn();
+    await this.stopSystemCapture();
+
+    if (this.audioElement) {
       this.audioElement.pause();
     }
 
     this.isSynthesizing = true;
+    this.notifyStateChange();
 
     if (type === 'sub_40hz') {
       const osc = this.ctx!.createOscillator();
@@ -1417,7 +1367,7 @@ export class AudioDspEngine {
       osc.frequency.setValueAtTime(40, this.ctx!.currentTime);
       gain.gain.setValueAtTime(0.5, this.ctx!.currentTime);
       osc.connect(gain);
-      gain.connect(this.inputTrimGainNode!);
+      gain.connect(this.splitter!);
       osc.start();
       this.synthOscillators.push(osc);
     } else if (type === 'sub_sweep') {
@@ -1429,7 +1379,7 @@ export class AudioDspEngine {
       osc.frequency.exponentialRampToValueAtTime(140, this.ctx!.currentTime + 4);
       gain.gain.setValueAtTime(0.6, this.ctx!.currentTime);
       osc.connect(gain);
-      gain.connect(this.inputTrimGainNode!);
+      gain.connect(this.splitter!);
       osc.start();
       this.synthOscillators.push(osc);
 
@@ -1464,10 +1414,9 @@ export class AudioDspEngine {
           gain.gain.exponentialRampToValueAtTime(0.001, now + (type === 'kick_808' ? 0.6 : 0.32));
 
           osc.connect(gain);
-          gain.connect(this.inputTrimGainNode!);
+          gain.connect(this.splitter);
           osc.start(now);
           osc.stop(now + 0.7);
-          this.synthOscillators.push(osc);
 
           // Punch transient click (1.5kHz - 4kHz)
           const clickOsc = this.ctx.createOscillator();
@@ -1478,10 +1427,9 @@ export class AudioDspEngine {
           clickGain.gain.setValueAtTime(0.28, now);
           clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.016);
           clickOsc.connect(clickGain);
-          clickGain.connect(this.inputTrimGainNode);
+          clickGain.connect(this.splitter);
           clickOsc.start(now);
           clickOsc.stop(now + 0.02);
-          this.synthOscillators.push(clickOsc);
         }
 
         // 2. Sub Bass & Mid-Bass notes (40Hz - 250Hz)
@@ -1496,10 +1444,9 @@ export class AudioDspEngine {
           bassGain.gain.exponentialRampToValueAtTime(0.005, now + 0.22);
 
           bassOsc.connect(bassGain);
-          bassGain.connect(this.inputTrimGainNode);
+          bassGain.connect(this.splitter);
           bassOsc.start(now);
           bassOsc.stop(now + 0.25);
-          this.synthOscillators.push(bassOsc);
         }
 
         // 3. Musical Chord / Vocal Stabs in Presence Midrange (400Hz - 3.5kHz)
@@ -1515,10 +1462,9 @@ export class AudioDspEngine {
           chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
 
           chimeOsc.connect(chimeGain);
-          chimeGain.connect(this.inputTrimGainNode);
+          chimeGain.connect(this.splitter);
           chimeOsc.start(now);
           chimeOsc.stop(now + 0.15);
-          this.synthOscillators.push(chimeOsc);
         }
 
         // 4. Crisp High-Frequency Hi-Hat / Percussion Sizzle (6kHz - 18kHz)
@@ -1535,10 +1481,9 @@ export class AudioDspEngine {
           hatGain.gain.exponentialRampToValueAtTime(0.0001, now + (step % 4 === 2 ? 0.06 : 0.035));
           hatSrc.connect(hatFilter);
           hatFilter.connect(hatGain);
-          hatGain.connect(this.inputTrimGainNode);
+          hatGain.connect(this.splitter);
           hatSrc.start(now);
           hatSrc.stop(now + 0.07);
-          this.synthOscillators.push(hatSrc);
         }
 
         step = (step + 1) % 16;
@@ -1639,24 +1584,18 @@ export class AudioDspEngine {
       clearInterval(this.synthInterval);
       this.synthInterval = null;
     }
-    for (const node of this.synthOscillators) {
-      // A scheduled source may already have ended; always attempt disconnect
-      // even when stop() throws because it is no longer running.
+    for (const osc of this.synthOscillators) {
       try {
-        node.stop();
+        osc.stop();
+        osc.disconnect();
       } catch {
-        // Already stopped or naturally ended.
-      }
-      try {
-        node.disconnect();
-      } catch {
-        // Already disconnected.
+        // Ignored
       }
     }
     this.synthOscillators = [];
   }
 
-  // Live Level Metering and VU ballistics
+  // Live Level Metering, Dual L/R 25-80Hz Sub VU, and ANSI C16.5-1954 VU ballistics
   public getAudioLevels(): AudioLevels {
     if (!this.analyserLeft || !this.analyserRight || !this.timeDataL || !this.timeDataR) {
       return {
@@ -1665,48 +1604,55 @@ export class AudioDspEngine {
         leftPeak: -60,
         rightPeak: -60,
         leftVuNeedle: 0,
-        rightVuNeedle: 0
+        rightVuNeedle: 0,
+        subLeftRms: -60,
+        subRightRms: -60,
+        subLeftVuNeedle: 0,
+        subRightVuNeedle: 0
       };
     }
 
+    const computeRmsAndPeak = (buf: Uint8Array<ArrayBuffer>): [number, number] => {
+      let sumSquares = 0;
+      let maxVal = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const norm = (buf[i] - 128) / 128;
+        sumSquares += norm * norm;
+        const abs = Math.abs(norm);
+        if (abs > maxVal) maxVal = abs;
+      }
+      const rms = Math.sqrt(sumSquares / buf.length);
+      const dbRms = rms > 0.0002 ? 20 * Math.log10(rms) : -60;
+      const dbPeak = maxVal > 0.0002 ? 20 * Math.log10(maxVal) : -60;
+      return [dbRms, dbPeak];
+    };
+
     this.analyserLeft.getByteTimeDomainData(this.timeDataL);
     this.analyserRight.getByteTimeDomainData(this.timeDataR);
+    const [dbRmsL, dbPeakL] = computeRmsAndPeak(this.timeDataL);
+    const [dbRmsR, dbPeakR] = computeRmsAndPeak(this.timeDataR);
 
-    // Compute Left RMS & Peak
-    let sumSquaresL = 0;
-    let maxValL = 0;
-    for (let i = 0; i < this.timeDataL.length; i++) {
-      const norm = (this.timeDataL[i] - 128) / 128;
-      sumSquaresL += norm * norm;
-      const abs = Math.abs(norm);
-      if (abs > maxValL) maxValL = abs;
+    let subDbL = -60;
+    let subDbR = -60;
+    if (this.subAnalyserL && this.subAnalyserR && this.subTimeDataL && this.subTimeDataR) {
+      this.subAnalyserL.getByteTimeDomainData(this.subTimeDataL);
+      this.subAnalyserR.getByteTimeDomainData(this.subTimeDataR);
+      [subDbL] = computeRmsAndPeak(this.subTimeDataL);
+      [subDbR] = computeRmsAndPeak(this.subTimeDataR);
     }
-    const rmsL = Math.sqrt(sumSquaresL / this.timeDataL.length);
-    const dbRmsL = rmsL > 0.0001 ? 20 * Math.log10(rmsL) : -60;
-    const dbPeakL = maxValL > 0.0001 ? 20 * Math.log10(maxValL) : -60;
-
-    // Compute Right RMS & Peak
-    let sumSquaresR = 0;
-    let maxValR = 0;
-    for (let i = 0; i < this.timeDataR.length; i++) {
-      const norm = (this.timeDataR[i] - 128) / 128;
-      sumSquaresR += norm * norm;
-      const abs = Math.abs(norm);
-      if (abs > maxValR) maxValR = abs;
-    }
-    const rmsR = Math.sqrt(sumSquaresR / this.timeDataR.length);
-    const dbRmsR = rmsR > 0.0001 ? 20 * Math.log10(rmsR) : -60;
-    const dbPeakR = maxValR > 0.0001 ? 20 * Math.log10(maxValR) : -60;
 
     // Frame-rate-independent ANSI C16.5-1954 mechanical VU ballistics:
-    // 2nd-order spring-damper coil model (~300ms rise time, subtle ~1.2% natural overshoot, weighted return)
+    // Settles cleanly at 0 when audio is silent (zero fake bounce)
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const rawDt = this.lastVuTimestampMs > 0 ? (nowMs - this.lastVuTimestampMs) / 1000 : 0.042;
     this.lastVuTimestampMs = nowMs;
     const dt = Math.max(0.004, Math.min(0.08, rawDt));
 
-    const targetVuL = Math.max(4, Math.min(100, ((dbRmsL + 44) / 48) * 100));
-    const targetVuR = Math.max(4, Math.min(100, ((dbRmsR + 44) / 48) * 100));
+    const dbToNeedle = (db: number) => (db <= -55 ? 0 : Math.max(0, Math.min(100, ((db + 44) / 48) * 100)));
+    const targetVuL = dbToNeedle(dbRmsL);
+    const targetVuR = dbToNeedle(dbRmsR);
+    const targetSubL = dbToNeedle(subDbL);
+    const targetSubR = dbToNeedle(subDbR);
 
     const stepVuSpring = (pos: number, vel: number, target: number): [number, number] => {
       const subSteps = 4;
@@ -1715,25 +1661,29 @@ export class AudioDspEngine {
       let v = vel;
       for (let s = 0; s < subSteps; s++) {
         const rising = target >= x;
-        // Faster coil torque on attack, heavier mechanical hairspring return on release
         const omega = rising ? 16.5 : 11.2;
         const zeta = rising ? 0.82 : 0.94;
         const accel = omega * omega * (target - x) - 2 * zeta * omega * v;
         v += accel * subDt;
         x += v * subDt;
-        if (x < 4) {
-          x = 4;
-          if (v < 0) v *= -0.12; // Soft pin cushion at left stop
+        if (x < 0) {
+          x = 0;
+          if (v < 0) v *= -0.1;
         } else if (x > 100) {
           x = 100;
-          if (v > 0) v *= -0.15; // Soft pin cushion at +3dB stop
+          if (v > 0) v *= -0.15;
         }
+      }
+      if (target === 0 && x < 0.15 && Math.abs(v) < 0.3) {
+        return [0, 0];
       }
       return [x, v];
     };
 
     [this.vuL, this.vuVelL] = stepVuSpring(this.vuL, this.vuVelL, targetVuL);
     [this.vuR, this.vuVelR] = stepVuSpring(this.vuR, this.vuVelR, targetVuR);
+    [this.subVuL, this.subVuVelL] = stepVuSpring(this.subVuL, this.subVuVelL, targetSubL);
+    [this.subVuR, this.subVuVelR] = stepVuSpring(this.subVuR, this.subVuVelR, targetSubR);
 
     const maxPeakDb = Math.max(dbPeakL, dbPeakR);
     this.latestPeakDb = Math.max(-60, Math.min(6, maxPeakDb));
@@ -1748,101 +1698,58 @@ export class AudioDspEngine {
       leftPeak: Math.max(-60, Math.min(6, dbPeakL)),
       rightPeak: Math.max(-60, Math.min(6, dbPeakR)),
       leftVuNeedle: this.vuL,
-      rightVuNeedle: this.vuR
+      rightVuNeedle: this.vuR,
+      subLeftRms: Math.max(-60, Math.min(6, subDbL)),
+      subRightRms: Math.max(-60, Math.min(6, subDbR)),
+      subLeftVuNeedle: this.subVuL,
+      subRightVuNeedle: this.subVuR
     };
   }
 
-  // Read real, independent post-DSP 25–80 Hz L/R RMS and sample peaks.
-  // Called on every animation frame; the measurement branch has no audible gain.
-  public getSubBassLevels(active: boolean): import('../types/dsp').SubBassLevels {
-    const floor = (): import('../types/dsp').SubBassLevels => ({
-      leftRmsDb: -120,
-      rightRmsDb: -120,
-      leftPeakDb: -120,
-      rightPeakDb: -120,
-      leftNeedle: this.subVuL,
-      rightNeedle: this.subVuR,
-      leftPeakLed: false,
-      rightPeakLed: false
-    });
-
-    if (
-      !this.subAnalyserL || !this.subAnalyserR ||
-      !this.subTimeDataL || !this.subTimeDataR
-    ) {
-      return floor();
+  public getInputMeterLevels(): InputMeterLevels {
+    const active = Boolean(this.lineInStream || this.systemCaptureStatus === 'active');
+    if (!active || !this.inputAnalyserL || !this.inputAnalyserR || !this.inputTimeDataL || !this.inputTimeDataR) {
+      return {
+        leftPeakDb: -60,
+        rightPeakDb: -60,
+        leftRmsDb: -60,
+        rightRmsDb: -60,
+        clipping: false,
+        active
+      };
     }
 
-    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const rawDt = this.lastSubVuTimestampMs > 0
-      ? (nowMs - this.lastSubVuTimestampMs) / 1000
-      : 1 / 60;
-    this.lastSubVuTimestampMs = nowMs;
-    const dt = Math.max(0.002, Math.min(0.05, rawDt));
-
-    let rmsL = 0;
-    let rmsR = 0;
-    let peakL = 0;
-    let peakR = 0;
-
-    if (active && this.ctx?.state === 'running') {
-      this.subAnalyserL.getFloatTimeDomainData(this.subTimeDataL);
-      this.subAnalyserR.getFloatTimeDomainData(this.subTimeDataR);
-
-      let sumL = 0;
-      let sumR = 0;
-      for (let i = 0; i < this.subTimeDataL.length; i++) {
-        const sampleL = this.subTimeDataL[i];
-        const sampleR = this.subTimeDataR[i];
-        sumL += sampleL * sampleL;
-        sumR += sampleR * sampleR;
-        const absL = Math.abs(sampleL);
-        const absR = Math.abs(sampleR);
-        if (absL > peakL) peakL = absL;
-        if (absR > peakR) peakR = absR;
+    const measure = (buf: Uint8Array<ArrayBuffer>): [number, number] => {
+      let sumSq = 0;
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const s = (buf[i] - 128) / 128;
+        sumSq += s * s;
+        const a = Math.abs(s);
+        if (a > peak) peak = a;
       }
-      rmsL = Math.sqrt(sumL / this.subTimeDataL.length);
-      rmsR = Math.sqrt(sumR / this.subTimeDataR.length);
-    }
-
-    const toDb = (value: number) => value > 1e-6 ? 20 * Math.log10(value) : -120;
-    const dbL = toDb(rmsL);
-    const dbR = toDb(rmsR);
-    const peakDbL = toDb(peakL);
-    const peakDbR = toDb(peakR);
-    const targetL = Math.max(0, Math.min(100, ((dbL + 20) / 23) * 100));
-    const targetR = Math.max(0, Math.min(100, ((dbR + 20) / 23) * 100));
-
-    const stepNeedle = (position: number, velocity: number, target: number): [number, number] => {
-      const subSteps = 3;
-      const subDt = dt / subSteps;
-      let x = position;
-      let v = velocity;
-      for (let i = 0; i < subSteps; i++) {
-        const rising = target > x;
-        const omega = rising ? 23 : 12.5; // fast attack, smooth VU decay
-        const zeta = rising ? 0.88 : 0.98;
-        const acceleration = omega * omega * (target - x) - 2 * zeta * omega * v;
-        v += acceleration * subDt;
-        x += v * subDt;
-        if (x < 0) { x = 0; if (v < 0) v = 0; }
-        if (x > 100) { x = 100; if (v > 0) v = 0; }
-      }
-      return [x, v];
+      const rms = Math.sqrt(sumSq / buf.length);
+      return [
+        rms > 0.0002 ? 20 * Math.log10(rms) : -60,
+        peak > 0.0002 ? 20 * Math.log10(peak) : -60
+      ];
     };
 
-    [this.subVuL, this.subVuVelL] = stepNeedle(this.subVuL, this.subVuVelL, targetL);
-    [this.subVuR, this.subVuVelR] = stepNeedle(this.subVuR, this.subVuVelR, targetR);
+    this.inputAnalyserL.getByteTimeDomainData(this.inputTimeDataL);
+    this.inputAnalyserR.getByteTimeDomainData(this.inputTimeDataR);
+    const [leftRmsDb, leftPeakDb] = measure(this.inputTimeDataL);
+    const [rightRmsDb, rightPeakDb] = measure(this.inputTimeDataR);
+    if (leftPeakDb >= -0.8 || rightPeakDb >= -0.8) {
+      this.lastInputClipAt = Date.now();
+    }
 
     return {
-      leftRmsDb: dbL,
-      rightRmsDb: dbR,
-      leftPeakDb: peakDbL,
-      rightPeakDb: peakDbR,
-      leftNeedle: this.subVuL,
-      rightNeedle: this.subVuR,
-      leftPeakLed: peakDbL >= 0,
-      rightPeakLed: peakDbR >= 0
+      leftPeakDb: Math.max(-60, Math.min(6, leftPeakDb)),
+      rightPeakDb: Math.max(-60, Math.min(6, rightPeakDb)),
+      leftRmsDb: Math.max(-60, Math.min(6, leftRmsDb)),
+      rightRmsDb: Math.max(-60, Math.min(6, rightRmsDb)),
+      clipping: Date.now() - this.lastInputClipAt < 1200,
+      active
     };
   }
 
@@ -1887,6 +1794,8 @@ export class AudioDspEngine {
   }
 
   public getActiveSourceKind(): AudioSourceKind {
+    if (this.systemCaptureStatus === 'active') return 'system_capture';
+    if (this.lineInStream) return 'line_in';
     if (this.micStream) return 'microphone';
     if (this.audioElement && !this.audioElement.paused) return 'file';
     if (this.isSynthesizing) return 'test_beat';
@@ -1969,6 +1878,7 @@ export class AudioDspEngine {
       channelCount: this.ctx?.destination.channelCount ?? 2,
       maxChannelCount: this.ctx?.destination.maxChannelCount ?? 2,
       activeSource: this.getActiveSourceKind(),
+      systemCaptureStatus: this.systemCaptureStatus,
       dspGraphConnected,
       dspNodeCount,
       masterDspOn: this.masterDspOn,
@@ -2019,7 +1929,7 @@ export class AudioDspEngine {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         this.micStream = stream;
         this.micSource = this.ctx!.createMediaStreamSource(stream);
-        this.micSource.connect(this.inputTrimGainNode!);
+        this.micSource.connect(this.splitter!);
         this.lastAudioError = null;
         this.notifyStateChange();
         return true;
@@ -2032,6 +1942,49 @@ export class AudioDspEngine {
     }
   }
 
+  private persistIoPrefs(patch: {
+    inputDeviceId?: string;
+    outputDeviceId?: string;
+    trimDb?: number;
+    monoSum?: boolean;
+  }): void {
+    try {
+      const raw = localStorage.getItem('tk_eq_io_prefs_v1');
+      const current = raw ? JSON.parse(raw) : {};
+      localStorage.setItem('tk_eq_io_prefs_v1', JSON.stringify({ ...current, ...patch }));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  public getSavedIoPrefs(): {
+    inputDeviceId: string;
+    outputDeviceId: string;
+    trimDb: number;
+    monoSum: boolean;
+  } {
+    try {
+      const raw = localStorage.getItem('tk_eq_io_prefs_v1');
+      if (raw) {
+        const p = JSON.parse(raw);
+        return {
+          inputDeviceId: typeof p.inputDeviceId === 'string' ? p.inputDeviceId : 'default',
+          outputDeviceId: typeof p.outputDeviceId === 'string' ? p.outputDeviceId : 'default',
+          trimDb: typeof p.trimDb === 'number' ? p.trimDb : this.inputTrimDb,
+          monoSum: typeof p.monoSum === 'boolean' ? p.monoSum : this.inputMonoSum
+        };
+      }
+    } catch {
+      // Ignore
+    }
+    return {
+      inputDeviceId: 'default',
+      outputDeviceId: this.outputDeviceId,
+      trimDb: this.inputTrimDb,
+      monoSum: this.inputMonoSum
+    };
+  }
+
   public async getAudioInputDevices(): Promise<MediaDeviceInfo[]> {
     try {
       if (!navigator.mediaDevices?.enumerateDevices) return [];
@@ -2042,59 +1995,97 @@ export class AudioDspEngine {
     }
   }
 
-  public enqueueSystemAudioPcm(pcm16Base64: string, sampleRate: number, channels: number): boolean {
-    if (!this.ctx || !this.inputTrimGainNode || !pcm16Base64 || (channels !== 1 && channels !== 2)) return false;
+  public async getAudioOutputDevices(): Promise<MediaDeviceInfo[]> {
     try {
-      const binary = window.atob(pcm16Base64);
-      const byteLength = binary.length - (binary.length % (2 * channels));
-      const frameCount = byteLength / (2 * channels);
-      if (frameCount <= 0) return false;
-      const bytes = new Uint8Array(byteLength);
-      for (let i = 0; i < byteLength; i++) bytes[i] = binary.charCodeAt(i);
-      const view = new DataView(bytes.buffer);
-      const audioBuffer = this.ctx.createBuffer(channels, frameCount, sampleRate);
-      for (let channel = 0; channel < channels; channel++) {
-        const output = audioBuffer.getChannelData(channel);
-        for (let frame = 0; frame < frameCount; frame++) {
-          const offset = (frame * channels + channel) * 2;
-          output[frame] = view.getInt16(offset, true) / 32768;
-        }
-      }
-      const source = this.ctx.createBufferSource();
-      source.buffer = audioBuffer;
-      source.connect(this.inputTrimGainNode);
-      const now = this.ctx.currentTime;
-      if (this.systemAudioNextStartTime < now + 0.012 || this.systemAudioNextStartTime > now + 0.3) {
-        this.systemAudioNextStartTime = now + 0.045;
-      }
-      const startAt = this.systemAudioNextStartTime;
-      source.start(startAt);
-      this.systemAudioNextStartTime += frameCount / sampleRate;
-      this.systemAudioSources.add(source);
-      source.onended = () => {
-        this.systemAudioSources.delete(source);
-        try { source.disconnect(); } catch { /* already disconnected */ }
-      };
-      return true;
-    } catch (error) {
-      console.warn('Unable to enqueue Android system audio PCM chunk:', error);
-      return false;
+      if (!navigator.mediaDevices?.enumerateDevices) return [];
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      return devices.filter((d) => d.kind === 'audiooutput');
+    } catch {
+      return [];
     }
   }
 
-  public stopSystemAudio(): void {
-    this.systemAudioNextStartTime = 0;
-    for (const source of this.systemAudioSources) {
-      try { source.stop(); } catch { /* chunk already ended */ }
-      try { source.disconnect(); } catch { /* already disconnected */ }
+  public isOutputSelectionSupported(): boolean {
+    const ctxAny = this.ctx as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null;
+    const elAny = (typeof HTMLAudioElement !== 'undefined' ? HTMLAudioElement.prototype : null) as {
+      setSinkId?: (id: string) => Promise<void>;
+    } | null;
+    return Boolean((ctxAny && typeof ctxAny.setSinkId === 'function') || (elAny && typeof elAny.setSinkId === 'function'));
+  }
+
+  public async setOutputDevice(deviceId: string): Promise<{ supported: boolean; applied: boolean }> {
+    this.outputDeviceId = deviceId || 'default';
+    this.persistIoPrefs({ outputDeviceId: this.outputDeviceId });
+    const sinkTarget = this.outputDeviceId === 'default' ? '' : this.outputDeviceId;
+
+    let supported = false;
+    let applied = false;
+
+    const ctxAny = this.ctx as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (ctxAny && typeof ctxAny.setSinkId === 'function') {
+      supported = true;
+      try {
+        await ctxAny.setSinkId(sinkTarget);
+        applied = true;
+      } catch {
+        applied = false;
+      }
     }
-    this.systemAudioSources.clear();
+
+    const elAny = this.audioElement as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (elAny && typeof elAny.setSinkId === 'function') {
+      supported = true;
+      try {
+        await elAny.setSinkId(sinkTarget);
+        applied = true;
+      } catch {
+        // Ignore if ctx already handled it
+      }
+    }
+
     this.notifyStateChange();
+    return { supported, applied };
+  }
+
+  private wireGainInputNode(gainNode: GainNode, monoSum: boolean): void {
+    if (!this.ctx || !this.splitter) return;
+    gainNode.disconnect();
+    if (this.inputSplitter) {
+      gainNode.connect(this.inputSplitter);
+    }
+
+    if (monoSum) {
+      const split = this.ctx.createChannelSplitter(2);
+      const merge = this.ctx.createChannelMerger(2);
+      gainNode.connect(split);
+      split.connect(merge, 0, 0);
+      split.connect(merge, 0, 1);
+      merge.connect(this.splitter);
+      if (gainNode === this.lineInGainNode) {
+        this.lineInMonoSplitter = split;
+        this.lineInMonoMerger = merge;
+      } else {
+        this.systemCaptureMonoSplitter = split;
+        this.systemCaptureMonoMerger = merge;
+      }
+    } else {
+      gainNode.connect(this.splitter);
+    }
   }
 
   public async startLineIn(deviceId?: string, monoSum: boolean = false, trimDb: number = 0): Promise<boolean> {
     await this.initContext();
+    await this.stopSystemCapture();
     this.stopLineIn();
+    this.stopAudio();
+    this.inputTrimDb = trimDb;
+    this.inputMonoSum = monoSum;
+    this.persistIoPrefs({
+      inputDeviceId: deviceId || 'default',
+      trimDb,
+      monoSum
+    });
+
     try {
       const constraints: MediaStreamConstraints = {
         audio: {
@@ -2110,23 +2101,12 @@ export class AudioDspEngine {
       this.lineInSource = this.ctx!.createMediaStreamSource(stream);
 
       this.lineInGainNode = this.ctx!.createGain();
-      const gainVal = Math.max(0.1, Math.min(4.0, Math.pow(10, trimDb / 20)));
+      const gainVal = trimDb <= -55 ? 0 : Math.max(0.1, Math.min(4.0, Math.pow(10, trimDb / 20)));
       this.lineInGainNode.gain.setValueAtTime(gainVal, this.ctx!.currentTime);
 
-      if (monoSum) {
-        this.lineInMonoSplitter = this.ctx!.createChannelSplitter(2);
-        this.lineInMonoMerger = this.ctx!.createChannelMerger(2);
-        this.lineInSource.connect(this.lineInGainNode);
-        this.lineInGainNode.connect(this.lineInMonoSplitter);
-        this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 0);
-        this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 1);
-        this.lineInMonoMerger.connect(this.inputTrimGainNode!);
-      } else {
-        this.lineInSource.connect(this.lineInGainNode);
-        this.lineInGainNode.connect(this.inputTrimGainNode!);
-      }
+      this.lineInSource.connect(this.lineInGainNode);
+      this.wireGainInputNode(this.lineInGainNode, monoSum);
 
-      this.stopAudio();
       this.lastAudioError = null;
       this.notifyStateChange();
       return true;
@@ -2147,6 +2127,14 @@ export class AudioDspEngine {
       this.lineInSource.disconnect();
       this.lineInSource = null;
     }
+    if (this.lineInMonoSplitter) {
+      this.lineInMonoSplitter.disconnect();
+      this.lineInMonoSplitter = null;
+    }
+    if (this.lineInMonoMerger) {
+      this.lineInMonoMerger.disconnect();
+      this.lineInMonoMerger = null;
+    }
     if (this.lineInGainNode) {
       this.lineInGainNode.disconnect();
       this.lineInGainNode = null;
@@ -2159,34 +2147,308 @@ export class AudioDspEngine {
   }
 
   public setLineInTrim(trimDb: number): void {
-    if (this.lineInGainNode && this.ctx) {
-      const gainVal = Math.max(0.1, Math.min(4.0, Math.pow(10, trimDb / 20)));
-      this.lineInGainNode.gain.setValueAtTime(gainVal, this.ctx.currentTime);
+    if (trimDb > -55) {
+      this.inputTrimDb = trimDb;
+      this.persistIoPrefs({ trimDb });
+    }
+    if (this.ctx) {
+      const gainVal = trimDb <= -55 ? 0 : Math.max(0.1, Math.min(4.0, Math.pow(10, trimDb / 20)));
+      if (this.lineInGainNode) {
+        this.lineInGainNode.gain.setValueAtTime(gainVal, this.ctx.currentTime);
+      }
+      if (this.systemCaptureGainNode) {
+        this.systemCaptureGainNode.gain.setValueAtTime(gainVal, this.ctx.currentTime);
+      }
     }
   }
 
   public setLineInMono(monoSum: boolean): void {
-    if (!this.lineInSource || !this.lineInGainNode || !this.ctx) return;
-    this.lineInSource.disconnect();
-    this.lineInGainNode.disconnect();
-    if (this.lineInMonoSplitter) this.lineInMonoSplitter.disconnect();
-    if (this.lineInMonoMerger) this.lineInMonoMerger.disconnect();
+    this.inputMonoSum = monoSum;
+    this.persistIoPrefs({ monoSum });
+    if (!this.ctx) return;
 
-    if (monoSum) {
-      this.lineInMonoSplitter = this.ctx.createChannelSplitter(2);
-      this.lineInMonoMerger = this.ctx.createChannelMerger(2);
-      this.lineInSource.connect(this.lineInGainNode);
-      this.lineInGainNode.connect(this.lineInMonoSplitter);
-      this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 0);
-      this.lineInMonoSplitter.connect(this.lineInMonoMerger, 0, 1);
-      this.lineInMonoMerger.connect(this.inputTrimGainNode!);
-    } else {
-      this.lineInSource.connect(this.lineInGainNode);
-      this.lineInGainNode.connect(this.inputTrimGainNode!);
+    if (this.lineInSource && this.lineInGainNode) {
+      if (this.lineInMonoSplitter) {
+        this.lineInMonoSplitter.disconnect();
+        this.lineInMonoSplitter = null;
+      }
+      if (this.lineInMonoMerger) {
+        this.lineInMonoMerger.disconnect();
+        this.lineInMonoMerger = null;
+      }
+      this.wireGainInputNode(this.lineInGainNode, monoSum);
+    }
+
+    if (this.systemCaptureGainNode) {
+      if (this.systemCaptureMonoSplitter) {
+        this.systemCaptureMonoSplitter.disconnect();
+        this.systemCaptureMonoSplitter = null;
+      }
+      if (this.systemCaptureMonoMerger) {
+        this.systemCaptureMonoMerger.disconnect();
+        this.systemCaptureMonoMerger = null;
+      }
+      this.wireGainInputNode(this.systemCaptureGainNode, monoSum);
+    }
+  }
+
+  public getSystemCaptureStatus(): SystemCaptureStatus {
+    return this.systemCaptureStatus;
+  }
+
+  private pushNativePcmBase64(pcmBase64: string, channels: number): void {
+    if (!pcmBase64) return;
+    try {
+      const binary = atob(pcmBase64);
+      const byteLen = binary.length;
+      const bytes = new Uint8Array(byteLen);
+      for (let i = 0; i < byteLen; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const view = new DataView(bytes.buffer);
+      const chCount = Math.max(1, channels);
+      const frameBytes = 2 * chCount;
+      const frameCount = Math.floor(byteLen / frameBytes);
+
+      for (let f = 0; f < frameCount; f++) {
+        const offset = f * frameBytes;
+        const sampleL = view.getInt16(offset, true) / 32768;
+        const sampleR = chCount > 1 ? view.getInt16(offset + 2, true) / 32768 : sampleL;
+        this.pcmRingL[this.pcmRingWriteIdx] = sampleL;
+        this.pcmRingR[this.pcmRingWriteIdx] = sampleR;
+        this.pcmRingWriteIdx = (this.pcmRingWriteIdx + 1) % this.pcmRingCapacity;
+        if (this.pcmRingAvailable < this.pcmRingCapacity) {
+          this.pcmRingAvailable++;
+        } else {
+          this.pcmRingReadIdx = (this.pcmRingReadIdx + 1) % this.pcmRingCapacity;
+        }
+      }
+
+      // Keep capture ring buffer tight (< 6144 frames) so audio stays low-latency
+      const maxQueued = 6144;
+      if (this.pcmRingAvailable > maxQueued) {
+        const drop = this.pcmRingAvailable - 2048;
+        this.pcmRingReadIdx = (this.pcmRingReadIdx + drop) % this.pcmRingCapacity;
+        this.pcmRingAvailable -= drop;
+      }
+    } catch {
+      // Ignore malformed chunk
+    }
+  }
+
+  public async startSystemCapture(trimDb: number = this.inputTrimDb, monoSum: boolean = this.inputMonoSum): Promise<boolean> {
+    await this.initContext();
+    this.stopLineIn();
+    this.stopAudio();
+    await this.stopSystemCapture(true);
+
+    this.inputTrimDb = trimDb;
+    this.inputMonoSum = monoSum;
+    this.systemCaptureStatus = 'starting';
+    this.notifyStateChange();
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const { AudioDspPlugin } = await import('../plugins/audioDsp');
+
+        this.pcmRingReadIdx = 0;
+        this.pcmRingWriteIdx = 0;
+        this.pcmRingAvailable = 0;
+
+        this.systemCaptureGainNode = this.ctx!.createGain();
+        const gainVal = trimDb <= -55 ? 0 : Math.max(0.1, Math.min(4.0, Math.pow(10, trimDb / 20)));
+        this.systemCaptureGainNode.gain.setValueAtTime(gainVal, this.ctx!.currentTime);
+
+        this.systemCaptureScriptNode = this.ctx!.createScriptProcessor(1024, 0, 2);
+        this.systemCaptureScriptNode.onaudioprocess = (ev) => {
+          const outL = ev.outputBuffer.getChannelData(0);
+          const outR = ev.outputBuffer.getChannelData(1);
+          const len = outL.length;
+          for (let i = 0; i < len; i++) {
+            if (this.pcmRingAvailable > 0) {
+              outL[i] = this.pcmRingL[this.pcmRingReadIdx];
+              outR[i] = this.pcmRingR[this.pcmRingReadIdx];
+              this.pcmRingReadIdx = (this.pcmRingReadIdx + 1) % this.pcmRingCapacity;
+              this.pcmRingAvailable--;
+            } else {
+              outL[i] = 0;
+              outR[i] = 0;
+            }
+          }
+        };
+
+        this.systemCaptureScriptNode.connect(this.systemCaptureGainNode);
+        this.wireGainInputNode(this.systemCaptureGainNode, monoSum);
+
+        this.nativePcmListener = await AudioDspPlugin.addListener('systemAudioPcm', (ev) => {
+          this.pushNativePcmBase64(ev.pcmBase64, ev.channels || 2);
+        });
+
+        this.nativeStatusListener = await AudioDspPlugin.addListener('systemAudioStatus', (ev) => {
+          this.systemCaptureStatus = ev.status;
+          this.notifyStateChange();
+        });
+
+        const res = await AudioDspPlugin.startSystemCapture();
+        if (res.started) {
+          this.systemCaptureStatus = res.status === 'blocked_by_app' ? 'blocked_by_app' : 'active';
+          this.lastAudioError = null;
+          this.notifyStateChange();
+          return true;
+        }
+
+        await this.cleanupSystemCaptureNodes();
+        this.systemCaptureStatus = res.status || 'permission_denied';
+        this.notifyStateChange();
+        return false;
+      } catch (err) {
+        console.error('Native system audio capture error:', err);
+        await this.cleanupSystemCaptureNodes();
+        this.systemCaptureStatus = 'error';
+        this.notifyStateChange();
+        return false;
+      }
+    }
+
+    // Web / Desktop browser fallback via getDisplayMedia audio capture (fails cleanly on mobile WebView)
+    const mediaDevicesAny = navigator.mediaDevices as (MediaDevices & {
+      getDisplayMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
+    }) | undefined;
+
+    if (!mediaDevicesAny || typeof mediaDevicesAny.getDisplayMedia !== 'function') {
+      this.systemCaptureStatus = 'restricted_browser';
+      this.notifyStateChange();
+      return false;
+    }
+
+    try {
+      const stream = await mediaDevicesAny.getDisplayMedia({
+        video: true,
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false
+        }
+      });
+
+      const audioTracks = stream.getAudioTracks();
+      if (!audioTracks || audioTracks.length === 0) {
+        stream.getTracks().forEach((t) => t.stop());
+        this.systemCaptureStatus = 'blocked_by_app';
+        this.notifyStateChange();
+        return false;
+      }
+
+      // Silence unused video track without prematurely stopping shared tab audio
+      stream.getVideoTracks().forEach((vt) => {
+        vt.enabled = false;
+      });
+
+      this.systemCaptureStream = stream;
+      const audioOnlyStream = new MediaStream(audioTracks);
+      this.systemCaptureSource = this.ctx!.createMediaStreamSource(audioOnlyStream);
+      this.systemCaptureGainNode = this.ctx!.createGain();
+      const gainVal = trimDb <= -55 ? 0 : Math.max(0.1, Math.min(4.0, Math.pow(10, trimDb / 20)));
+      this.systemCaptureGainNode.gain.setValueAtTime(gainVal, this.ctx!.currentTime);
+
+      this.systemCaptureSource.connect(this.systemCaptureGainNode);
+      this.wireGainInputNode(this.systemCaptureGainNode, monoSum);
+
+      audioTracks[0].onended = () => {
+        void this.stopSystemCapture();
+      };
+
+      this.systemCaptureStatus = 'active';
+      this.lastAudioError = null;
+      this.notifyStateChange();
+      return true;
+    } catch (err) {
+      const name = (err as { name?: string })?.name || '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        this.systemCaptureStatus = 'permission_denied';
+      } else if (name === 'NotSupportedError' || name === 'TypeError') {
+        this.systemCaptureStatus = 'restricted_browser';
+      } else {
+        this.systemCaptureStatus = 'error';
+      }
+      this.notifyStateChange();
+      return false;
+    }
+  }
+
+  private async cleanupSystemCaptureNodes(): Promise<void> {
+    if (this.nativePcmListener) {
+      try {
+        await this.nativePcmListener.remove();
+      } catch {
+        // Ignore
+      }
+      this.nativePcmListener = null;
+    }
+    if (this.nativeStatusListener) {
+      try {
+        await this.nativeStatusListener.remove();
+      } catch {
+        // Ignore
+      }
+      this.nativeStatusListener = null;
+    }
+    if (this.systemCaptureStream) {
+      this.systemCaptureStream.getTracks().forEach((t) => t.stop());
+      this.systemCaptureStream = null;
+    }
+    if (this.systemCaptureSource) {
+      this.systemCaptureSource.disconnect();
+      this.systemCaptureSource = null;
+    }
+    if (this.systemCaptureScriptNode) {
+      this.systemCaptureScriptNode.onaudioprocess = null;
+      this.systemCaptureScriptNode.disconnect();
+      this.systemCaptureScriptNode = null;
+    }
+    if (this.systemCaptureMonoSplitter) {
+      this.systemCaptureMonoSplitter.disconnect();
+      this.systemCaptureMonoSplitter = null;
+    }
+    if (this.systemCaptureMonoMerger) {
+      this.systemCaptureMonoMerger.disconnect();
+      this.systemCaptureMonoMerger = null;
+    }
+    if (this.systemCaptureGainNode) {
+      this.systemCaptureGainNode.disconnect();
+      this.systemCaptureGainNode = null;
+    }
+    this.pcmRingAvailable = 0;
+    this.pcmRingReadIdx = 0;
+    this.pcmRingWriteIdx = 0;
+  }
+
+  public async stopSystemCapture(preserveStatus: boolean = false): Promise<void> {
+    await this.cleanupSystemCaptureNodes();
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const { AudioDspPlugin } = await import('../plugins/audioDsp');
+        await AudioDspPlugin.stopSystemCapture();
+      } catch {
+        // Ignore
+      }
+    }
+    if (!preserveStatus) {
+      this.systemCaptureStatus = 'idle';
+      this.notifyStateChange();
     }
   }
 
   public isMicActive(): boolean {
     return this.micStream !== null;
+  }
+
+  public hasAnyActiveSignalSource(): boolean {
+    return (
+      this.isAudioPlaying() ||
+      this.isMicActive() ||
+      this.isLineInActive() ||
+      this.systemCaptureStatus === 'active'
+    );
   }
 }

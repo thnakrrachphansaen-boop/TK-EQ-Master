@@ -66,6 +66,7 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
   const [weighting, setWeighting] = useState<RtaWeighting>('FLAT');
   const [speed, setSpeed] = useState<RtaSpeed>('FAST');
   const [renderMode, setRenderMode] = useState<RtaRenderMode>('HYBRID');
+  const [colorTheme, setColorTheme] = useState<'STUDIO' | 'CAR BASS' | 'EDM BEAT'>('EDM BEAT');
   const [peakHoldEnabled, setPeakHoldEnabled] = useState<boolean>(true);
   const [peakDecayDbPerSec, setPeakDecayDbPerSec] = useState<number>(() => {
     const saved = localStorage.getItem('mixer360_rta_peak_decay');
@@ -164,6 +165,12 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
     setRenderMode((prev) => (prev === 'HYBRID' ? 'BARS' : prev === 'BARS' ? 'CURVE' : 'HYBRID'));
   };
 
+  const handleCycleColorTheme = () => {
+    setColorTheme((prev) =>
+      prev === 'EDM BEAT' ? 'CAR BASS' : prev === 'CAR BASS' ? 'STUDIO' : 'EDM BEAT'
+    );
+  };
+
   const handleClearPeaks = () => {
     peakHoldRef.current.fill(0);
     peakCaptureTimeRef.current.fill(0);
@@ -247,28 +254,61 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
     const barGap = stepW > 6 ? 1.5 : 0.8;
     const barW = Math.max(1.5, stepW - barGap);
 
-    // Spectrum gradient fill for bars
+    // Compute live low-end sub/kick energy (20Hz-80Hz, bands 0..11) from genuine audio signal only
+    let subBassSum = 0;
+    for (let i = 0; i < 12; i++) {
+      subBassSum += smoothedRef.current[i];
+    }
+    const subEnergy = Math.max(0, Math.min(1, (subBassSum / 12) / 72));
+
+    // Spectrum gradient fill for bars (Studio / Car Bass / Beat-Synced EDM)
     const barGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-    barGrad.addColorStop(0.0, '#EF4444'); // Crimson peak
-    barGrad.addColorStop(0.18, '#FF9800'); // Amber warm
-    barGrad.addColorStop(0.42, '#10B981'); // Emerald body
-    barGrad.addColorStop(1.0, '#065F46'); // Deep emerald floor
+    if (colorTheme === 'CAR BASS') {
+      barGrad.addColorStop(0.0, subEnergy > 0.65 ? '#FF5722' : '#FB923C');
+      barGrad.addColorStop(0.3, '#38BDF8');
+      barGrad.addColorStop(0.65, '#0284C7');
+      barGrad.addColorStop(1.0, '#0C4A6E');
+    } else if (colorTheme === 'EDM BEAT') {
+      barGrad.addColorStop(0.0, subEnergy > 0.6 ? '#FACC15' : '#F43F5E');
+      barGrad.addColorStop(0.28, subEnergy > 0.45 ? '#E879F9' : '#A855F7');
+      barGrad.addColorStop(0.62, '#22D3EE');
+      barGrad.addColorStop(1.0, '#1E1B4B');
+    } else {
+      barGrad.addColorStop(0.0, '#EF4444'); // Crimson peak
+      barGrad.addColorStop(0.18, '#FF9800'); // Amber warm
+      barGrad.addColorStop(0.42, '#10B981'); // Emerald body
+      barGrad.addColorStop(1.0, '#065F46'); // Deep emerald floor
+    }
 
     // Draw 60 frequency bars
     if (renderMode === 'BARS' || renderMode === 'HYBRID') {
       for (let i = 0; i < RTA_BAND_COUNT; i++) {
         const val = smoothedRef.current[i];
+        if (val <= 0.25) continue;
         const barH = Math.max(1.5, (val / 100) * plotH);
         const x = padL + i * stepW + barGap * 0.5;
         const y = padT + plotH - barH;
 
         ctx.fillStyle = barGrad;
-        ctx.globalAlpha = renderMode === 'HYBRID' ? 0.82 : 0.95;
+        ctx.globalAlpha = renderMode === 'HYBRID' ? 0.82 + subEnergy * 0.14 : 0.95;
         ctx.fillRect(x, y, barW, barH);
 
         // Crisp illuminated cap
         if (val > 4) {
-          ctx.fillStyle = val > 84 ? '#FCA5A5' : val > 62 ? '#FCD34D' : '#6EE7B7';
+          ctx.fillStyle =
+            colorTheme === 'EDM BEAT'
+              ? subEnergy > 0.6
+                ? '#FEF08A'
+                : '#F5D0FE'
+              : colorTheme === 'CAR BASS'
+              ? val > 78
+                ? '#FDBA74'
+                : '#7DD3FC'
+              : val > 84
+              ? '#FCA5A5'
+              : val > 62
+              ? '#FCD34D'
+              : '#6EE7B7';
           ctx.globalAlpha = 0.95;
           ctx.fillRect(x, y, barW, 1.5);
         }
@@ -394,7 +434,7 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
     }
 
     ctx.restore();
-  }, [bands, renderMode, peakHoldEnabled, peakDecayDbPerSec, hoverBandIdx, expanded, speed]);
+  }, [bands, renderMode, colorTheme, peakHoldEnabled, peakDecayDbPerSec, hoverBandIdx, expanded, speed]);
 
   const handlePointerInspect = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -508,6 +548,16 @@ export const Rta60Overlay: React.FC<Rta60OverlayProps> = React.memo(({
             title="Cycle spectrum render style (HYBRID / BARS / CURVE)"
           >
             {renderMode}
+          </button>
+
+          {/* Beat-Synced Color Theme */}
+          <button
+            type="button"
+            onClick={handleCycleColorTheme}
+            className="px-2 py-0.5 text-[9px] font-mono-console font-bold rounded bg-[#151A24] hover:bg-[#1E2534] text-fuchsia-300 border border-[#293246] whitespace-nowrap shrink-0 transition-colors"
+            title="Cycle RTA color theme (EDM BEAT / CAR BASS / STUDIO)"
+          >
+            {colorTheme}
           </button>
 
           {/* Peak Hold Line Toggle + Adjustable Decay Speed Control + Reset */}

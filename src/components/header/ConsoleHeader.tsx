@@ -1,5 +1,5 @@
 import React from 'react';
-import { ConsoleTab, AbCompareMode, AudioHealthOverallStatus } from '../../types/dsp';
+import { ConsoleTab, AbCompareMode, AudioHealthOverallStatus, SystemCaptureStatus } from '../../types/dsp';
 import {
   LANGUAGE_OPTIONS,
   LanguageCode,
@@ -41,6 +41,8 @@ interface ConsoleHeaderProps {
   ledBarEnabled: boolean;
   rtaOverlayEnabled: boolean;
   audioHealthStatus: AudioHealthOverallStatus;
+  isLineInActive: boolean;
+  systemCaptureStatus: SystemCaptureStatus;
   onSelectTab: (tab: ConsoleTab) => void;
   onChangeLanguage: (lang: LanguageCode) => void;
   onToggleMasterDsp: () => void;
@@ -68,6 +70,8 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
   ledBarEnabled,
   rtaOverlayEnabled,
   audioHealthStatus,
+  isLineInActive,
+  systemCaptureStatus,
   onSelectTab,
   onChangeLanguage,
   onToggleMasterDsp,
@@ -96,18 +100,20 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
     { id: 'ROUTING', label: t.tabs.ROUTING, icon: <Router className="w-3.5 h-3.5 shrink-0" /> }
   ];
 
-  // Calculate mini visualizer bars from live FFT
+  // Calculate mini visualizer bars strictly from live FFT (zero fake idle motion)
   const numMiniBars = 7;
   const miniBarHeights: number[] = [];
+  let maxMini = 0;
   if (fftData && fftData.length > 0) {
     const step = Math.floor(fftData.length / (numMiniBars * 2));
     for (let i = 0; i < numMiniBars; i++) {
       const val = fftData[i * step] || 0;
-      miniBarHeights.push(Math.max(15, (val / 255) * 100));
+      if (val > maxMini) maxMini = val;
+      miniBarHeights.push(val > 1 ? Math.max(12, (val / 255) * 100) : 6);
     }
   } else {
     for (let i = 0; i < numMiniBars; i++) {
-      miniBarHeights.push(18 + (i % 3) * 6);
+      miniBarHeights.push(6);
     }
   }
 
@@ -150,9 +156,17 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
                 style={{
                   height: `${h}%`,
                   backgroundColor:
-                    h > 75 ? '#EF4444' : h > 50 ? '#FF9800' : '#00E676',
+                    maxMini <= 1
+                      ? '#1E293B'
+                      : h > 75
+                      ? '#EF4444'
+                      : h > 50
+                      ? '#FF9800'
+                      : '#00E676',
                   boxShadow:
-                    h > 75
+                    maxMini <= 1
+                      ? 'none'
+                      : h > 75
                       ? '0 0 3px #EF4444'
                       : h > 50
                       ? '0 0 3px #FF9800'
@@ -161,6 +175,20 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = React.memo(({
               />
             ))}
           </div>
+
+          {isLineInActive && (
+            <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#15231D] border border-emerald-600/80 text-[8.5px] font-mono-console font-bold text-emerald-300 shadow-[0_0_8px_rgba(0,230,118,0.28)] whitespace-nowrap shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 led-glow-green animate-pulse" />
+              {t.lineIn.liveBadge}
+            </span>
+          )}
+
+          {systemCaptureStatus === 'active' && (
+            <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#102029] border border-cyan-500/80 text-[8.5px] font-mono-console font-bold text-cyan-200 shadow-[0_0_8px_rgba(56,189,248,0.28)] whitespace-nowrap shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+              {t.lineIn.systemBadge}
+            </span>
+          )}
         </div>
 
         {/* Center: Live DSP & Audio Health Status Ticker LCD */}

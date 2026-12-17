@@ -6,8 +6,11 @@ import { FrequencyGraph } from '../common/FrequencyGraph';
 import { RotaryKnob } from '../common/RotaryKnob';
 import { Rta60Overlay } from '../common/Rta60Overlay';
 import { RtaSpeed } from '../../utils/rtaAnalyzer';
-import { AudioLevels, SubBassLevels, BandMode } from '../../types/dsp';
+import { AudioLevels, AbCompareMode, AudioSourceKind, InputMeterLevels, SystemCaptureStatus } from '../../types/dsp';
 import { TranslationDictionary } from '../../i18n/translations';
+import { LineInPanel } from '../common/LineInPanel';
+import { SignalRoutingBar } from '../common/SignalRoutingBar';
+import { AudioDspEngine } from '../../services/audioDspEngine';
 import { Play, Pause, Upload } from 'lucide-react';
 
 interface ConsoleChannelItem {
@@ -25,7 +28,6 @@ interface ConsoleChannelItem {
 interface ConsoleViewProps {
   t: TranslationDictionary;
   levels: AudioLevels;
-  subBassLevels: SubBassLevels;
   fftData: Uint8Array<ArrayBuffer> | null;
   rtaFftData: Uint8Array<ArrayBuffer> | null;
   sampleRate: number;
@@ -38,17 +40,8 @@ interface ConsoleViewProps {
     bassBoostGain: number;
     subsonicFreq: number;
     subBassDb: number;
-    crossoverActive?: boolean;
-    crossoverFreq?: number;
-    inputTrimDb?: number;
-    inputTrimEnabled?: boolean;
-    parametricMixPct?: number;
-    parametricEnabled?: boolean;
-    toneEnabled?: { low: boolean; mid: boolean; high: boolean; subbass: boolean };
   };
   masterDspOn: boolean;
-  bandMode: BandMode;
-  onChangeBandMode: (mode: BandMode) => void;
   ledBarEnabled: boolean;
   rtaOverlayEnabled: boolean;
   rtaExpanded: boolean;
@@ -63,21 +56,27 @@ interface ConsoleViewProps {
   onUploadAudioFile: (file: File) => void;
   onChangeRtaSpeed: (speed: RtaSpeed) => void;
   onFaderChange: (channelId: string, value: number) => void;
-  onToggleChannelActive: (channelId: string, enabled: boolean) => void;
+  engine: AudioDspEngine;
+  abCompareMode: AbCompareMode;
+  dspGraphConnected: boolean;
+  isLineInActive: boolean;
+  systemCaptureStatus: SystemCaptureStatus;
+  activeSource: AudioSourceKind;
+  inputLevels: InputMeterLevels;
+  outputDeviceLabel?: string;
+  onOutputDeviceChanged?: (label: string) => void;
+  onShowToast: (msg: string) => void;
 }
 
 export const ConsoleView: React.FC<ConsoleViewProps> = ({
   t,
   levels,
-  subBassLevels,
   fftData,
   rtaFftData,
   sampleRate,
   graphicGainsL,
   mixerLevels,
   masterDspOn,
-  bandMode,
-  onChangeBandMode,
   ledBarEnabled,
   rtaOverlayEnabled,
   rtaExpanded,
@@ -92,35 +91,45 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   onUploadAudioFile,
   onChangeRtaSpeed,
   onFaderChange,
-  onToggleChannelActive
+  engine,
+  abCompareMode,
+  dspGraphConnected,
+  isLineInActive,
+  systemCaptureStatus,
+  activeSource,
+  inputLevels,
+  outputDeviceLabel,
+  onOutputDeviceChanged,
+  onShowToast
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedChannelId, setSelectedChannelId] = useState<string>('low');
 
   const [channels, setChannels] = useState<ConsoleChannelItem[]>([
-    { id: 'input', label: 'INPUT', subLabel: 'INPUT TRIM', value: mixerLevels.inputTrimDb ?? 0, min: -24, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.inputTrimEnabled ?? true },
-    { id: 'param', label: 'PARAM', subLabel: 'FILTER MIX', value: mixerLevels.parametricMixPct ?? 100, min: 0, max: 100, step: 1, unit: '%', active: mixerLevels.parametricEnabled ?? true },
-    { id: 'xover', label: 'XOVER', subLabel: 'CROSSOVER', value: mixerLevels.crossoverFreq ?? 120, min: 40, max: 250, step: 1, unit: 'Hz', active: mixerLevels.crossoverActive ?? false },
-    { id: 'low', label: 'LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.toneEnabled?.low ?? true },
-    { id: 'mid', label: 'MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.toneEnabled?.mid ?? true },
-    { id: 'high', label: 'HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.toneEnabled?.high ?? true },
+    { id: 'eq5', label: 'EQ 5', subLabel: '5 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
+    { id: 'eq10', label: 'EQ 10', subLabel: '10 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
+    { id: 'eq15', label: 'EQ 15', subLabel: '15 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
+    { id: 'eq31', label: 'EQ 31', subLabel: '31 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
+    { id: 'eq45', label: 'EQ 45', subLabel: '45 BAND', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
+    { id: 'param', label: 'PARAM', subLabel: 'FILTER', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
+    { id: 'xover', label: 'XOVER', subLabel: 'CROSSOVER', value: 100, min: 0, max: 100, step: 1, unit: '%', active: true },
+    { id: 'low', label: 'LOW', subLabel: 'TONE TRIM', value: mixerLevels.lowDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
+    { id: 'mid', label: 'MID', subLabel: 'TONE TRIM', value: mixerLevels.midDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
+    { id: 'high', label: 'HIGH', subLabel: 'TONE TRIM', value: mixerLevels.highDb, min: -12, max: 12, step: 0.5, unit: 'dB', active: true },
     { id: 'bass', label: 'BASS', subLabel: 'LOW BOOST', value: mixerLevels.bassBoostGain, min: 0, max: 12, step: 0.5, unit: 'dB', active: mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0 },
     { id: 'subsonic', label: 'SUBSONIC', subLabel: 'HPF CUT', value: mixerLevels.subsonicFreq, min: 0, max: 50, step: 1, unit: 'Hz', active: mixerLevels.subsonicFreq > 0 },
-    { id: 'subbass', label: 'SUB BASS', subLabel: 'SUB GAIN', value: mixerLevels.subBassDb, min: 0, max: 15, step: 0.2, unit: 'dB', active: mixerLevels.toneEnabled?.subbass ?? true }
+    { id: 'subbass', label: 'SUB BASS', subLabel: 'SUB GAIN', value: mixerLevels.subBassDb, min: 0, max: 15, step: 0.2, unit: 'dB', active: true }
   ]);
 
   useEffect(() => {
     setChannels((prev) =>
       prev.map((ch) => {
-        if (ch.id === 'low') return { ...ch, value: mixerLevels.lowDb, active: mixerLevels.toneEnabled?.low ?? true };
-        if (ch.id === 'mid') return { ...ch, value: mixerLevels.midDb, active: mixerLevels.toneEnabled?.mid ?? true };
-        if (ch.id === 'high') return { ...ch, value: mixerLevels.highDb, active: mixerLevels.toneEnabled?.high ?? true };
+        if (ch.id === 'low') return { ...ch, value: mixerLevels.lowDb };
+        if (ch.id === 'mid') return { ...ch, value: mixerLevels.midDb };
+        if (ch.id === 'high') return { ...ch, value: mixerLevels.highDb };
         if (ch.id === 'bass') return { ...ch, value: mixerLevels.bassBoostGain, active: mixerLevels.bassBoostEnabled ?? mixerLevels.bassBoostGain > 0 };
         if (ch.id === 'subsonic') return { ...ch, value: mixerLevels.subsonicFreq, active: mixerLevels.subsonicFreq > 0 };
-        if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb, active: mixerLevels.toneEnabled?.subbass ?? true };
-        if (ch.id === 'input') return { ...ch, value: mixerLevels.inputTrimDb ?? 0, active: mixerLevels.inputTrimEnabled ?? true };
-        if (ch.id === 'param') return { ...ch, value: mixerLevels.parametricMixPct ?? 100, active: mixerLevels.parametricEnabled ?? true };
-        if (ch.id === 'xover') return { ...ch, value: mixerLevels.crossoverFreq ?? 120, active: mixerLevels.crossoverActive ?? false };
+        if (ch.id === 'subbass') return { ...ch, value: mixerLevels.subBassDb };
         return ch;
       })
     );
@@ -131,17 +140,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     mixerLevels.bassBoostEnabled,
     mixerLevels.bassBoostGain,
     mixerLevels.subsonicFreq,
-    mixerLevels.subBassDb,
-    mixerLevels.parametricEnabled,
-    mixerLevels.inputTrimDb,
-    mixerLevels.inputTrimEnabled,
-    mixerLevels.parametricMixPct,
-    mixerLevels.toneEnabled?.low,
-    mixerLevels.toneEnabled?.mid,
-    mixerLevels.toneEnabled?.high,
-    mixerLevels.toneEnabled?.subbass,
-    mixerLevels.crossoverActive,
-    mixerLevels.crossoverFreq
+    mixerLevels.subBassDb
   ]);
 
   const handleChannelValueChange = (id: string, val: number) => {
@@ -150,11 +149,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   };
 
   const handleToggleChannelMute = (id: string) => {
-    const channel = channels.find((ch) => ch.id === id);
-    if (!channel) return;
-    const nextActive = !channel.active;
-    setChannels((prev) => prev.map((ch) => (ch.id === id ? { ...ch, active: nextActive } : ch)));
-    onToggleChannelActive(id, nextActive);
+    setChannels((prev) => prev.map((ch) => (ch.id === id ? { ...ch, active: !ch.active } : ch)));
   };
 
   const selectedChannel = channels.find((ch) => ch.id === selectedChannelId) || channels[0];
@@ -167,7 +162,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   };
 
   return (
-    <div className="console-deck flex flex-col flex-1 min-h-0 h-full w-full bg-[#0B0D10] p-2 gap-1.5">
+    <div className="flex flex-col flex-1 min-h-0 h-full w-full bg-[#0B0D10] p-2 gap-1.5">
       {/* Console Monitor Deck Sub-toolbar */}
       <div className="flex flex-wrap items-center justify-between px-2.5 py-1.5 bg-[#181B22] border border-[#2A2F3A] rounded-md gap-1.5 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -293,23 +288,6 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
             />
           </div>
 
-          {/* Real post-DSP 25–80 Hz stereo SUB VU pair */}
-          <div className="flex flex-col items-center gap-0.5 rounded-md border border-[#5A4528] bg-[#0B0D11] px-1.5 py-1 shadow-inner">
-            <span className="text-[8px] font-mono-console font-bold tracking-[0.16em] text-amber-400">SUB VU • 25–80 Hz</span>
-            <div className="flex items-center gap-1.5">
-            <div className="flex flex-col items-center">
-              <span className="mb-0.5 text-[8px] font-mono-console font-bold tracking-wider text-amber-400">SUB L</span>
-              <AnalogVuMeter channel="L" title="SUB VU" needlePosition={subBassLevels.leftNeedle} dbValue={subBassLevels.leftRmsDb} peakDb={subBassLevels.leftPeakDb} width={104} height={78} />
-              <span className={subBassLevels.leftPeakLed ? 'text-[8px] font-mono-console font-bold text-red-400 led-glow-red' : 'text-[8px] font-mono-console text-slate-600'}>PEAK</span>
-            </div>
-            <div className="flex flex-col items-center">
-              <span className="mb-0.5 text-[8px] font-mono-console font-bold tracking-wider text-amber-400">SUB R</span>
-              <AnalogVuMeter channel="R" title="SUB VU" needlePosition={subBassLevels.rightNeedle} dbValue={subBassLevels.rightRmsDb} peakDb={subBassLevels.rightPeakDb} width={104} height={78} />
-              <span className={subBassLevels.rightPeakLed ? 'text-[8px] font-mono-console font-bold text-red-400 led-glow-red' : 'text-[8px] font-mono-console text-slate-600'}>PEAK</span>
-            </div>
-            </div>
-          </div>
-
           {/* LED Level Bar */}
           <div className="flex-1 min-w-[180px]">
             <DigitalPeakMeter
@@ -340,26 +318,40 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
           </div>
         </div>
 
+        <SignalRoutingBar
+          t={t}
+          activeSource={activeSource}
+          systemCaptureStatus={systemCaptureStatus}
+          masterDspOn={masterDspOn}
+          abCompareMode={abCompareMode}
+          dspGraphConnected={dspGraphConnected}
+          levels={levels}
+          outputDeviceLabel={outputDeviceLabel}
+        />
+
+        <LineInPanel
+          t={t}
+          engine={engine}
+          isLineInActive={isLineInActive}
+          systemCaptureStatus={systemCaptureStatus}
+          activeSource={activeSource}
+          inputLevels={inputLevels}
+          isAudioPlaying={isAudioPlaying}
+          onTogglePlayDemo={onTogglePlayDemo}
+          onUploadAudioFile={onUploadAudioFile}
+          onOutputDeviceChanged={onOutputDeviceChanged}
+          onShowToast={onShowToast}
+        />
+
         {/* Bottom Fader Bank with Illuminated SEL Buttons */}
         <div className="flex-1 min-h-0 flex flex-col bg-[#090B0E] border border-[#2A2F3A] rounded-md p-2 shadow-inner">
           <div className="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-[#1A1F29] shrink-0">
             <span className="text-[9px] font-mono-console font-bold text-slate-300">
               {t.consoleView.faderBank}
             </span>
-            <div className="flex items-center gap-1">
-              <span className="text-[8px] font-mono-console text-slate-500 mr-1">EQ MODE</span>
-              {(['EQ 5', 'EQ 10', 'EQ 15', 'EQ 30', 'EQ 31', 'EQ 45'] as BandMode[]).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => onChangeBandMode(mode)}
-                  aria-pressed={bandMode === mode}
-                  className={`px-1.5 py-1 text-[8px] font-mono-console font-bold rounded border transition-colors ${bandMode === mode ? 'bg-[#FF5722] text-white border-[#FF5722]' : 'bg-[#11151C] text-slate-400 border-[#2A2F3A] hover:text-white'}`}
-                >
-                  {mode.replace('EQ ', '')}
-                </button>
-              ))}
-            </div>
+            <span className="text-[10px] font-ui-i18n text-slate-400">
+              {t.consoleView.selHint}
+            </span>
           </div>
 
           <div className="flex-1 min-h-[205px] overflow-x-auto overflow-y-hidden">
@@ -374,14 +366,8 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
                 const faderScale =
                   ch.unit === '%' ? ch.value / 100 : Math.max(0.25, Math.pow(10, ch.value / 24));
 
-                const idleSignal = masterDspOn
-                  ? (10 + 7 * Math.sin(idlePhase * 0.08 + idx * 0.65)) * Math.min(1, faderScale)
-                  : 0;
-
-                const rawChannelLevel = ch.active
-                  ? liveSignal > 4
-                    ? liveSignal * faderScale
-                    : idleSignal
+                const rawChannelLevel = ch.active && liveSignal > 2
+                  ? liveSignal * faderScale
                   : 0;
 
                 const channelLevel = Math.max(0, Math.min(100, rawChannelLevel));
@@ -391,7 +377,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
                     100,
                     Math.max(
                       channelLevel,
-                      ((levels.leftPeak + 60) / 66) * 100 * (liveSignal > 4 ? 1 : 0)
+                      ((levels.leftPeak + 60) / 66) * 100 * (liveSignal > 2 ? 1 : 0)
                     )
                   )
                 );

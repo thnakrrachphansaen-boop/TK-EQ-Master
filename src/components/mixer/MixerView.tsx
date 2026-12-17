@@ -6,10 +6,13 @@ import { FrequencyGraph } from '../common/FrequencyGraph';
 import { RotaryKnob } from '../common/RotaryKnob';
 import { Rta60Overlay } from '../common/Rta60Overlay';
 import { RtaSpeed } from '../../utils/rtaAnalyzer';
-import { AudioLevels } from '../../types/dsp';
+import { AudioLevels, AbCompareMode, AudioSourceKind, InputMeterLevels, SystemCaptureStatus } from '../../types/dsp';
 import { TranslationDictionary } from '../../i18n/translations';
 import { BassBoostPanel } from '../common/BassBoostPanel';
 import { OutdoorProPanel } from '../common/OutdoorProPanel';
+import { LineInPanel } from '../common/LineInPanel';
+import { SignalRoutingBar } from '../common/SignalRoutingBar';
+import { AudioDspEngine } from '../../services/audioDspEngine';
 import { Play, Pause, Upload } from 'lucide-react';
 
 interface MixerChannelData {
@@ -68,6 +71,16 @@ interface MixerViewProps {
   activePresetId?: string;
   onChangeLongThrow: (mode: 'OFF' | 'NEAR' | 'MID' | 'FAR') => void;
   onSelectEnvironment: (presetId: string) => void;
+  engine: AudioDspEngine;
+  abCompareMode: AbCompareMode;
+  dspGraphConnected: boolean;
+  isLineInActive: boolean;
+  systemCaptureStatus: SystemCaptureStatus;
+  activeSource: AudioSourceKind;
+  inputLevels: InputMeterLevels;
+  outputDeviceLabel?: string;
+  onOutputDeviceChanged?: (label: string) => void;
+  onShowToast: (msg: string) => void;
 }
 
 export const MixerView: React.FC<MixerViewProps> = ({
@@ -105,6 +118,16 @@ export const MixerView: React.FC<MixerViewProps> = ({
   activePresetId,
   onChangeLongThrow,
   onSelectEnvironment,
+  engine,
+  abCompareMode,
+  dspGraphConnected,
+  isLineInActive,
+  systemCaptureStatus,
+  activeSource,
+  inputLevels,
+  outputDeviceLabel,
+  onOutputDeviceChanged,
+  onShowToast
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // View mode: 'STANDARD' or 'CONSOLE_VU'
@@ -438,6 +461,31 @@ export const MixerView: React.FC<MixerViewProps> = ({
           onSelectEnvironment={onSelectEnvironment}
         />
 
+        <SignalRoutingBar
+          t={t}
+          activeSource={activeSource}
+          systemCaptureStatus={systemCaptureStatus}
+          masterDspOn={masterDspOn}
+          abCompareMode={abCompareMode}
+          dspGraphConnected={dspGraphConnected}
+          levels={levels}
+          outputDeviceLabel={outputDeviceLabel}
+        />
+
+        <LineInPanel
+          t={t}
+          engine={engine}
+          isLineInActive={isLineInActive}
+          systemCaptureStatus={systemCaptureStatus}
+          activeSource={activeSource}
+          inputLevels={inputLevels}
+          isAudioPlaying={isAudioPlaying}
+          onTogglePlayDemo={onTogglePlayDemo}
+          onUploadAudioFile={onUploadAudioFile}
+          onOutputDeviceChanged={onOutputDeviceChanged}
+          onShowToast={onShowToast}
+        />
+
         {/* Multi-Channel Vertical Fader Bank */}
         <div className="flex-1 min-h-[195px] bg-[#0A0D12] border border-[#2A2F3A] rounded-md p-2 overflow-x-auto overflow-y-auto shadow-inner">
           <div className="flex items-stretch gap-1.5 h-full min-h-[185px] min-w-max">
@@ -449,18 +497,12 @@ export const MixerView: React.FC<MixerViewProps> = ({
               const liveSignal = Math.max(baseLevel, fftBin * 0.85);
               const faderScale = ch.unit === '%' ? ch.value / 100 : Math.max(0.25, Math.pow(10, ch.value / 24));
 
-              const idleSignal = masterDspOn
-                ? (10 + 7 * Math.sin(idlePhase * 0.08 + idx * 0.65)) * Math.min(1, faderScale)
-                : 0;
-
-              const rawChannelLevel = ch.active
-                ? liveSignal > 4
-                  ? liveSignal * faderScale
-                  : idleSignal
+              const rawChannelLevel = ch.active && liveSignal > 2
+                ? liveSignal * faderScale
                 : 0;
 
               const channelLevel = Math.max(0, Math.min(100, rawChannelLevel));
-              const peakLevel = Math.max(0, Math.min(100, Math.max(channelLevel, ((levels.leftPeak + 60) / 66) * 100 * (liveSignal > 4 ? 1 : 0))));
+              const peakLevel = Math.max(0, Math.min(100, Math.max(channelLevel, ((levels.leftPeak + 60) / 66) * 100 * (liveSignal > 2 ? 1 : 0))));
 
               return (
                 <VerticalFader
