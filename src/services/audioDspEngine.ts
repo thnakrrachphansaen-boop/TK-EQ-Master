@@ -178,7 +178,7 @@ export class AudioDspEngine {
 
   // System / Other-App Audio Capture (Android AudioPlaybackCapture or Browser getDisplayMedia)
   private systemCaptureStatus: SystemCaptureStatus = 'idle';
-  private systemCaptureMode: 'analysis' | 'monitor' = 'analysis';
+  private systemCaptureMode: 'analysis' | 'monitor' = 'monitor';
   private activeSystemCaptureSessionId: string | null = null;
   private activeSystemCaptureGeneration: number | null = null;
   private systemCaptureStream: MediaStream | null = null;
