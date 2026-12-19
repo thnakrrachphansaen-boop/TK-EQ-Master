@@ -950,6 +950,13 @@ export default function App() {
     window.addEventListener('pagehide', flushPersistedState);
     window.addEventListener('beforeunload', flushPersistedState);
 
+    // Cold-launch recovery: if the user previously opted into System Capture,
+    // initiate it as soon as the native app is foregrounded. Android may show
+    // its required MediaProjection consent dialog for a fresh session.
+    if (Capacitor.isNativePlatform()) {
+      void engine.tryAutoResumeSystemCapture().finally(refreshDiagnostics);
+    }
+
     return () => {
       unsubscribe();
       document.removeEventListener('visibilitychange', handleVisibilityOrResume);
