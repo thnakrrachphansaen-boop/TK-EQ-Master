@@ -2834,7 +2834,9 @@ export class AudioDspEngine {
           const check = await AudioDspPlugin.resumeSystemCaptureIfAuthorized();
           if (check.resumed) {
             await this.wireNativeSystemCapturePipeline(trimDb, monoSum);
-            this.systemCaptureStatus = 'active';
+            // A restored capture handle does not prove that non-silent PCM is flowing.
+            // Stay in STARTING until the native worker confirms a real signal.
+            this.systemCaptureStatus = 'starting';
             this.setSystemCaptureMode(this.systemCaptureMode);
             this.lastAudioError = null;
             this.notifyStateChange();
@@ -2857,7 +2859,9 @@ export class AudioDspEngine {
           this.activeSystemCaptureGeneration = res.generation;
         }
         if (res.started) {
-          this.systemCaptureStatus = res.status === 'blocked_by_app' ? 'blocked_by_app' : 'active';
+          // AudioRecord may start while the source app supplies no capturable audio.
+          // Only the native PCM signal event may promote this state to ACTIVE.
+          this.systemCaptureStatus = res.status === 'blocked_by_app' ? 'blocked_by_app' : 'starting';
           this.lastAudioError = null;
           this.notifyStateChange();
           return true;
