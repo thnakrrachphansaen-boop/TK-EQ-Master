@@ -2786,22 +2786,31 @@ export class AudioDspEngine {
   // previous projection, a silent resume can never recreate it; request consent again
   // when the app returns to the foreground and the user previously enabled system capture.
   private lastAutoResumePromptAt = 0;
+  private autoResumeInFlight: Promise<boolean> | null = null;
 
   public async tryAutoResumeSystemCapture(): Promise<boolean> {
     if (!Capacitor.isNativePlatform()) return false;
     if (!this.getSavedIoPrefs().systemCaptureIntent) return false;
     if (this.isAudioPlaying() || this.isLineInActive() || this.isMicActive()) return false;
     if (this.systemCaptureStatus === 'active' || this.systemCaptureStatus === 'starting') return true;
+    // Several startup/focus callbacks can arrive together. Share one request so
+    // Android never receives overlapping MediaProjection consent activities.
+    if (this.autoResumeInFlight) return this.autoResumeInFlight;
 
-    // App focus/visibility events can fire several times during one resume.
-    // Throttle the OS consent request to avoid stacking MediaProjection dialogs.
     const now = Date.now();
     if (now - this.lastAutoResumePromptAt < 30000) return false;
     this.lastAutoResumePromptAt = now;
 
-    // Do not use silentAuto here: it deliberately refuses to start when the
-    // previous MediaProjection token is no longer valid, leaving capture idle forever.
-    return this.startSystemCapture(this.inputTrimDb, this.inputMonoSum, false);
+    // A fresh MediaProjection session requires Android's consent UI. Starting
+    // through the normal path here deliberately re-prompts instead of silently
+    // returning idle when the old session token has expired.
+    const attempt = this.startSystemCapture(this.inputTrimDb, this.inputMonoSum, false);
+    this.autoResumeInFlight = attempt;
+    try {
+      return await attempt;
+    } finally {
+      if (this.autoResumeInFlight === attempt) this.autoResumeInFlight = null;
+    }
   }
 
   public async startSystemCapture(
