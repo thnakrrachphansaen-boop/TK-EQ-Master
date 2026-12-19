@@ -634,14 +634,14 @@ export default function App() {
     const refreshNowPlaying = async () => {
       if (!Capacitor.isNativePlatform()) return;
       try {
-        const meta = await AudioDspPlugin.getNowPlayingMetadata();
+        const meta = await AudioDspPlugin.getMediaSessionStatus();
         if (disposed) return;
         setNowPlaying((prev) => ({
           ...prev,
           title: meta.title,
           artist: meta.artist,
           album: meta.album,
-          sourceApp: meta.sourceApp,
+          sourceApp: meta.diagnostic || meta.sourceApp,
           isPlaying: meta.isPlaying
         }));
       } catch {
