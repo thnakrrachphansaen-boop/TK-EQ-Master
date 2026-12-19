@@ -1003,6 +1003,7 @@ class AudioDspPlugin : Plugin() {
                 val readBuf = ByteArray(2048)
                 var zeroChunks = 0
                 var announcedBlocked = false
+                var signalAnnounced = false
                 var readFailure: Int? = null
 
                 while (isCaptureOwner(session, currentProjection, currentRecord)) {
@@ -1031,6 +1032,11 @@ class AudioDspPlugin : Plugin() {
 
                     if (!nonZero) {
                         zeroChunks++
+                        if (zeroChunks >= 120 && signalAnnounced) {
+                            // A previously active signal stopped; clear the stale ACTIVE state.
+                            signalAnnounced = false
+                            emitSystemStatus("starting", "Waiting for non-silent PCM", session)
+                        }
                         if (zeroChunks >= 120 && !announcedBlocked && isExternalMediaPlaying()) {
                             announcedBlocked = true
                             emitSystemStatus(
@@ -1041,9 +1047,10 @@ class AudioDspPlugin : Plugin() {
                         }
                     } else {
                         zeroChunks = 0
-                        if (announcedBlocked) {
-                            announcedBlocked = false
-                            emitSystemStatus("active", "Audio frames resumed", session)
+                        if (announcedBlocked) announcedBlocked = false
+                        if (!signalAnnounced) {
+                            signalAnnounced = true
+                            emitSystemStatus("active", "Non-silent PCM signal received", session)
                         }
                     }
 
@@ -1091,7 +1098,7 @@ class AudioDspPlugin : Plugin() {
                 return
             }
 
-            emitSystemStatus("active", "AudioPlaybackCapture running", session)
+            emitSystemStatus("starting", "AudioRecord started; waiting for non-silent PCM", session)
             try {
                 worker.start()
             } catch (e: Exception) {
@@ -1101,7 +1108,7 @@ class AudioDspPlugin : Plugin() {
                 return
             }
             call.resolve(
-                JSObject().put("started", true).put("status", "active")
+                JSObject().put("started", true).put("status", "starting")
                     .put("sessionId", session.sessionId)
                     .put("generation", session.generation)
             )
