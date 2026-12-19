@@ -20,7 +20,21 @@ export interface SystemAudioStatusEvent {
   reason?: string;
 }
 
-export interface MediaSessionStatus {\n  title: string;\n  artist: string;\n  album: string;\n  sourceApp: string;\n  isPlaying: boolean;\n  sessionStatus?: string;\n  packageName?: string;\n  listenerEnabled?: boolean;\n  listenerConnected?: boolean;\n  activeSessions?: number;\n  diagnostic?: string;\n}\n\nexport interface NativeMbcResult {
+export interface MediaSessionStatus {
+  title: string;
+  artist: string;
+  album: string;
+  sourceApp: string;
+  isPlaying: boolean;
+  sessionStatus?: string;
+  packageName?: string;
+  listenerEnabled?: boolean;
+  listenerConnected?: boolean;
+  activeSessions?: number;
+  diagnostic?: string;
+}
+
+export interface NativeMbcResult {
   configured: boolean;
   active: boolean;
   mode: string;
