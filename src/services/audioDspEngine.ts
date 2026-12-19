@@ -178,6 +178,7 @@ export class AudioDspEngine {
 
   // System / Other-App Audio Capture (Android AudioPlaybackCapture or Browser getDisplayMedia)
   private systemCaptureStatus: SystemCaptureStatus = 'idle';
+  // Monitor the processed capture copy by default; this does not replace/mute the source app audio.
   private systemCaptureMode: 'analysis' | 'monitor' = 'monitor';
   private activeSystemCaptureSessionId: string | null = null;
   private activeSystemCaptureGeneration: number | null = null;
