@@ -1,4 +1,4 @@
-# Trigger a fresh debug APK build for the latest DSP status fix.
+# Build APK for MediaSession listener and native status synchronization fix.
 name: Build TK EQ Android APK
 
 on:
