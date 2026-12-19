@@ -1,3 +1,4 @@
+# Trigger a fresh debug APK build for the latest DSP status fix.
 name: Build TK EQ Android APK
 
 on:
@@ -29,7 +30,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Capacitor 9 / this repository's Gradle and Java configuration require the newer toolchain.
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
@@ -133,92 +133,34 @@ jobs:
             APK_DIR="android/app/build/outputs/apk/debug"
           fi
           APK_PATH="$APK_DIR/TK-EQ-Master.apk"
-
-          echo "=== LOCATE BUILD OUTPUT ==="
-          echo "Expected APK: $ORIGINAL_APK"
           if [ ! -s "$ORIGINAL_APK" ]; then
             echo "::error::Gradle output APK is missing or empty: $ORIGINAL_APK"
             find android/app/build/outputs/apk -maxdepth 3 -type f -printf '%p (%s bytes)\\n' 2>/dev/null || true
             exit 1
           fi
           cp "$ORIGINAL_APK" "$APK_PATH"
-          if [ ! -s "$APK_PATH" ]; then
-            echo "::error::Could not create verified APK copy: $APK_PATH"
-            exit 1
-          fi
-
           AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
-          for TOOL in "$AAPT2" "$APKSIGNER" "$ZIPALIGN"; do
-            if [ ! -x "$TOOL" ]; then
-              echo "::error::Required Android build tool is missing or not executable: $TOOL"
-              exit 1
-            fi
-          done
-
-          echo "=== APK PACKAGE METADATA ==="
           BADGING_FILE="$(mktemp)"
-          if ! "$AAPT2" dump badging "$APK_PATH" > "$BADGING_FILE"; then
-            echo "::error::aapt2 could not read APK metadata."
-            unzip -l "$APK_PATH" | head -80 || true
-            exit 1
-          fi
-          cat "$BADGING_FILE"
+          "$AAPT2" dump badging "$APK_PATH" > "$BADGING_FILE"
           for EXPECTED in "package: name='com.mixer360pro.tkeqmaster'" "application-label:'TK-EQ-Master'" "minSdkVersion:'26'"; do
-            if ! grep -F "$EXPECTED" "$BADGING_FILE" >/dev/null; then
-              echo "::error::APK metadata check failed; expected: $EXPECTED"
-              exit 1
-            fi
+            grep -F "$EXPECTED" "$BADGING_FILE" >/dev/null || { echo "::error::APK metadata check failed: $EXPECTED"; exit 1; }
           done
-
-          echo "=== EXTRACT AND VERIFY DEX ==="
           DEX_DIR="$(mktemp -d)"
-          if ! unzip -j "$APK_PATH" 'classes*.dex' -d "$DEX_DIR"; then
-            echo "::error::Failed to extract DEX files from APK. APK entries:"
-            unzip -l "$APK_PATH" | head -100 || true
-            exit 1
-          fi
+          unzip -j "$APK_PATH" 'classes*.dex' -d "$DEX_DIR"
           shopt -s nullglob
           DEX_FILES=("$DEX_DIR"/*.dex)
-          if [ "${#DEX_FILES[@]}" -eq 0 ]; then
-            echo "::error::No classes*.dex files found in APK."
-            unzip -l "$APK_PATH" | grep -E 'classes[0-9]*\\.dex' || true
-            exit 1
-          fi
-          printf 'DEX file: %s\\n' "${DEX_FILES[@]}"
-          if ! strings "${DEX_FILES[@]}" > "$DEX_DIR/dex-strings.txt"; then
-            echo "::error::Unable to extract readable strings from DEX files."
-            exit 1
-          fi
+          test ${#DEX_FILES[@]} -gt 0
+          strings "${DEX_FILES[@]}" > "$DEX_DIR/dex-strings.txt"
           for CLASS_NAME in AudioDspPlugin SystemAudioCapturePlugin PlaybackCaptureService MainActivity NotificationMediaService; do
-            if ! grep -F "$CLASS_NAME" "$DEX_DIR/dex-strings.txt" >/dev/null; then
-              echo "::error::Required native class name not found in APK DEX: $CLASS_NAME"
-              echo "Nearby DEX strings containing 'Plugin', 'Activity', or 'Service':"
-              grep -Ei 'Plugin|Activity|Service' "$DEX_DIR/dex-strings.txt" | head -80 || true
-              exit 1
-            fi
-            echo "Verified native class: $CLASS_NAME"
+            grep -F "$CLASS_NAME" "$DEX_DIR/dex-strings.txt" >/dev/null || { echo "::error::Missing native class: $CLASS_NAME"; exit 1; }
           done
-          rm -rf "$DEX_DIR"
-
-          echo "=== APK SIGNATURE ==="
-          if ! "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"; then
-            echo "::error::APK signature verification failed."
-            exit 1
-          fi
-          echo "=== APK ALIGNMENT ==="
-          if ! "$ZIPALIGN" -c -v 4 "$APK_PATH"; then
-            echo "::error::APK zip alignment verification failed."
-            exit 1
-          fi
-          echo "=== APK SDK METADATA ==="
-          grep -E "^(package:|sdkVersion:|targetSdkVersion:|application-label:)" "$BADGING_FILE" 2>/dev/null || true
-          echo "=== APK SHA256 ==="
+          "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
+          "$ZIPALIGN" -c -v 4 "$APK_PATH"
           sha256sum "$APK_PATH"
           ls -lh "$APK_PATH"
 
-      # GitHub Actions Linux runners need KVM device permissions before the emulator starts.
       - name: Enable KVM for Android Emulator
         if: ${{ env.BUILD_TYPE == 'debug' }}
         run: |
@@ -226,10 +168,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          echo "=== KVM DEVICE CHECK ==="
           ls -l /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
-          echo "KVM is accessible to the emulator runner."
 
       - name: Install APK on Android Emulator (API 36)
         if: ${{ env.BUILD_TYPE == 'debug' }}
