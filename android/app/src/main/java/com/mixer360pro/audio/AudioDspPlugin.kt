@@ -1341,10 +1341,12 @@ class AudioDspPlugin : Plugin() {
             context.contentResolver,
             "enabled_notification_listeners"
         ) ?: return false
-        val expectedComponent = ComponentName(context, NotificationMediaService::class.java)
-            .flattenToString()
-        return enabledListeners.split(':').any {
-            it.equals(expectedComponent, ignoreCase = true)
+        val expected = ComponentName(context, NotificationMediaService::class.java)
+        return enabledListeners.split(':').any { entry ->
+            val enabled = ComponentName.unflattenFromString(entry.trim())
+            enabled != null &&
+                enabled.packageName == expected.packageName &&
+                enabled.className == expected.className
         }
     }
 
@@ -1395,15 +1397,15 @@ class AudioDspPlugin : Plugin() {
             resolveStatus("เปิด Notification Access ให้ TK EQ-Master", "permission_required", false, false)
             return
         }
-        if (!listenerConnected) {
-            resolveStatus("สิทธิ์เปิดแล้ว แต่ Android ยังไม่เชื่อมต่อ Media Listener — ลองปิด/เปิดสิทธิ์หรือรีสตาร์ตแอป", "listener_disconnected", true, false)
-            return
-        }
 
+        // Do not gate the MediaSession query on the service's in-process callback flag.
+        // Android may have the listener enabled while this process-local flag is still false
+        // (for example after process recreation). A successful getActiveSessions call is
+        // the authoritative proof that Android accepted this enabled listener component.
         try {
             val sessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
             if (sessionManager == null) {
-                resolveStatus("Android MediaSession service ไม่พร้อมใช้งาน", "unavailable", true, true)
+                resolveStatus("Android MediaSession service ไม่พร้อมใช้งาน", "unavailable", true, listenerConnected)
                 return
             }
 
@@ -1412,7 +1414,7 @@ class AudioDspPlugin : Plugin() {
                 sessionManager.getActiveSessions(componentName)
             } catch (e: SecurityException) {
                 Log.w(TAG, "MediaSession access denied although listener setting appears enabled", e)
-                resolveStatus("Android ปฏิเสธการอ่าน MediaSession (SecurityException)", "permission_error", true, NotificationMediaService.isListenerConnected())
+                resolveStatus("Android ปฏิเสธการอ่าน MediaSession (SecurityException): ${e.message ?: "no details"}", "permission_error", true, NotificationMediaService.isListenerConnected())
                 return
             }
 
@@ -1421,7 +1423,7 @@ class AudioDspPlugin : Plugin() {
             val candidate = playing ?: external.firstOrNull()
             if (candidate == null) {
                 resolveStatus(
-                    if (controllers.isEmpty()) "Listener เชื่อมต่อแล้ว แต่ Android ไม่ส่ง Active Media Session มาให้" else "พบเฉพาะ Session ของ TK EQ-Master ไม่พบแอปเสียงภายนอก",
+                    if (controllers.isEmpty()) "Android ยอมรับการตรวจ MediaSession แล้ว แต่ไม่พบ Active Session จากแอปใด (Listener callback flag=${listenerConnected})" else "พบเฉพาะ Session ของ TK EQ-Master ไม่พบแอปเสียงภายนอก",
                     "no_active_session", true, true, external.size
                 )
                 return
@@ -1462,7 +1464,7 @@ class AudioDspPlugin : Plugin() {
             })
         } catch (e: Exception) {
             Log.e(TAG, "getMediaSessionStatus error: ${e.message}", e)
-            resolveStatus("อ่าน MediaSession ไม่สำเร็จ: ${e.javaClass.simpleName}", "unavailable", listenerEnabled, NotificationMediaService.isListenerConnected())
+            resolveStatus("อ่าน MediaSession ไม่สำเร็จ: ${e.javaClass.simpleName} — ${e.message ?: "no details"}", "unavailable", listenerEnabled, NotificationMediaService.isListenerConnected())
         }
     }
 
