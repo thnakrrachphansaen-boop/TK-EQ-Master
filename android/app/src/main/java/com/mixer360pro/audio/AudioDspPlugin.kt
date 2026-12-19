@@ -1365,74 +1365,116 @@ class AudioDspPlugin : Plugin() {
         }
     }
 
-    @PluginMethod
-    fun getNowPlayingMetadata(call: PluginCall) {
-        val ret = JSObject()
-        fun resolveEmpty(source: String, status: String) {
-            ret.put("title", "")
-            ret.put("artist", "")
-            ret.put("album", "")
-            ret.put("sourceApp", source)
-            ret.put("isPlaying", false)
-            ret.put("sessionStatus", status)
-            call.resolve(ret)
+    private fun buildMediaSessionStatus(call: PluginCall) {
+        fun resolveStatus(
+            source: String,
+            status: String,
+            listenerEnabled: Boolean,
+            listenerConnected: Boolean,
+            activeSessions: Int = 0,
+            packageName: String = ""
+        ) {
+            call.resolve(JSObject().apply {
+                put("title", "")
+                put("artist", "")
+                put("album", "")
+                put("sourceApp", source)
+                put("isPlaying", false)
+                put("sessionStatus", status)
+                put("listenerEnabled", listenerEnabled)
+                put("listenerConnected", listenerConnected)
+                put("activeSessions", activeSessions)
+                put("packageName", packageName)
+                put("diagnostic", source)
+            })
+        }
+
+        val listenerEnabled = isNotificationListenerEnabled()
+        val listenerConnected = NotificationMediaService.isListenerConnected()
+        if (!listenerEnabled) {
+            resolveStatus("เปิด Notification Access ให้ TK EQ-Master", "permission_required", false, false)
+            return
+        }
+        if (!listenerConnected) {
+            resolveStatus("สิทธิ์เปิดแล้ว แต่ Android ยังไม่เชื่อมต่อ Media Listener — ลองปิด/เปิดสิทธิ์หรือรีสตาร์ตแอป", "listener_disconnected", true, false)
+            return
         }
 
         try {
-            // Keep permission state separate from an empty MediaSession list.
-            if (!isNotificationListenerEnabled()) {
-                resolveEmpty("Notification access required", "permission_required")
-                return
-            }
-
             val sessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
             if (sessionManager == null) {
-                resolveEmpty("Media session service unavailable", "unavailable")
+                resolveStatus("Android MediaSession service ไม่พร้อมใช้งาน", "unavailable", true, true)
                 return
             }
-            val componentName = ComponentName(context, NotificationMediaService::class.java)
 
+            val componentName = ComponentName(context, NotificationMediaService::class.java)
             val controllers = try {
                 sessionManager.getActiveSessions(componentName)
             } catch (e: SecurityException) {
-                Log.w(TAG, "Notification listener permission is not active for MediaSession access", e)
-                resolveEmpty("Media session access unavailable", "permission_error")
+                Log.w(TAG, "MediaSession access denied although listener setting appears enabled", e)
+                resolveStatus("Android ปฏิเสธการอ่าน MediaSession (SecurityException)", "permission_error", true, NotificationMediaService.isListenerConnected())
                 return
             }
 
-            // Android orders controllers by session priority. Only identify a source
-            // when it explicitly reports PLAYING; never label a paused/stale session
-            // as the current audio source.
-            val activeController = controllers.firstOrNull {
-                it.packageName != context.packageName &&
-                    it.playbackState?.state == PlaybackState.STATE_PLAYING
-            }
-            if (activeController == null) {
-                resolveEmpty("No active media session", "no_playing_session")
+            val external = controllers.filter { it.packageName != context.packageName }
+            val playing = external.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            val candidate = playing ?: external.firstOrNull()
+            if (candidate == null) {
+                resolveStatus(
+                    if (controllers.isEmpty()) "Listener เชื่อมต่อแล้ว แต่ Android ไม่ส่ง Active Media Session มาให้" else "พบเฉพาะ Session ของ TK EQ-Master ไม่พบแอปเสียงภายนอก",
+                    "no_active_session", true, true, external.size
+                )
                 return
             }
 
-            val metadata = activeController.metadata
-            val packageName = activeController.packageName
+            val packageName = candidate.packageName
             val appName = try {
                 val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
                 context.packageManager.getApplicationLabel(appInfo).toString()
-            } catch (_: Exception) {
-                packageName
+            } catch (_: Exception) { packageName }
+            val metadata = candidate.metadata
+            val isPlaying = candidate.playbackState?.state == PlaybackState.STATE_PLAYING
+            val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+            val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+            val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
+            val status = when {
+                isPlaying && title.isBlank() && artist.isBlank() -> "playing_metadata_missing"
+                isPlaying -> "playing"
+                else -> "session_not_playing"
             }
-
-            ret.put("title", metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "")
-            ret.put("artist", metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "")
-            ret.put("album", metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "")
-            ret.put("sourceApp", appName)
-            ret.put("isPlaying", true)
-            ret.put("sessionStatus", "playing")
-            ret.put("packageName", packageName)
-            call.resolve(ret)
+            val diagnostic = when (status) {
+                "playing_metadata_missing" -> "พบแอป $appName กำลังเล่น แต่แอปต้นทางไม่ส่งชื่อเพลง/Metadata"
+                "playing" -> "กำลังเล่นจาก $appName"
+                else -> "พบ Session ของ $appName แต่สถานะไม่ใช่ PLAYING"
+            }
+            call.resolve(JSObject().apply {
+                put("title", title)
+                put("artist", artist)
+                put("album", album)
+                put("sourceApp", appName)
+                put("isPlaying", isPlaying)
+                put("sessionStatus", status)
+                put("listenerEnabled", true)
+                put("listenerConnected", true)
+                put("activeSessions", external.size)
+                put("packageName", packageName)
+                put("diagnostic", diagnostic)
+            })
         } catch (e: Exception) {
-            Log.e(TAG, "getNowPlayingMetadata error: ${e.message}", e)
-            resolveEmpty("Media session access unavailable", "unavailable")
+            Log.e(TAG, "getMediaSessionStatus error: ${e.message}", e)
+            resolveStatus("อ่าน MediaSession ไม่สำเร็จ: ${e.javaClass.simpleName}", "unavailable", listenerEnabled, NotificationMediaService.isListenerConnected())
         }
+    }
+
+    @PluginMethod
+    fun getMediaSessionStatus(call: PluginCall) {
+        buildMediaSessionStatus(call)
+    }
+
+    @PluginMethod
+    fun getNowPlayingMetadata(call: PluginCall) {
+        // Backward-compatible alias for existing app versions.
+        buildMediaSessionStatus(call)
     }
 
     override fun handleOnDestroy() {

@@ -20,7 +20,7 @@ export interface SystemAudioStatusEvent {
   reason?: string;
 }
 
-export interface NativeMbcResult {
+export interface MediaSessionStatus {\n  title: string;\n  artist: string;\n  album: string;\n  sourceApp: string;\n  isPlaying: boolean;\n  sessionStatus?: string;\n  packageName?: string;\n  listenerEnabled?: boolean;\n  listenerConnected?: boolean;\n  activeSessions?: number;\n  diagnostic?: string;\n}\n\nexport interface NativeMbcResult {
   configured: boolean;
   active: boolean;
   mode: string;
@@ -85,15 +85,8 @@ export interface AudioDspPluginInterface {
   getAudioRoutingStatus(): Promise<AudioRoutingStatus>;
   getGlobalDspStatus(): Promise<GlobalDspStatus>;
   openPermissionSettings(): Promise<{ opened: boolean }>;
-  getNowPlayingMetadata(): Promise<{
-    title: string;
-    artist: string;
-    album: string;
-    sourceApp: string;
-    isPlaying: boolean;
-    sessionStatus?: 'playing' | 'no_playing_session' | 'permission_required' | 'permission_error' | 'unavailable';
-    packageName?: string;
-  }>;
+  getMediaSessionStatus(): Promise<MediaSessionStatus>;
+  getNowPlayingMetadata(): Promise<MediaSessionStatus>;
   startSystemCapture(): Promise<{
     started: boolean;
     status: SystemCaptureStatus;
@@ -247,20 +240,23 @@ class AudioDspWebFallback implements AudioDspPluginInterface {
     return { opened: false };
   }
 
-  async getNowPlayingMetadata(): Promise<{
-    title: string;
-    artist: string;
-    album: string;
-    sourceApp: string;
-    isPlaying: boolean;
-  }> {
+  async getMediaSessionStatus(): Promise<MediaSessionStatus> {
     return {
-      title: 'Studio Sub-Bass Master Track',
-      artist: 'TK EQ Master Audio Engine',
-      album: 'Reference Console Vol. 1',
-      sourceApp: 'TK EQ Master Internal DSP',
-      isPlaying: this.engine.isAudioPlaying()
+      title: '',
+      artist: '',
+      album: '',
+      sourceApp: 'Media Session ใช้ได้เฉพาะบน Android',
+      isPlaying: false,
+      sessionStatus: 'unsupported',
+      listenerEnabled: false,
+      listenerConnected: false,
+      activeSessions: 0,
+      diagnostic: 'Web fallback ไม่สามารถอ่าน Android MediaSession ได้'
     };
+  }
+
+  async getNowPlayingMetadata(): Promise<MediaSessionStatus> {
+    return this.getMediaSessionStatus();
   }
 
   async startSystemCapture(): Promise<{ started: boolean; status: SystemCaptureStatus; reason?: string }> {
