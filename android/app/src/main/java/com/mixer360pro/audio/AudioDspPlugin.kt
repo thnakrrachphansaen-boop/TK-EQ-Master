@@ -1418,7 +1418,8 @@ class AudioDspPlugin : Plugin() {
 
             val componentName = ComponentName(context, NotificationMediaService::class.java)
             val controllers = try {
-                sessionManager.getActiveSessions(componentName)
+                val cached = NotificationMediaService.getActiveControllers()
+                if (cached.isNotEmpty()) cached else sessionManager.getActiveSessions(componentName)
             } catch (e: SecurityException) {
                 Log.w(TAG, "MediaSession access denied although listener setting appears enabled", e)
                 resolveStatus("Android ปฏิเสธการอ่าน MediaSession (SecurityException): ${e.message ?: "no details"}", "permission_error", true, NotificationMediaService.isListenerConnected())
@@ -1431,7 +1432,7 @@ class AudioDspPlugin : Plugin() {
             if (candidate == null) {
                 resolveStatus(
                     if (controllers.isEmpty()) "Android ยอมรับการตรวจ MediaSession แล้ว แต่ไม่พบ Active Session จากแอปใด (Listener callback flag=${listenerConnected})" else "พบเฉพาะ Session ของ TK EQ-Master ไม่พบแอปเสียงภายนอก",
-                    "no_active_session", true, true, external.size
+                    "no_active_session", true, listenerConnected, external.size
                 )
                 return
             }
