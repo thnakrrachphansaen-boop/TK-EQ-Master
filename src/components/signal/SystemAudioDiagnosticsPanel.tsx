@@ -24,6 +24,10 @@ const emptyTelemetry = (): SystemAudioTelemetry => ({
   outputCallbackOverruns: 0,
   outputCallbackMaxMs: 0,
   sampleRate: 48000,
+  androidInput: { rmsDb: null, peakDb: null, silentChunks: 0, totalChunks: 0, silentChunkRatio: null },
+  webAudioInput: { rmsDb: null, peakDb: null, silentChunks: 0, totalChunks: 0, silentChunkRatio: null },
+  webAudioOutput: { rmsDb: null, peakDb: null, silentChunks: 0, totalChunks: 0, silentChunkRatio: null },
+  mediaProjection: { status: 'not_requested', requested: false, granted: false, error: null, lastReason: null },
   note: ''
 });
 
@@ -64,7 +68,13 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
         method: '7 native monotonic-clock round trips; select lowest RTT; offset = JS midpoint - Android elapsedRealtimeNanos; uncertainty estimate = half selected RTT.',
         uncertaintyMs: metrics.clockUncertaintyMs,
         caveat: 'Half-RTT is a lower-bound estimate of bridge timing uncertainty, not a formal hard bound. Scheduling asymmetry and WebView pauses can add error.'
-      }
+      },
+      audioLevels: {
+        androidInput: metrics.androidInput,
+        webAudioInput: metrics.webAudioInput,
+        webAudioOutput: metrics.webAudioOutput
+      },
+      mediaProjection: metrics.mediaProjection
     };
     const json = JSON.stringify(report, null, 2);
     if (Capacitor.isNativePlatform()) {
@@ -120,6 +130,25 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
         <div><span className="text-slate-400">Underrun:</span> <b className="tabular-nums">{metrics.underrunFrames} frames / {metrics.underrunEvents} events</b></div>
         <div><span className="text-slate-400">Callback overrun:</span> <b className="tabular-nums">{metrics.outputCallbackOverruns}</b></div>
         <div><span className="text-slate-400">Callback สูงสุด:</span> <b className="tabular-nums">{fmt(metrics.outputCallbackMaxMs)}</b></div>
+      </div>
+      <div className="mt-4 grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+        {([
+          ['Android Input', metrics.androidInput],
+          ['Web Audio Input', metrics.webAudioInput],
+          ['Web Audio Output', metrics.webAudioOutput]
+        ] as const).map(([label, level]) => <div key={label} className="rounded-lg bg-slate-900 p-3">
+          <div className="mb-2 font-semibold text-cyan-300">{label}</div>
+          <div>RMS: <b>{fmt(level.rmsDb, ' dBFS')}</b></div>
+          <div>Peak: <b>{fmt(level.peakDb, ' dBFS')}</b></div>
+          <div>Silent chunks: <b>{level.silentChunks}/{level.totalChunks}</b></div>
+          <div>Silence ratio: <b>{level.silentChunkRatio === null ? '—' : `${(level.silentChunkRatio * 100).toFixed(1)}%`}</b></div>
+        </div>)}
+      </div>
+      <div className="mt-3 rounded-lg bg-slate-900 p-3 text-xs">
+        <div className="font-semibold text-cyan-300">MediaProjection</div>
+        <div>Status: <b>{metrics.mediaProjection.status}</b> · Requested: <b>{metrics.mediaProjection.requested ? 'Yes' : 'No'}</b> · Granted: <b>{metrics.mediaProjection.granted ? 'Yes' : 'No'}</b></div>
+        <div>Error: <b>{metrics.mediaProjection.error || 'None'}</b></div>
+        <div>Reason: <span className="text-slate-400">{metrics.mediaProjection.lastReason || '—'}</span></div>
       </div>
       <p className="mt-3 border-t border-slate-800 pt-3 text-[10px] leading-relaxed text-slate-400">{metrics.note}</p>
     </section>
