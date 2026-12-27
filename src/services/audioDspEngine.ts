@@ -14,6 +14,26 @@ import type { MbcBandConfig, MbcProcessorMode } from '../types/mbc';
 import { cloneMbcBands } from '../types/mbc';
 import { Mbc10BandProcessor } from './mbc10BandProcessor';
 
+export interface SystemAudioTelemetry {
+  runningMs: number;
+  receivedChunks: number;
+  latencySamples: number;
+  clockCalibrated: boolean;
+  clockUncertaintyMs: number | null;
+  androidToJsMs: { median: number | null; p95: number | null; max: number | null };
+  estimatedToWebAudioMs: { median: number | null; p95: number | null; max: number | null };
+  decodeEnqueueMs: { median: number | null; p95: number | null; max: number | null };
+  queueLatencyMs: number;
+  ringOverflowFrames: number;
+  ringDroppedFrames: number;
+  underrunFrames: number;
+  underrunEvents: number;
+  outputCallbackOverruns: number;
+  outputCallbackMaxMs: number;
+  sampleRate: number;
+  note: string;
+}
+
 export const ISO_FREQUENCIES_30 = [
   25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200,
   250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000,
@@ -2590,6 +2610,72 @@ export class AudioDspEngine {
 
   public getSystemCaptureStatus(): SystemCaptureStatus {
     return this.systemCaptureStatus;
+  }
+
+  private addTelemetrySample(target: number[], value: number): void {
+    if (!Number.isFinite(value) || value < 0) return;
+    target.push(value);
+    if (target.length > 3000) target.splice(0, target.length - 3000);
+  }
+
+  private telemetryPercentiles(values: number[]): { median: number | null; p95: number | null; max: number | null } {
+    if (!values.length) return { median: null, p95: null, max: null };
+    const sorted = [...values].sort((a, b) => a - b);
+    const at = (p: number) => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
+    return {
+      median: Math.round(at(0.5) * 100) / 100,
+      p95: Math.round(at(0.95) * 100) / 100,
+      max: Math.round(sorted[sorted.length - 1] * 100) / 100
+    };
+  }
+
+  public getSystemCaptureTelemetry(): SystemAudioTelemetry {
+    const contextRate = this.ctx?.sampleRate || this.pcmSourceSampleRate || 48000;
+    return {
+      runningMs: this.pcmTelemetryStartedAt ? Math.max(0, Date.now() - this.pcmTelemetryStartedAt) : 0,
+      receivedChunks: this.pcmTelemetryChunks,
+      latencySamples: this.pcmTelemetryAndroidToJs.length,
+      clockCalibrated: this.pcmTelemetryClockOffsetMs !== null,
+      clockUncertaintyMs: this.pcmTelemetryClockUncertaintyMs,
+      androidToJsMs: this.telemetryPercentiles(this.pcmTelemetryAndroidToJs),
+      estimatedToWebAudioMs: this.telemetryPercentiles(this.pcmTelemetryEstimatedToWebAudio),
+      decodeEnqueueMs: this.telemetryPercentiles(this.pcmTelemetryDecodeEnqueue),
+      queueLatencyMs: Math.round((this.pcmRingAvailable / Math.max(8000, this.pcmSourceSampleRate)) * 100000) / 100,
+      ringOverflowFrames: this.pcmTelemetryRingOverflowFrames,
+      ringDroppedFrames: this.pcmTelemetryRingDroppedFrames,
+      underrunFrames: this.pcmOutputUnderruns,
+      underrunEvents: this.pcmTelemetryUnderrunEvents,
+      outputCallbackOverruns: this.pcmTelemetryCallbackOverruns,
+      outputCallbackMaxMs: Math.round(this.pcmTelemetryCallbackMaxMs * 100) / 100,
+      sampleRate: contextRate,
+      note: "Android read-complete to JS event receive is clock-calibrated. Web Audio value is an estimate including queued frames and one ScriptProcessor quantum; speaker/output-device latency is not measured."
+    };
+  }
+
+  private async calibratePcmTelemetryClock(): Promise<void> {
+    try {
+      const { AudioDspPlugin } = await import('../plugins/audioDsp');
+      let bestRtt = Number.POSITIVE_INFINITY;
+      let bestOffset = 0;
+      for (let i = 0; i < 7; i++) {
+        const before = performance.now();
+        const result = await AudioDspPlugin.getMonotonicClock();
+        const after = performance.now();
+        const rtt = after - before;
+        const nativeMs = result.elapsedRealtimeNanos / 1e6;
+        if (Number.isFinite(nativeMs) && rtt < bestRtt) {
+          bestRtt = rtt;
+          bestOffset = (before + after) / 2 - nativeMs;
+        }
+      }
+      if (Number.isFinite(bestRtt)) {
+        this.pcmTelemetryClockOffsetMs = bestOffset;
+        this.pcmTelemetryClockUncertaintyMs = bestRtt / 2;
+      }
+    } catch {
+      this.pcmTelemetryClockOffsetMs = null;
+      this.pcmTelemetryClockUncertaintyMs = null;
+    }
   }
 
   public getSystemCaptureMode(): 'analysis' | 'monitor' {
