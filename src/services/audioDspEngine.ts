@@ -31,6 +31,10 @@ export interface SystemAudioTelemetry {
   outputCallbackOverruns: number;
   outputCallbackMaxMs: number;
   sampleRate: number;
+  androidInput: { rmsDb: number | null; peakDb: number | null; silentChunks: number; totalChunks: number; silentChunkRatio: number | null };
+  webAudioInput: { rmsDb: number | null; peakDb: number | null; silentChunks: number; totalChunks: number; silentChunkRatio: number | null };
+  webAudioOutput: { rmsDb: number | null; peakDb: number | null; silentChunks: number; totalChunks: number; silentChunkRatio: number | null };
+  mediaProjection: { status: string; requested: boolean; granted: boolean; error: string | null; lastReason: string | null };
   note: string;
 }
 
@@ -239,6 +243,21 @@ export class AudioDspEngine {
   private pcmTelemetryWasUnderrunning = false;
   private pcmTelemetryCallbackOverruns = 0;
   private pcmTelemetryCallbackMaxMs = 0;
+  private androidRmsDb: number | null = null;
+  private androidPeakDb: number | null = null;
+  private androidSilentChunks = 0;
+  private androidTotalChunks = 0;
+  private webInputSumSquares = 0;
+  private webInputSamples = 0;
+  private webInputPeak = 0;
+  private webInputSilentChunks = 0;
+  private webInputTotalChunks = 0;
+  private webOutputSumSquares = 0;
+  private webOutputSamples = 0;
+  private webOutputPeak = 0;
+  private webOutputSilentChunks = 0;
+  private webOutputTotalChunks = 0;
+  private mediaProjectionTelemetry = { status: 'not_requested', requested: false, granted: false, error: null as string | null, lastReason: null as string | null };
 
   private constructor() {
     // Restore saved I/O preferences cleanly
@@ -2648,6 +2667,10 @@ export class AudioDspEngine {
       outputCallbackOverruns: this.pcmTelemetryCallbackOverruns,
       outputCallbackMaxMs: Math.round(this.pcmTelemetryCallbackMaxMs * 100) / 100,
       sampleRate: contextRate,
+      androidInput: { rmsDb: this.androidRmsDb, peakDb: this.androidPeakDb, silentChunks: this.androidSilentChunks, totalChunks: this.androidTotalChunks, silentChunkRatio: this.androidTotalChunks ? this.androidSilentChunks / this.androidTotalChunks : null },
+      webAudioInput: { rmsDb: this.webInputSamples ? 20 * Math.log10(Math.sqrt(this.webInputSumSquares / this.webInputSamples) || 1e-12) : null, peakDb: this.webInputSamples ? 20 * Math.log10(this.webInputPeak || 1e-12) : null, silentChunks: this.webInputSilentChunks, totalChunks: this.webInputTotalChunks, silentChunkRatio: this.webInputTotalChunks ? this.webInputSilentChunks / this.webInputTotalChunks : null },
+      webAudioOutput: { rmsDb: this.webOutputSamples ? 20 * Math.log10(Math.sqrt(this.webOutputSumSquares / this.webOutputSamples) || 1e-12) : null, peakDb: this.webOutputSamples ? 20 * Math.log10(this.webOutputPeak || 1e-12) : null, silentChunks: this.webOutputSilentChunks, totalChunks: this.webOutputTotalChunks, silentChunkRatio: this.webOutputTotalChunks ? this.webOutputSilentChunks / this.webOutputTotalChunks : null },
+      mediaProjection: { ...this.mediaProjectionTelemetry },
       note: "Android read-complete to JS event receive is clock-calibrated. Web Audio value is an estimate including queued frames and one ScriptProcessor quantum; speaker/output-device latency is not measured."
     };
   }
@@ -2732,6 +2755,11 @@ export class AudioDspEngine {
 
       this.pcmChunksReceived++;
       this.pcmTelemetryChunks++;
+      this.webInputTotalChunks++;
+      this.webInputSumSquares += chunkSumSq;
+      this.webInputSamples += frameCount * 2;
+      this.webInputPeak = Math.max(this.webInputPeak, chunkPeak);
+      if (chunkPeak <= (4 / 32768)) this.webInputSilentChunks++;
       this.pcmTelemetrySampleCounter++;
       if (captureTimestampNanos && this.pcmTelemetryClockOffsetMs !== null && this.pcmTelemetrySampleCounter % 5 === 0) {
         const nativeReadCompleteMs = captureTimestampNanos / 1e6 + this.pcmTelemetryClockOffsetMs;
@@ -2872,6 +2900,14 @@ export class AudioDspEngine {
           }
         }
         if (this.pcmRingAvailable >= 2) this.pcmTelemetryWasUnderrunning = false;
+        let outputSumSquares = 0;
+        let outputPeak = 0;
+        for (let i = 0; i < len; i++) { outputSumSquares += outL[i] * outL[i] + outR[i] * outR[i]; outputPeak = Math.max(outputPeak, Math.abs(outL[i]), Math.abs(outR[i])); }
+        this.webOutputTotalChunks++;
+        this.webOutputSumSquares += outputSumSquares;
+        this.webOutputSamples += len * 2;
+        this.webOutputPeak = Math.max(this.webOutputPeak, outputPeak);
+        if (outputPeak <= 1e-5) this.webOutputSilentChunks++;
         const callbackMs = performance.now() - callbackStartedAt;
         this.pcmTelemetryCallbackMaxMs = Math.max(this.pcmTelemetryCallbackMaxMs, callbackMs);
         if (callbackMs > (len / Math.max(8000, ctxRate)) * 1000) this.pcmTelemetryCallbackOverruns++;
@@ -2903,6 +2939,10 @@ export class AudioDspEngine {
           ev.generation !== this.activeSystemCaptureGeneration
         ) return;
         const receivedAtMs = performance.now();
+        this.androidRmsDb = typeof ev.rmsDb === 'number' ? ev.rmsDb : this.androidRmsDb;
+        this.androidPeakDb = typeof ev.peakDb === 'number' ? ev.peakDb : this.androidPeakDb;
+        if (typeof ev.silentChunks === 'number') this.androidSilentChunks = ev.silentChunks;
+        if (typeof ev.totalChunks === 'number') this.androidTotalChunks = ev.totalChunks;
         this.pushNativePcmBase64(ev.pcmBase64, ev.channels || 2, ev.sampleRate || 48000, ev.captureTimestampNanos, receivedAtMs);
       });
     }
@@ -2924,6 +2964,14 @@ export class AudioDspEngine {
           return;
         }
         this.systemCaptureStatus = ev.status;
+        const reason = ev.reason || null;
+        this.mediaProjectionTelemetry.lastReason = reason;
+        if (reason && reason.toLowerCase().includes('waiting for capture consent')) { this.mediaProjectionTelemetry.requested = true; this.mediaProjectionTelemetry.status = 'requested'; }
+        if (reason && reason.toLowerCase().includes('audiorecord started')) { this.mediaProjectionTelemetry.granted = true; this.mediaProjectionTelemetry.status = 'granted'; this.mediaProjectionTelemetry.error = null; }
+        if (ev.status === 'permission_denied') { this.mediaProjectionTelemetry.status = 'denied'; this.mediaProjectionTelemetry.error = reason || 'Consent denied or cancelled'; }
+        else if (ev.status === 'error') { this.mediaProjectionTelemetry.status = 'error'; this.mediaProjectionTelemetry.error = reason || 'MediaProjection error'; }
+        else if (ev.status === 'active') { this.mediaProjectionTelemetry.status = 'active'; this.mediaProjectionTelemetry.granted = true; }
+        else if (ev.status === 'idle' && this.mediaProjectionTelemetry.requested) this.mediaProjectionTelemetry.status = 'stopped';
         console.info('[TK-AUDIO] native capture status', { status: ev.status, reason: ev.reason, sessionId: ev.sessionId, generation: ev.generation });
         // Android can stop MediaProjection outside the app (for example, from
         // the system privacy chip). Never leave Analysis mode muting later
