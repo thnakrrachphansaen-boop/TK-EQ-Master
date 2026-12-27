@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import java.io.File
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
@@ -31,6 +32,7 @@ import android.util.Base64
 import android.util.Log
 import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -110,6 +112,27 @@ class AudioDspPlugin : Plugin() {
     @PluginMethod
     fun getMonotonicClock(call: PluginCall) {
         call.resolve(JSObject().put("elapsedRealtimeNanos", SystemClock.elapsedRealtimeNanos()))
+    }
+
+    @PluginMethod
+    fun exportDiagnosticsFile(call: PluginCall) {
+        try {
+            val json = call.getString("json") ?: throw IllegalArgumentException("Missing diagnostics JSON")
+            val file = File(context.cacheDir, "TK-EQ-Master-audio-diagnostics-${System.currentTimeMillis()}.json")
+            file.writeText(json, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, "Export TK EQ-Master diagnostics")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+            call.resolve(JSObject().put("shared", true).put("filename", file.name))
+        } catch (error: Exception) {
+            call.reject("Could not export diagnostics file: ${error.message}", error)
+        }
     }
 
     private fun initAudioEffects() {
