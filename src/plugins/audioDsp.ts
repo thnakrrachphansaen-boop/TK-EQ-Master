@@ -11,7 +11,12 @@ export interface SystemAudioPcmEvent {
   captureTimestampNanos?: number;
   pcmBase64: string;
   rmsDb?: number;
+  peakLinear?: number;
+  peakDb?: number;
   allZero?: boolean;
+  silentChunks?: number;
+  totalChunks?: number;
+  silentChunkRatio?: number;
 }
 
 export interface SystemAudioStatusEvent {
