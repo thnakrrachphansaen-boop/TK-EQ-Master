@@ -1003,6 +1003,7 @@ class AudioDspPlugin : Plugin() {
             val worker = Thread({
                 val readBuf = ByteArray(2048)
                 var zeroChunks = 0
+                var pcmChunksLogged = 0
                 var announcedBlocked = false
                 var signalAnnounced = false
                 var readFailure: Int? = null
@@ -1056,8 +1057,9 @@ class AudioDspPlugin : Plugin() {
                     }
 
                     if (!isCaptureOwner(session, currentProjection, currentRecord)) break
-                    if (read > 0 && (signalAnnounced || zeroChunks == 1 || zeroChunks % 50 == 0)) {
-                        Log.i(TAG, "PCM_READ session=${session.sessionId} generation=${session.generation} bytes=$read rmsDb=${"%.1f".format(rmsDb)} allZero=${!nonZero}")
+                    pcmChunksLogged++
+                    if (pcmChunksLogged == 1 || pcmChunksLogged % 50 == 0) {
+                        Log.i(TAG, "PCM_READ chunks=$pcmChunksLogged session=${session.sessionId} generation=${session.generation} bytes=$read rmsDb=${"%.1f".format(rmsDb)} allZero=${!nonZero}")
                     }
                     val event = JSObject().apply {
                         put("sessionId", session.sessionId)
