@@ -2895,7 +2895,6 @@ export class AudioDspEngine {
     const { AudioDspPlugin } = await import('../plugins/audioDsp');
 
     this.ensureNativeSystemCaptureGraph(trimDb, monoSum);
-    await this.calibratePcmTelemetryClock();
 
     if (!this.nativePcmListener) {
       this.nativePcmListener = await AudioDspPlugin.addListener('systemAudioPcm', (ev) => {
@@ -2943,6 +2942,8 @@ export class AudioDspEngine {
       });
     }
 
+    // Calibrate after listeners are attached so resumed capture cannot lose PCM while probes run.
+    await this.calibratePcmTelemetryClock();
   }
 
   // MediaProjection consent is session-scoped by Android. If Android has stopped the
