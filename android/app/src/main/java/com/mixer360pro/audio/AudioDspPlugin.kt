@@ -25,6 +25,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
@@ -104,6 +105,11 @@ class AudioDspPlugin : Plugin() {
         super.load()
         Log.d(TAG, "AudioDspPlugin loaded into Capacitor bridge")
         initAudioEffects()
+    }
+
+    @PluginMethod
+    fun getMonotonicClock(call: PluginCall) {
+        call.resolve(JSObject().put("elapsedRealtimeNanos", SystemClock.elapsedRealtimeNanos()))
     }
 
     private fun initAudioEffects() {
@@ -1016,6 +1022,8 @@ class AudioDspPlugin : Plugin() {
                         break
                     }
                     if (read == 0) continue
+                    // Monotonic timestamp taken immediately after AudioRecord returns this PCM block.
+                    val captureTimestampNanos = SystemClock.elapsedRealtimeNanos()
 
                     var sumSq = 0.0
                     var nonZero = false
@@ -1066,6 +1074,7 @@ class AudioDspPlugin : Plugin() {
                         put("generation", session.generation)
                         put("sampleRate", CAPTURE_SAMPLE_RATE)
                         put("channels", 2)
+                        put("captureTimestampNanos", captureTimestampNanos)
                         put("pcmBase64", Base64.encodeToString(readBuf, 0, read, Base64.NO_WRAP))
                         put("rmsDb", rmsDb)
                         put("allZero", !nonZero)
