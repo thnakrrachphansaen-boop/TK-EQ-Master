@@ -24,15 +24,18 @@ const emptyTelemetry = (): SystemAudioTelemetry => ({
   outputCallbackOverruns: 0,
   outputCallbackMaxMs: 0,
   sampleRate: 48000,
-  androidInput: { rmsDb: null, peakDb: null, silentChunks: 0, totalChunks: 0, silentChunkRatio: null },
-  webAudioInput: { rmsDb: null, peakDb: null, silentChunks: 0, totalChunks: 0, silentChunkRatio: null },
-  webAudioOutput: { rmsDb: null, peakDb: null, silentChunks: 0, totalChunks: 0, silentChunkRatio: null },
-  mediaProjection: { status: 'not_requested', requested: false, granted: false, error: null, lastReason: null },
+  androidInput: { rmsDb: null, peakDb: null, chunkCount: null, silentChunkCount: null, silentChunkRatio: null },
+  webAudioInput: { rmsDb: null, peakDb: null, chunkCount: null, silentChunkCount: null, silentChunkRatio: null },
+  webAudioOutput: { rmsDb: null, peakDb: null, chunkCount: null, silentChunkCount: null, silentChunkRatio: null, measurementPoint: 'ScriptProcessor outputBuffer before systemCaptureGainNode, DSP chain and Analysis-mode monitor mute.' },
+  mediaProjection: { status: 'not_requested', requested: false, granted: false, error: null, lastReason: null, updatedAt: null },
+  testStartedAt: null,
+  testEndedAt: null,
   note: ''
 });
 
 const fmt = (value: number | null, suffix = ' ms') =>
-  value === null ? '—' : `${value.toFixed(2)}${suffix}`;
+  value === null ? 'ไม่มีข้อมูล' : `${value.toFixed(2)}${suffix}`;
+const fmtCount = (value: number | null) => value === null ? 'ไม่มีข้อมูล' : value.toLocaleString();
 
 export function SystemAudioDiagnosticsPanel({ engine }: Props) {
   const [metrics, setMetrics] = useState<SystemAudioTelemetry>(() => engine.getSystemCaptureTelemetry() || emptyTelemetry());
@@ -56,7 +59,9 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
   const exportReport = async () => {
     const report = {
       app: 'TK EQ-Master',
+      buildNumber: import.meta.env.VITE_BUILD_NUMBER || null,
       exportedAt: new Date().toISOString(),
+      test: { startedAt: metrics.testStartedAt, endedAt: metrics.testEndedAt, status: metrics.testStartedAt ? (metrics.testEndedAt ? 'completed' : 'in_progress') : 'not_started' },
       documentVisibilityAtExport: document.visibilityState,
       telemetry: engine.getSystemCaptureTelemetry(),
       measurementDefinitions: {
@@ -74,6 +79,7 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
         webAudioInput: metrics.webAudioInput,
         webAudioOutput: metrics.webAudioOutput
       },
+      webAudioOutputMeasurementPoint: metrics.webAudioOutput.measurementPoint,
       mediaProjection: metrics.mediaProjection
     };
     const json = JSON.stringify(report, null, 2);
@@ -140,8 +146,10 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
           <div className="mb-2 font-semibold text-cyan-300">{label}</div>
           <div>RMS: <b>{fmt(level.rmsDb, ' dBFS')}</b></div>
           <div>Peak: <b>{fmt(level.peakDb, ' dBFS')}</b></div>
-          <div>Silent chunks: <b>{level.silentChunks}/{level.totalChunks}</b></div>
-          <div>Silence ratio: <b>{level.silentChunkRatio === null ? '—' : `${(level.silentChunkRatio * 100).toFixed(1)}%`}</b></div>
+          <div>Chunk count: <b>{fmtCount(level.chunkCount)}</b></div>
+          <div>All-zero chunks: <b>{fmtCount(level.silentChunkCount)}</b></div>
+          <div>All-zero ratio: <b>{level.silentChunkRatio === null ? 'ไม่มีข้อมูล' : `${(level.silentChunkRatio * 100).toFixed(1)}%`}</b></div>
+          {'measurementPoint' in level && <div className="mt-2 text-[10px] leading-relaxed text-slate-400">วัดที่: {level.measurementPoint}</div>}
         </div>)}
       </div>
       <div className="mt-3 rounded-lg bg-slate-900 p-3 text-xs">
@@ -149,6 +157,9 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
         <div>Status: <b>{metrics.mediaProjection.status}</b> · Requested: <b>{metrics.mediaProjection.requested ? 'Yes' : 'No'}</b> · Granted: <b>{metrics.mediaProjection.granted ? 'Yes' : 'No'}</b></div>
         <div>Error: <b>{metrics.mediaProjection.error || 'None'}</b></div>
         <div>Reason: <span className="text-slate-400">{metrics.mediaProjection.lastReason || '—'}</span></div>
+        <div>Updated: <b>{metrics.mediaProjection.updatedAt || 'ไม่มีข้อมูล'}</b></div>
+        <div>Test started: <b>{metrics.testStartedAt || 'ไม่มีข้อมูล'}</b></div>
+        <div>Test ended: <b>{metrics.testEndedAt || 'ยังไม่จบ / ไม่มีข้อมูล'}</b></div>
       </div>
       <p className="mt-3 border-t border-slate-800 pt-3 text-[10px] leading-relaxed text-slate-400">{metrics.note}</p>
     </section>
