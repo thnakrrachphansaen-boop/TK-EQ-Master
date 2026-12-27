@@ -2687,7 +2687,6 @@ export default function App() {
             onShowToast={showAppToast}
           />
         )}
-        <SystemAudioDiagnosticsPanel engine={engine} />
       </main>
 
       {/* Quick Shareable QR Code Modal accessible from Header */}
