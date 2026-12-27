@@ -8,6 +8,7 @@ export interface SystemAudioPcmEvent {
   generation: number;
   sampleRate: number;
   channels: number;
+  captureTimestampNanos?: number;
   pcmBase64: string;
   rmsDb?: number;
   allZero?: boolean;
@@ -78,6 +79,7 @@ export interface GlobalDspStatus {
 }
 
 export interface AudioDspPluginInterface {
+  getMonotonicClock(): Promise<{ elapsedRealtimeNanos: number }>;
   setMasterDsp(options: { enabled: boolean }): Promise<{ success: boolean }>;
   setBandGain(options: { channel: string; bandIndex: number; gainDb: number }): Promise<{ success: boolean }>;
   setAllBands(options: { channel: string; gains: number[] }): Promise<{ success: boolean }>;
@@ -128,6 +130,10 @@ export interface AudioDspPluginInterface {
 // Web fallback implementation that routes to Web Audio DSP engine
 class AudioDspWebFallback implements AudioDspPluginInterface {
   private engine = AudioDspEngine.getInstance();
+
+  async getMonotonicClock(): Promise<{ elapsedRealtimeNanos: number }> {
+    return { elapsedRealtimeNanos: performance.now() * 1e6 };
+  }
 
   async setMasterDsp(options: { enabled: boolean }): Promise<{ success: boolean }> {
     this.engine.setMasterDsp(options.enabled);
