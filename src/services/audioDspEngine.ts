@@ -14,6 +14,33 @@ import type { MbcBandConfig, MbcProcessorMode } from '../types/mbc';
 import { cloneMbcBands } from '../types/mbc';
 import { Mbc10BandProcessor } from './mbc10BandProcessor';
 
+export interface SystemAudioTelemetry {
+  runningMs: number;
+  receivedChunks: number;
+  latencySamples: number;
+  clockCalibrated: boolean;
+  clockUncertaintyMs: number | null;
+  androidToJsMs: { median: number | null; p95: number | null; max: number | null };
+  estimatedToWebAudioMs: { median: number | null; p95: number | null; max: number | null };
+  decodeEnqueueMs: { median: number | null; p95: number | null; max: number | null };
+  queueLatencyMs: number;
+  ringOverflowFrames: number;
+  ringDroppedFrames: number;
+  underrunFrames: number;
+  underrunEvents: number;
+  outputCallbackOverruns: number;
+  outputCallbackMaxMs: number;
+  sampleRate: number;
+  androidInput: { rmsDb: number | null; peakDb: number | null; chunkCount: number | null; silentChunkCount: number | null; silentChunkRatio: number | null };
+  webAudioInput: { rmsDb: number | null; peakDb: number | null; chunkCount: number | null; silentChunkCount: number | null; silentChunkRatio: number | null };
+  ringBufferOutput: { rmsDb: number | null; peakDb: number | null; chunkCount: number | null; silentChunkCount: number | null; silentChunkRatio: number | null; measurementPoint: string };
+  dspOutput: { rmsDb: number | null; peakDb: number | null; measurementPoint: string };
+  mediaProjection: { status: string; requested: boolean; granted: boolean; error: string | null; lastReason: string | null; updatedAt: string | null };
+  testStartedAt: string | null;
+  testEndedAt: string | null;
+  note: string;
+}
+
 export const ISO_FREQUENCIES_30 = [
   25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200,
   250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000,
@@ -42,6 +69,8 @@ export class AudioDspEngine {
   private masterDspOn = true;
   private masterGainNode: GainNode | null = null;
   private monitorOutputGainNode: GainNode | null = null;
+  private dspOutputAnalyser: AnalyserNode | null = null;
+  private dspOutputTimeData = new Float32Array(2048);
   private lVolGainNode: GainNode | null = null;
   private rVolGainNode: GainNode | null = null;
 
@@ -178,8 +207,8 @@ export class AudioDspEngine {
 
   // System / Other-App Audio Capture (Android AudioPlaybackCapture or Browser getDisplayMedia)
   private systemCaptureStatus: SystemCaptureStatus = 'idle';
-  // Monitor the processed capture copy by default; this does not replace/mute the source app audio.
-  private systemCaptureMode: 'analysis' | 'monitor' = 'monitor';
+  // Default to analysis: AudioPlaybackCapture copies audio and cannot mute the source app. Enable monitor only when the source app is muted externally.
+  private systemCaptureMode: 'analysis' | 'monitor' = 'analysis';
   private activeSystemCaptureSessionId: string | null = null;
   private activeSystemCaptureGeneration: number | null = null;
   private systemCaptureStream: MediaStream | null = null;
@@ -202,6 +231,40 @@ export class AudioDspEngine {
   private pcmLastOutR = 0;
   private pcmPrimed = false;
   private pcmRecoveryFrames = 0;
+  private pcmChunksReceived = 0;
+  private pcmOutputCallbacks = 0;
+  private pcmOutputUnderruns = 0;
+  private pcmTelemetryStartedAt = 0;
+  private pcmTelemetryChunks = 0;
+  private pcmTelemetrySampleCounter = 0;
+  private pcmTelemetryClockOffsetMs: number | null = null;
+  private pcmTelemetryClockUncertaintyMs: number | null = null;
+  private pcmTelemetryAndroidToJs: number[] = [];
+  private pcmTelemetryEstimatedToWebAudio: number[] = [];
+  private pcmTelemetryDecodeEnqueue: number[] = [];
+  private pcmTelemetryRingOverflowFrames = 0;
+  private pcmTelemetryRingDroppedFrames = 0;
+  private pcmTelemetryUnderrunEvents = 0;
+  private pcmTelemetryWasUnderrunning = false;
+  private pcmTelemetryCallbackOverruns = 0;
+  private pcmTelemetryCallbackMaxMs = 0;
+  private androidRmsDb: number | null = null;
+  private androidPeakDb: number | null = null;
+  private androidSilentChunks: number | null = null;
+  private androidTotalChunks: number | null = null;
+  private testStartedAt: string | null = null;
+  private testEndedAt: string | null = null;
+  private webInputSumSquares = 0;
+  private webInputSamples = 0;
+  private webInputPeak = 0;
+  private webInputSilentChunks = 0;
+  private webInputTotalChunks = 0;
+  private webOutputSumSquares = 0;
+  private webOutputSamples = 0;
+  private webOutputPeak = 0;
+  private webOutputSilentChunks = 0;
+  private webOutputTotalChunks = 0;
+  private mediaProjectionTelemetry = { status: 'not_requested', requested: false, granted: false, error: null as string | null, lastReason: null as string | null, updatedAt: null as string | null };
 
   private constructor() {
     // Restore saved I/O preferences cleanly
@@ -312,6 +375,11 @@ export class AudioDspEngine {
     this.masterGainNode.gain.value = 1.0;
     this.monitorOutputGainNode = this.ctx.createGain();
     this.monitorOutputGainNode.gain.value = 1.0;
+    // Read-only parallel meter tap after the DSP master stage and before Analysis mute.
+    // It is not connected to destination, so it cannot change audible routing or gain.
+    this.dspOutputAnalyser = this.ctx.createAnalyser();
+    this.dspOutputAnalyser.fftSize = 2048;
+    this.dspOutputAnalyser.smoothingTimeConstant = 0;
 
     // 2. Channel Splitter & Merger for Dual 30-Band Graphic EQ
     this.splitter = this.ctx.createChannelSplitter(2);
@@ -667,6 +735,7 @@ export class AudioDspEngine {
     // Connect to Master Analysers and Destination
     this.masterGainNode.connect(this.analyserMaster);
     this.masterGainNode.connect(this.analyserRta);
+    if (this.dspOutputAnalyser) this.masterGainNode.connect(this.dspOutputAnalyser);
     // Analysis mode keeps the DSP chain and post-DSP meters live while muting
     // only TK EQ's speaker output. It cannot mute the original source app.
     this.masterGainNode.connect(this.monitorOutputGainNode);
@@ -2575,6 +2644,93 @@ export class AudioDspEngine {
     return this.systemCaptureStatus;
   }
 
+  private addTelemetrySample(target: number[], value: number): void {
+    if (!Number.isFinite(value) || value < 0) return;
+    target.push(value);
+    if (target.length > 3000) target.splice(0, target.length - 3000);
+  }
+
+  private telemetryPercentiles(values: number[]): { median: number | null; p95: number | null; max: number | null } {
+    if (!values.length) return { median: null, p95: null, max: null };
+    const sorted = [...values].sort((a, b) => a - b);
+    const at = (p: number) => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
+    return {
+      median: Math.round(at(0.5) * 100) / 100,
+      p95: Math.round(at(0.95) * 100) / 100,
+      max: Math.round(sorted[sorted.length - 1] * 100) / 100
+    };
+  }
+
+  public getSystemCaptureTelemetry(): SystemAudioTelemetry {
+    const contextRate = this.ctx?.sampleRate || this.pcmSourceSampleRate || 48000;
+    let dspOutputRmsDb: number | null = null;
+    let dspOutputPeakDb: number | null = null;
+    if (this.webOutputTotalChunks > 0 && this.dspOutputAnalyser) {
+      this.dspOutputAnalyser.getFloatTimeDomainData(this.dspOutputTimeData);
+      let sumSquares = 0;
+      let peak = 0;
+      for (let i = 0; i < this.dspOutputTimeData.length; i++) {
+        const sample = this.dspOutputTimeData[i];
+        sumSquares += sample * sample;
+        peak = Math.max(peak, Math.abs(sample));
+      }
+      dspOutputRmsDb = 20 * Math.log10(Math.max(1e-12, Math.sqrt(sumSquares / this.dspOutputTimeData.length)));
+      dspOutputPeakDb = 20 * Math.log10(Math.max(1e-12, peak));
+    }
+    return {
+      runningMs: this.pcmTelemetryStartedAt ? Math.max(0, Date.now() - this.pcmTelemetryStartedAt) : 0,
+      receivedChunks: this.pcmTelemetryChunks,
+      latencySamples: this.pcmTelemetryAndroidToJs.length,
+      clockCalibrated: this.pcmTelemetryClockOffsetMs !== null,
+      clockUncertaintyMs: this.pcmTelemetryClockUncertaintyMs,
+      androidToJsMs: this.telemetryPercentiles(this.pcmTelemetryAndroidToJs),
+      estimatedToWebAudioMs: this.telemetryPercentiles(this.pcmTelemetryEstimatedToWebAudio),
+      decodeEnqueueMs: this.telemetryPercentiles(this.pcmTelemetryDecodeEnqueue),
+      queueLatencyMs: Math.round((this.pcmRingAvailable / Math.max(8000, this.pcmSourceSampleRate)) * 100000) / 100,
+      ringOverflowFrames: this.pcmTelemetryRingOverflowFrames,
+      ringDroppedFrames: this.pcmTelemetryRingDroppedFrames,
+      underrunFrames: this.pcmOutputUnderruns,
+      underrunEvents: this.pcmTelemetryUnderrunEvents,
+      outputCallbackOverruns: this.pcmTelemetryCallbackOverruns,
+      outputCallbackMaxMs: Math.round(this.pcmTelemetryCallbackMaxMs * 100) / 100,
+      sampleRate: contextRate,
+      androidInput: { rmsDb: this.androidTotalChunks === null ? null : this.androidRmsDb, peakDb: this.androidTotalChunks === null ? null : this.androidPeakDb, chunkCount: this.androidTotalChunks, silentChunkCount: this.androidTotalChunks === null ? null : this.androidSilentChunks, silentChunkRatio: this.androidTotalChunks ? (this.androidSilentChunks as number) / this.androidTotalChunks : null },
+      webAudioInput: { rmsDb: this.webInputTotalChunks ? 20 * Math.log10(Math.sqrt(this.webInputSumSquares / this.webInputSamples) || 1e-12) : null, peakDb: this.webInputTotalChunks ? 20 * Math.log10(this.webInputPeak || 1e-12) : null, chunkCount: this.webInputTotalChunks || null, silentChunkCount: this.webInputTotalChunks ? this.webInputSilentChunks : null, silentChunkRatio: this.webInputTotalChunks ? this.webInputSilentChunks / this.webInputTotalChunks : null },
+      ringBufferOutput: { rmsDb: this.webOutputTotalChunks ? 20 * Math.log10(Math.sqrt(this.webOutputSumSquares / this.webOutputSamples) || 1e-12) : null, peakDb: this.webOutputTotalChunks ? 20 * Math.log10(this.webOutputPeak || 1e-12) : null, chunkCount: this.webOutputTotalChunks || null, silentChunkCount: this.webOutputTotalChunks ? this.webOutputSilentChunks : null, silentChunkRatio: this.webOutputTotalChunks ? this.webOutputSilentChunks / this.webOutputTotalChunks : null, measurementPoint: 'ScriptProcessor outputBuffer after PCM ring dequeue/resampling, before systemCaptureGainNode and before DSP chain.' },
+      dspOutput: { rmsDb: dspOutputRmsDb, peakDb: dspOutputPeakDb, measurementPoint: 'Read-only AnalyserNode tap from masterGainNode after the complete DSP chain (including limiter), before monitorOutputGainNode Analysis-mode mute; not connected to audio destination.' },
+      mediaProjection: { ...this.mediaProjectionTelemetry },
+      testStartedAt: this.testStartedAt,
+      testEndedAt: this.testEndedAt,
+      note: "Android read-complete to JS event receive is clock-calibrated. Web Audio value is an estimate including queued frames and one ScriptProcessor quantum; speaker/output-device latency is not measured."
+    };
+  }
+
+  private async calibratePcmTelemetryClock(): Promise<void> {
+    try {
+      const { AudioDspPlugin } = await import('../plugins/audioDsp');
+      let bestRtt = Number.POSITIVE_INFINITY;
+      let bestOffset = 0;
+      for (let i = 0; i < 7; i++) {
+        const before = performance.now();
+        const result = await AudioDspPlugin.getMonotonicClock();
+        const after = performance.now();
+        const rtt = after - before;
+        const nativeMs = result.elapsedRealtimeNanos / 1e6;
+        if (Number.isFinite(nativeMs) && rtt < bestRtt) {
+          bestRtt = rtt;
+          bestOffset = (before + after) / 2 - nativeMs;
+        }
+      }
+      if (Number.isFinite(bestRtt)) {
+        this.pcmTelemetryClockOffsetMs = bestOffset;
+        this.pcmTelemetryClockUncertaintyMs = bestRtt / 2;
+      }
+    } catch {
+      this.pcmTelemetryClockOffsetMs = null;
+      this.pcmTelemetryClockUncertaintyMs = null;
+    }
+  }
+
   public getSystemCaptureMode(): 'analysis' | 'monitor' {
     return this.systemCaptureMode;
   }
@@ -2590,8 +2746,9 @@ export class AudioDspEngine {
     this.notifyStateChange();
   }
 
-  private pushNativePcmBase64(pcmBase64: string, channels: number, sampleRate: number = 48000): void {
+  private pushNativePcmBase64(pcmBase64: string, channels: number, sampleRate: number = 48000, captureTimestampNanos?: number, receivedAtMs: number = performance.now()): void {
     if (!pcmBase64) return;
+    const enqueueStartedAt = performance.now();
     if (sampleRate > 8000 && sampleRate <= 192000) {
       this.pcmSourceSampleRate = sampleRate;
     }
@@ -2606,25 +2763,55 @@ export class AudioDspEngine {
       const chCount = Math.max(1, channels);
       const frameBytes = 2 * chCount;
       const frameCount = Math.floor(byteLen / frameBytes);
+      let chunkPeak = 0;
+      let chunkSumSq = 0;
 
       for (let f = 0; f < frameCount; f++) {
         const offset = f * frameBytes;
         const sampleL = view.getInt16(offset, true) / 32768;
         const sampleR = chCount > 1 ? view.getInt16(offset + 2, true) / 32768 : sampleL;
+        chunkPeak = Math.max(chunkPeak, Math.abs(sampleL), Math.abs(sampleR));
+        chunkSumSq += sampleL * sampleL + sampleR * sampleR;
         this.pcmRingL[this.pcmRingWriteIdx] = sampleL;
         this.pcmRingR[this.pcmRingWriteIdx] = sampleR;
         this.pcmRingWriteIdx = (this.pcmRingWriteIdx + 1) % this.pcmRingCapacity;
         if (this.pcmRingAvailable < this.pcmRingCapacity) {
           this.pcmRingAvailable++;
         } else {
+          this.pcmTelemetryRingOverflowFrames++;
           this.pcmRingReadIdx = (this.pcmRingReadIdx + 1) % this.pcmRingCapacity;
         }
+      }
+
+      this.pcmChunksReceived++;
+      this.pcmTelemetryChunks++;
+      this.webInputTotalChunks++;
+      this.webInputSumSquares += chunkSumSq;
+      this.webInputSamples += frameCount * 2;
+      this.webInputPeak = Math.max(this.webInputPeak, chunkPeak);
+      if (chunkPeak === 0) this.webInputSilentChunks++;
+      this.pcmTelemetrySampleCounter++;
+      if (captureTimestampNanos && this.pcmTelemetryClockOffsetMs !== null && this.pcmTelemetrySampleCounter % 5 === 0) {
+        const nativeReadCompleteMs = captureTimestampNanos / 1e6 + this.pcmTelemetryClockOffsetMs;
+        const nativeToJsMs = receivedAtMs - nativeReadCompleteMs;
+        if (nativeToJsMs >= 0) {
+          this.addTelemetrySample(this.pcmTelemetryAndroidToJs, nativeToJsMs);
+          const queueMs = (this.pcmRingAvailable / Math.max(8000, this.pcmSourceSampleRate)) * 1000;
+          const quantumMs = (1024 / Math.max(8000, this.ctx?.sampleRate || 48000)) * 1000;
+          this.addTelemetrySample(this.pcmTelemetryEstimatedToWebAudio, nativeToJsMs + queueMs + quantumMs);
+        }
+      }
+      this.addTelemetrySample(this.pcmTelemetryDecodeEnqueue, performance.now() - enqueueStartedAt);
+      if (this.pcmChunksReceived === 1 || this.pcmChunksReceived % 50 === 0) {
+        const rms = frameCount > 0 ? Math.sqrt(chunkSumSq / (frameCount * 2)) : 0;
+        console.info('[TK-AUDIO] PCM->ring', { chunks: this.pcmChunksReceived, frames: frameCount, channels: chCount, sampleRate: this.pcmSourceSampleRate, rmsDb: rms > 0 ? 20 * Math.log10(rms) : -120, peak: chunkPeak, queuedFrames: this.pcmRingAvailable });
       }
 
       // Keep capture ring buffer tight (~42-105ms) so audio stays low-latency without clicks
       const maxQueued = 5120;
       if (this.pcmRingAvailable > maxQueued) {
         const drop = this.pcmRingAvailable - 2048;
+        this.pcmTelemetryRingDroppedFrames += drop;
         this.pcmRingReadIdx = (this.pcmRingReadIdx + drop) % this.pcmRingCapacity;
         this.pcmRingAvailable -= drop;
         this.pcmReadFrac = 0;
@@ -2648,6 +2835,19 @@ export class AudioDspEngine {
     }
 
     if (!this.systemCaptureGainNode || !this.systemCaptureScriptNode) {
+      this.pcmTelemetryStartedAt = Date.now();
+      this.pcmTelemetryChunks = 0;
+      this.pcmTelemetrySampleCounter = 0;
+      this.pcmTelemetryAndroidToJs = [];
+      this.pcmTelemetryEstimatedToWebAudio = [];
+      this.pcmTelemetryDecodeEnqueue = [];
+      this.pcmTelemetryRingOverflowFrames = 0;
+      this.pcmTelemetryRingDroppedFrames = 0;
+      this.pcmTelemetryUnderrunEvents = 0;
+      this.pcmTelemetryWasUnderrunning = false;
+      this.pcmTelemetryCallbackOverruns = 0;
+      this.pcmTelemetryCallbackMaxMs = 0;
+      this.pcmOutputUnderruns = 0;
       this.pcmRingReadIdx = 0;
       this.pcmRingWriteIdx = 0;
       this.pcmRingAvailable = 0;
@@ -2663,6 +2863,8 @@ export class AudioDspEngine {
 
       this.systemCaptureScriptNode = this.ctx.createScriptProcessor(1024, 0, 2);
       this.systemCaptureScriptNode.onaudioprocess = (ev) => {
+        const callbackStartedAt = performance.now();
+        this.pcmOutputCallbacks++;
         const outL = ev.outputBuffer.getChannelData(0);
         const outR = ev.outputBuffer.getChannelData(1);
         const len = outL.length;
@@ -2680,6 +2882,9 @@ export class AudioDspEngine {
               outL[i] = this.pcmLastOutL;
               outR[i] = this.pcmLastOutR;
             }
+            const callbackMs = performance.now() - callbackStartedAt;
+            this.pcmTelemetryCallbackMaxMs = Math.max(this.pcmTelemetryCallbackMaxMs, callbackMs);
+            if (callbackMs > (len / Math.max(8000, ctxRate)) * 1000) this.pcmTelemetryCallbackOverruns++;
             return;
           }
         }
@@ -2713,6 +2918,9 @@ export class AudioDspEngine {
               this.pcmReadFrac -= advance;
             }
           } else {
+            this.pcmOutputUnderruns++;
+            if (!this.pcmTelemetryWasUnderrunning) this.pcmTelemetryUnderrunEvents++;
+            this.pcmTelemetryWasUnderrunning = true;
             // Brief buffer underrun: decay gently instead of hard-stepping to 0 to eliminate clicks/pops
             this.pcmPrimed = false;
             this.pcmLastOutL *= 0.92;
@@ -2720,6 +2928,23 @@ export class AudioDspEngine {
             outL[i] = this.pcmLastOutL;
             outR[i] = this.pcmLastOutR;
           }
+        }
+        if (this.pcmRingAvailable >= 2) this.pcmTelemetryWasUnderrunning = false;
+        let outputSumSquares = 0;
+        let outputPeak = 0;
+        for (let i = 0; i < len; i++) { outputSumSquares += outL[i] * outL[i] + outR[i] * outR[i]; outputPeak = Math.max(outputPeak, Math.abs(outL[i]), Math.abs(outR[i])); }
+        this.webOutputTotalChunks++;
+        this.webOutputSumSquares += outputSumSquares;
+        this.webOutputSamples += len * 2;
+        this.webOutputPeak = Math.max(this.webOutputPeak, outputPeak);
+        if (outputPeak === 0) this.webOutputSilentChunks++;
+        const callbackMs = performance.now() - callbackStartedAt;
+        this.pcmTelemetryCallbackMaxMs = Math.max(this.pcmTelemetryCallbackMaxMs, callbackMs);
+        if (callbackMs > (len / Math.max(8000, ctxRate)) * 1000) this.pcmTelemetryCallbackOverruns++;
+        if (this.pcmOutputCallbacks === 1 || this.pcmOutputCallbacks % 50 === 0) {
+          let peak = 0;
+          for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(outL[i]), Math.abs(outR[i]));
+          console.info('[TK-AUDIO] ring->WebAudio', { callbacks: this.pcmOutputCallbacks, outputFrames: len, peak, queuedFrames: this.pcmRingAvailable, underruns: this.pcmOutputUnderruns, contextState: this.ctx?.state, contextRate: this.ctx?.sampleRate });
         }
       };
 
@@ -2743,7 +2968,12 @@ export class AudioDspEngine {
           ev.sessionId !== this.activeSystemCaptureSessionId ||
           ev.generation !== this.activeSystemCaptureGeneration
         ) return;
-        this.pushNativePcmBase64(ev.pcmBase64, ev.channels || 2, ev.sampleRate || 48000);
+        const receivedAtMs = performance.now();
+        this.androidRmsDb = typeof ev.rmsDb === 'number' ? ev.rmsDb : this.androidRmsDb;
+        this.androidPeakDb = typeof ev.peakDb === 'number' ? ev.peakDb : this.androidPeakDb;
+        if (typeof ev.silentChunks === 'number') this.androidSilentChunks = ev.silentChunks;
+        if (typeof ev.totalChunks === 'number') this.androidTotalChunks = ev.totalChunks;
+        this.pushNativePcmBase64(ev.pcmBase64, ev.channels || 2, ev.sampleRate || 48000, ev.captureTimestampNanos, receivedAtMs);
       });
     }
 
@@ -2764,6 +2994,20 @@ export class AudioDspEngine {
           return;
         }
         this.systemCaptureStatus = ev.status;
+        const reason = ev.reason || null;
+        const statusAt = typeof ev.timestampMs === 'number' ? new Date(ev.timestampMs).toISOString() : new Date().toISOString();
+        this.mediaProjectionTelemetry.updatedAt = statusAt;
+        if (ev.status === 'starting' && !this.testStartedAt) this.testStartedAt = statusAt;
+        if (['idle', 'error', 'permission_denied', 'stopped'].includes(ev.status)) this.testEndedAt = statusAt;
+        if (ev.status === 'starting') this.testEndedAt = null;
+        this.mediaProjectionTelemetry.lastReason = reason;
+        if (reason && reason.toLowerCase().includes('waiting for capture consent')) { this.mediaProjectionTelemetry.requested = true; this.mediaProjectionTelemetry.status = 'requested'; }
+        if (reason && reason.toLowerCase().includes('audiorecord started')) { this.mediaProjectionTelemetry.granted = true; this.mediaProjectionTelemetry.status = 'granted'; this.mediaProjectionTelemetry.error = null; }
+        if (ev.status === 'permission_denied') { this.mediaProjectionTelemetry.status = 'denied'; this.mediaProjectionTelemetry.error = reason || 'Consent denied or cancelled'; }
+        else if (ev.status === 'error') { this.mediaProjectionTelemetry.status = 'error'; this.mediaProjectionTelemetry.error = reason || 'MediaProjection error'; }
+        else if (ev.status === 'active') { this.mediaProjectionTelemetry.status = 'active'; this.mediaProjectionTelemetry.granted = true; }
+        else if (ev.status === 'idle' && this.mediaProjectionTelemetry.requested) this.mediaProjectionTelemetry.status = 'stopped';
+        console.info('[TK-AUDIO] native capture status', { status: ev.status, reason: ev.reason, sessionId: ev.sessionId, generation: ev.generation });
         // Android can stop MediaProjection outside the app (for example, from
         // the system privacy chip). Never leave Analysis mode muting later
         // internal playback after the capture session has ended.
@@ -2781,6 +3025,8 @@ export class AudioDspEngine {
       });
     }
 
+    // Calibrate after listeners are attached so resumed capture cannot lose PCM while probes run.
+    await this.calibratePcmTelemetryClock();
   }
 
   // MediaProjection consent is session-scoped by Android. If Android has stopped the

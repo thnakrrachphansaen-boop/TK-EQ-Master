@@ -8,9 +8,17 @@ export interface SystemAudioPcmEvent {
   generation: number;
   sampleRate: number;
   channels: number;
+  captureTimestampNanos?: number;
   pcmBase64: string;
   rmsDb?: number;
+  peakLinear?: number;
+  peakDb?: number;
   allZero?: boolean;
+  silentChunks?: number;
+  totalChunks?: number;
+  chunkCount?: number;
+  silentChunkCount?: number;
+  silentChunkRatio?: number;
 }
 
 export interface SystemAudioStatusEvent {
@@ -18,6 +26,7 @@ export interface SystemAudioStatusEvent {
   generation: number;
   status: SystemCaptureStatus;
   reason?: string;
+  timestampMs?: number;
 }
 
 export interface MediaSessionStatus {
@@ -78,6 +87,8 @@ export interface GlobalDspStatus {
 }
 
 export interface AudioDspPluginInterface {
+  getMonotonicClock(): Promise<{ elapsedRealtimeNanos: number }>;
+  exportDiagnosticsFile(options: { json: string }): Promise<{ shared: boolean; filename?: string }>;
   setMasterDsp(options: { enabled: boolean }): Promise<{ success: boolean }>;
   setBandGain(options: { channel: string; bandIndex: number; gainDb: number }): Promise<{ success: boolean }>;
   setAllBands(options: { channel: string; gains: number[] }): Promise<{ success: boolean }>;
@@ -128,6 +139,14 @@ export interface AudioDspPluginInterface {
 // Web fallback implementation that routes to Web Audio DSP engine
 class AudioDspWebFallback implements AudioDspPluginInterface {
   private engine = AudioDspEngine.getInstance();
+
+  async getMonotonicClock(): Promise<{ elapsedRealtimeNanos: number }> {
+    return { elapsedRealtimeNanos: performance.now() * 1e6 };
+  }
+
+  async exportDiagnosticsFile(_options: { json: string }): Promise<{ shared: boolean }> {
+    return { shared: false };
+  }
 
   async setMasterDsp(options: { enabled: boolean }): Promise<{ success: boolean }> {
     this.engine.setMasterDsp(options.enabled);

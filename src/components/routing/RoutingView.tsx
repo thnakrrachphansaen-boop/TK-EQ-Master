@@ -4,6 +4,7 @@ import { AudioHealthDiagnostics, AudioSourceKind, AbCompareMode } from '../../ty
 import { AudioDspPlugin, AudioRoutingStatus, GlobalDspStatus } from '../../plugins/audioDsp';
 import { AudioDspEngine } from '../../services/audioDspEngine';
 import { LineInPanel } from '../common/LineInPanel';
+import { SystemAudioDiagnosticsPanel } from '../signal/SystemAudioDiagnosticsPanel';
 import { getTranslation } from '../../i18n/translations';
 
 type Language = 'th' | 'en' | 'lo';
@@ -275,6 +276,16 @@ export const RoutingView: React.FC<RoutingViewProps> = ({ language, diagnostics,
         onStopSystemAudio={stopSystemCapture}
         hideSystemBanner={true}
       />
+
+      <details className="mx-0 my-1 rounded-xl border border-cyan-900/60 bg-slate-950/90 text-slate-100">
+        <summary className="cursor-pointer select-none px-4 py-3 text-xs font-bold tracking-wide text-cyan-300">
+          REAL AUDIO PIPELINE DIAGNOSTICS
+          <span className="ml-2 text-[10px] font-normal text-slate-400">แตะเพื่อขยาย / Tap to expand</span>
+        </summary>
+        <div className="pt-1">
+          <SystemAudioDiagnosticsPanel engine={engine} />
+        </div>
+      </details>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <DeviceCard icon={<Bluetooth className="w-4 h-4 text-sky-400" />} title={c.bluetooth} connected={deviceStatus.bluetoothConnected} devices={bluetoothNames} />

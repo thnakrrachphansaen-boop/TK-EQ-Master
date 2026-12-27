@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import java.io.File
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
@@ -25,11 +26,13 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
 import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -104,6 +107,32 @@ class AudioDspPlugin : Plugin() {
         super.load()
         Log.d(TAG, "AudioDspPlugin loaded into Capacitor bridge")
         initAudioEffects()
+    }
+
+    @PluginMethod
+    fun getMonotonicClock(call: PluginCall) {
+        call.resolve(JSObject().put("elapsedRealtimeNanos", SystemClock.elapsedRealtimeNanos()))
+    }
+
+    @PluginMethod
+    fun exportDiagnosticsFile(call: PluginCall) {
+        try {
+            val json = call.getString("json") ?: throw IllegalArgumentException("Missing diagnostics JSON")
+            val file = File(context.cacheDir, "TK-EQ-Master-audio-diagnostics-${System.currentTimeMillis()}.json")
+            file.writeText(json, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, "Export TK EQ-Master diagnostics")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+            call.resolve(JSObject().put("shared", true).put("filename", file.name))
+        } catch (error: Exception) {
+            call.reject("Could not export diagnostics file: ${error.message}", error)
+        }
     }
 
     private fun initAudioEffects() {
@@ -764,6 +793,7 @@ class AudioDspPlugin : Plugin() {
             put("generation", session.generation)
             put("status", status)
             put("reason", reason)
+            put("timestampMs", System.currentTimeMillis())
         }
         notifyListeners("systemAudioStatus", ev)
     }
@@ -809,6 +839,7 @@ class AudioDspPlugin : Plugin() {
         }
 
         val session = beginCaptureSession(call)
+        Log.i(TAG, "CAPTURE_START_REQUEST session=${session.sessionId} generation=${session.generation} sdk=${Build.VERSION.SDK_INT}")
         emitSystemStatus("starting", "Waiting for capture consent", session)
 
         val granted = ContextCompat.checkSelfPermission(
@@ -1002,6 +1033,12 @@ class AudioDspPlugin : Plugin() {
             val worker = Thread({
                 val readBuf = ByteArray(2048)
                 var zeroChunks = 0
+                var totalPcmChunks = 0
+                var silentPcmChunks = 0
+                var cumulativeSumSq = 0.0
+                var cumulativeSampleCount = 0L
+                var cumulativePeakLinear = 0.0
+                var pcmChunksLogged = 0
                 var announcedBlocked = false
                 var signalAnnounced = false
                 var readFailure: Int? = null
@@ -1014,8 +1051,11 @@ class AudioDspPlugin : Plugin() {
                         break
                     }
                     if (read == 0) continue
+                    // Monotonic timestamp taken immediately after AudioRecord returns this PCM block.
+                    val captureTimestampNanos = SystemClock.elapsedRealtimeNanos()
 
                     var sumSq = 0.0
+                    var peakLinear = 0.0
                     var nonZero = false
                     var offset = 0
                     while (offset + 1 < read) {
@@ -1025,10 +1065,17 @@ class AudioDspPlugin : Plugin() {
                         if (abs(sample.toInt()) > 4) nonZero = true
                         val normalized = sample.toDouble() / 32768.0
                         sumSq += normalized * normalized
+                        peakLinear = maxOf(peakLinear, abs(normalized))
                         offset += 2
                     }
-                    val rms = sqrt(sumSq / maxOf(1, read / 2))
+                    cumulativeSumSq += sumSq
+                    cumulativeSampleCount += maxOf(1, read / 2).toLong()
+                    cumulativePeakLinear = maxOf(cumulativePeakLinear, peakLinear)
+                    val rms = sqrt(cumulativeSumSq / maxOf(1L, cumulativeSampleCount))
                     val rmsDb = if (rms > 0.0001) 20.0 * log10(rms) else -60.0
+                    val peakDb = if (cumulativePeakLinear > 0.0001) 20.0 * log10(cumulativePeakLinear) else -80.0
+                    totalPcmChunks++
+                    if (!nonZero) silentPcmChunks++
 
                     if (!nonZero) {
                         zeroChunks++
@@ -1055,14 +1102,26 @@ class AudioDspPlugin : Plugin() {
                     }
 
                     if (!isCaptureOwner(session, currentProjection, currentRecord)) break
+                    pcmChunksLogged++
+                    if (pcmChunksLogged == 1 || pcmChunksLogged % 50 == 0) {
+                        Log.i(TAG, "PCM_READ chunks=$pcmChunksLogged session=${session.sessionId} generation=${session.generation} bytes=$read rmsDb=${"%.1f".format(rmsDb)} allZero=${!nonZero}")
+                    }
                     val event = JSObject().apply {
                         put("sessionId", session.sessionId)
                         put("generation", session.generation)
                         put("sampleRate", CAPTURE_SAMPLE_RATE)
                         put("channels", 2)
+                        put("captureTimestampNanos", captureTimestampNanos)
                         put("pcmBase64", Base64.encodeToString(readBuf, 0, read, Base64.NO_WRAP))
                         put("rmsDb", rmsDb)
+                        put("peakLinear", peakLinear)
+                        put("peakDb", peakDb)
                         put("allZero", !nonZero)
+                        put("silentChunks", silentPcmChunks)
+                        put("totalChunks", totalPcmChunks)
+                        put("chunkCount", totalPcmChunks)
+                        put("silentChunkCount", silentPcmChunks)
+                        put("silentChunkRatio", if (totalPcmChunks > 0) silentPcmChunks.toDouble() / totalPcmChunks else 0.0)
                     }
                     notifyListeners("systemAudioPcm", event)
                 }
