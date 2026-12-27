@@ -2693,8 +2693,9 @@ export class AudioDspEngine {
     this.notifyStateChange();
   }
 
-  private pushNativePcmBase64(pcmBase64: string, channels: number, sampleRate: number = 48000): void {
+  private pushNativePcmBase64(pcmBase64: string, channels: number, sampleRate: number = 48000, captureTimestampNanos?: number, receivedAtMs: number = performance.now()): void {
     if (!pcmBase64) return;
+    const enqueueStartedAt = performance.now();
     if (sampleRate > 8000 && sampleRate <= 192000) {
       this.pcmSourceSampleRate = sampleRate;
     }
@@ -2724,11 +2725,25 @@ export class AudioDspEngine {
         if (this.pcmRingAvailable < this.pcmRingCapacity) {
           this.pcmRingAvailable++;
         } else {
+          this.pcmTelemetryRingOverflowFrames++;
           this.pcmRingReadIdx = (this.pcmRingReadIdx + 1) % this.pcmRingCapacity;
         }
       }
 
       this.pcmChunksReceived++;
+      this.pcmTelemetryChunks++;
+      this.pcmTelemetrySampleCounter++;
+      if (captureTimestampNanos && this.pcmTelemetryClockOffsetMs !== null && this.pcmTelemetrySampleCounter % 5 === 0) {
+        const nativeReadCompleteMs = captureTimestampNanos / 1e6 + this.pcmTelemetryClockOffsetMs;
+        const nativeToJsMs = receivedAtMs - nativeReadCompleteMs;
+        if (nativeToJsMs >= 0) {
+          this.addTelemetrySample(this.pcmTelemetryAndroidToJs, nativeToJsMs);
+          const queueMs = (this.pcmRingAvailable / Math.max(8000, this.pcmSourceSampleRate)) * 1000;
+          const quantumMs = (1024 / Math.max(8000, this.ctx?.sampleRate || 48000)) * 1000;
+          this.addTelemetrySample(this.pcmTelemetryEstimatedToWebAudio, nativeToJsMs + queueMs + quantumMs);
+        }
+      }
+      this.addTelemetrySample(this.pcmTelemetryDecodeEnqueue, performance.now() - enqueueStartedAt);
       if (this.pcmChunksReceived === 1 || this.pcmChunksReceived % 50 === 0) {
         const rms = frameCount > 0 ? Math.sqrt(chunkSumSq / (frameCount * 2)) : 0;
         console.info('[TK-AUDIO] PCM->ring', { chunks: this.pcmChunksReceived, frames: frameCount, channels: chCount, sampleRate: this.pcmSourceSampleRate, rmsDb: rms > 0 ? 20 * Math.log10(rms) : -120, peak: chunkPeak, queuedFrames: this.pcmRingAvailable });
@@ -2738,6 +2753,7 @@ export class AudioDspEngine {
       const maxQueued = 5120;
       if (this.pcmRingAvailable > maxQueued) {
         const drop = this.pcmRingAvailable - 2048;
+        this.pcmTelemetryRingDroppedFrames += drop;
         this.pcmRingReadIdx = (this.pcmRingReadIdx + drop) % this.pcmRingCapacity;
         this.pcmRingAvailable -= drop;
         this.pcmReadFrac = 0;
@@ -2761,6 +2777,19 @@ export class AudioDspEngine {
     }
 
     if (!this.systemCaptureGainNode || !this.systemCaptureScriptNode) {
+      this.pcmTelemetryStartedAt = Date.now();
+      this.pcmTelemetryChunks = 0;
+      this.pcmTelemetrySampleCounter = 0;
+      this.pcmTelemetryAndroidToJs = [];
+      this.pcmTelemetryEstimatedToWebAudio = [];
+      this.pcmTelemetryDecodeEnqueue = [];
+      this.pcmTelemetryRingOverflowFrames = 0;
+      this.pcmTelemetryRingDroppedFrames = 0;
+      this.pcmTelemetryUnderrunEvents = 0;
+      this.pcmTelemetryWasUnderrunning = false;
+      this.pcmTelemetryCallbackOverruns = 0;
+      this.pcmTelemetryCallbackMaxMs = 0;
+      this.pcmOutputUnderruns = 0;
       this.pcmRingReadIdx = 0;
       this.pcmRingWriteIdx = 0;
       this.pcmRingAvailable = 0;
@@ -2776,6 +2805,7 @@ export class AudioDspEngine {
 
       this.systemCaptureScriptNode = this.ctx.createScriptProcessor(1024, 0, 2);
       this.systemCaptureScriptNode.onaudioprocess = (ev) => {
+        const callbackStartedAt = performance.now();
         this.pcmOutputCallbacks++;
         const outL = ev.outputBuffer.getChannelData(0);
         const outR = ev.outputBuffer.getChannelData(1);
@@ -2794,6 +2824,9 @@ export class AudioDspEngine {
               outL[i] = this.pcmLastOutL;
               outR[i] = this.pcmLastOutR;
             }
+            const callbackMs = performance.now() - callbackStartedAt;
+            this.pcmTelemetryCallbackMaxMs = Math.max(this.pcmTelemetryCallbackMaxMs, callbackMs);
+            if (callbackMs > (len / Math.max(8000, ctxRate)) * 1000) this.pcmTelemetryCallbackOverruns++;
             return;
           }
         }
@@ -2828,6 +2861,8 @@ export class AudioDspEngine {
             }
           } else {
             this.pcmOutputUnderruns++;
+            if (!this.pcmTelemetryWasUnderrunning) this.pcmTelemetryUnderrunEvents++;
+            this.pcmTelemetryWasUnderrunning = true;
             // Brief buffer underrun: decay gently instead of hard-stepping to 0 to eliminate clicks/pops
             this.pcmPrimed = false;
             this.pcmLastOutL *= 0.92;
@@ -2836,6 +2871,10 @@ export class AudioDspEngine {
             outR[i] = this.pcmLastOutR;
           }
         }
+        if (this.pcmRingAvailable >= 2) this.pcmTelemetryWasUnderrunning = false;
+        const callbackMs = performance.now() - callbackStartedAt;
+        this.pcmTelemetryCallbackMaxMs = Math.max(this.pcmTelemetryCallbackMaxMs, callbackMs);
+        if (callbackMs > (len / Math.max(8000, ctxRate)) * 1000) this.pcmTelemetryCallbackOverruns++;
         if (this.pcmOutputCallbacks === 1 || this.pcmOutputCallbacks % 50 === 0) {
           let peak = 0;
           for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(outL[i]), Math.abs(outR[i]));
@@ -2856,6 +2895,7 @@ export class AudioDspEngine {
     const { AudioDspPlugin } = await import('../plugins/audioDsp');
 
     this.ensureNativeSystemCaptureGraph(trimDb, monoSum);
+    await this.calibratePcmTelemetryClock();
 
     if (!this.nativePcmListener) {
       this.nativePcmListener = await AudioDspPlugin.addListener('systemAudioPcm', (ev) => {
@@ -2863,7 +2903,8 @@ export class AudioDspEngine {
           ev.sessionId !== this.activeSystemCaptureSessionId ||
           ev.generation !== this.activeSystemCaptureGeneration
         ) return;
-        this.pushNativePcmBase64(ev.pcmBase64, ev.channels || 2, ev.sampleRate || 48000);
+        const receivedAtMs = performance.now();
+        this.pushNativePcmBase64(ev.pcmBase64, ev.channels || 2, ev.sampleRate || 48000, ev.captureTimestampNanos, receivedAtMs);
       });
     }
 
