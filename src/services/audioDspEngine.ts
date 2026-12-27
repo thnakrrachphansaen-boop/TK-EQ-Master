@@ -205,6 +205,20 @@ export class AudioDspEngine {
   private pcmChunksReceived = 0;
   private pcmOutputCallbacks = 0;
   private pcmOutputUnderruns = 0;
+  private pcmTelemetryStartedAt = 0;
+  private pcmTelemetryChunks = 0;
+  private pcmTelemetrySampleCounter = 0;
+  private pcmTelemetryClockOffsetMs: number | null = null;
+  private pcmTelemetryClockUncertaintyMs: number | null = null;
+  private pcmTelemetryAndroidToJs: number[] = [];
+  private pcmTelemetryEstimatedToWebAudio: number[] = [];
+  private pcmTelemetryDecodeEnqueue: number[] = [];
+  private pcmTelemetryRingOverflowFrames = 0;
+  private pcmTelemetryRingDroppedFrames = 0;
+  private pcmTelemetryUnderrunEvents = 0;
+  private pcmTelemetryWasUnderrunning = false;
+  private pcmTelemetryCallbackOverruns = 0;
+  private pcmTelemetryCallbackMaxMs = 0;
 
   private constructor() {
     // Restore saved I/O preferences cleanly
