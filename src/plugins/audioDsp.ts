@@ -16,6 +16,8 @@ export interface SystemAudioPcmEvent {
   allZero?: boolean;
   silentChunks?: number;
   totalChunks?: number;
+  chunkCount?: number;
+  silentChunkCount?: number;
   silentChunkRatio?: number;
 }
 
@@ -24,6 +26,7 @@ export interface SystemAudioStatusEvent {
   generation: number;
   status: SystemCaptureStatus;
   reason?: string;
+  timestampMs?: number;
 }
 
 export interface MediaSessionStatus {
