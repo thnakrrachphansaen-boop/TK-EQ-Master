@@ -33,7 +33,8 @@ export interface SystemAudioTelemetry {
   sampleRate: number;
   androidInput: { rmsDb: number | null; peakDb: number | null; chunkCount: number | null; silentChunkCount: number | null; silentChunkRatio: number | null };
   webAudioInput: { rmsDb: number | null; peakDb: number | null; chunkCount: number | null; silentChunkCount: number | null; silentChunkRatio: number | null };
-  webAudioOutput: { rmsDb: number | null; peakDb: number | null; chunkCount: number | null; silentChunkCount: number | null; silentChunkRatio: number | null; measurementPoint: string };
+  ringBufferOutput: { rmsDb: number | null; peakDb: number | null; chunkCount: number | null; silentChunkCount: number | null; silentChunkRatio: number | null; measurementPoint: string };
+  dspOutput: { rmsDb: number | null; peakDb: number | null; measurementPoint: string };
   mediaProjection: { status: string; requested: boolean; granted: boolean; error: string | null; lastReason: string | null; updatedAt: string | null };
   testStartedAt: string | null;
   testEndedAt: string | null;
@@ -68,6 +69,8 @@ export class AudioDspEngine {
   private masterDspOn = true;
   private masterGainNode: GainNode | null = null;
   private monitorOutputGainNode: GainNode | null = null;
+  private dspOutputAnalyser: AnalyserNode | null = null;
+  private dspOutputTimeData = new Float32Array(2048);
   private lVolGainNode: GainNode | null = null;
   private rVolGainNode: GainNode | null = null;
 
@@ -372,6 +375,11 @@ export class AudioDspEngine {
     this.masterGainNode.gain.value = 1.0;
     this.monitorOutputGainNode = this.ctx.createGain();
     this.monitorOutputGainNode.gain.value = 1.0;
+    // Read-only parallel meter tap after the DSP master stage and before Analysis mute.
+    // It is not connected to destination, so it cannot change audible routing or gain.
+    this.dspOutputAnalyser = this.ctx.createAnalyser();
+    this.dspOutputAnalyser.fftSize = 2048;
+    this.dspOutputAnalyser.smoothingTimeConstant = 0;
 
     // 2. Channel Splitter & Merger for Dual 30-Band Graphic EQ
     this.splitter = this.ctx.createChannelSplitter(2);
@@ -727,6 +735,7 @@ export class AudioDspEngine {
     // Connect to Master Analysers and Destination
     this.masterGainNode.connect(this.analyserMaster);
     this.masterGainNode.connect(this.analyserRta);
+    if (this.dspOutputAnalyser) this.masterGainNode.connect(this.dspOutputAnalyser);
     // Analysis mode keeps the DSP chain and post-DSP meters live while muting
     // only TK EQ's speaker output. It cannot mute the original source app.
     this.masterGainNode.connect(this.monitorOutputGainNode);
@@ -2654,6 +2663,20 @@ export class AudioDspEngine {
 
   public getSystemCaptureTelemetry(): SystemAudioTelemetry {
     const contextRate = this.ctx?.sampleRate || this.pcmSourceSampleRate || 48000;
+    let dspOutputRmsDb: number | null = null;
+    let dspOutputPeakDb: number | null = null;
+    if (this.webOutputTotalChunks > 0 && this.dspOutputAnalyser) {
+      this.dspOutputAnalyser.getFloatTimeDomainData(this.dspOutputTimeData);
+      let sumSquares = 0;
+      let peak = 0;
+      for (let i = 0; i < this.dspOutputTimeData.length; i++) {
+        const sample = this.dspOutputTimeData[i];
+        sumSquares += sample * sample;
+        peak = Math.max(peak, Math.abs(sample));
+      }
+      dspOutputRmsDb = 20 * Math.log10(Math.max(1e-12, Math.sqrt(sumSquares / this.dspOutputTimeData.length)));
+      dspOutputPeakDb = 20 * Math.log10(Math.max(1e-12, peak));
+    }
     return {
       runningMs: this.pcmTelemetryStartedAt ? Math.max(0, Date.now() - this.pcmTelemetryStartedAt) : 0,
       receivedChunks: this.pcmTelemetryChunks,
@@ -2673,7 +2696,8 @@ export class AudioDspEngine {
       sampleRate: contextRate,
       androidInput: { rmsDb: this.androidTotalChunks === null ? null : this.androidRmsDb, peakDb: this.androidTotalChunks === null ? null : this.androidPeakDb, chunkCount: this.androidTotalChunks, silentChunkCount: this.androidTotalChunks === null ? null : this.androidSilentChunks, silentChunkRatio: this.androidTotalChunks ? (this.androidSilentChunks as number) / this.androidTotalChunks : null },
       webAudioInput: { rmsDb: this.webInputTotalChunks ? 20 * Math.log10(Math.sqrt(this.webInputSumSquares / this.webInputSamples) || 1e-12) : null, peakDb: this.webInputTotalChunks ? 20 * Math.log10(this.webInputPeak || 1e-12) : null, chunkCount: this.webInputTotalChunks || null, silentChunkCount: this.webInputTotalChunks ? this.webInputSilentChunks : null, silentChunkRatio: this.webInputTotalChunks ? this.webInputSilentChunks / this.webInputTotalChunks : null },
-      webAudioOutput: { rmsDb: this.webOutputTotalChunks ? 20 * Math.log10(Math.sqrt(this.webOutputSumSquares / this.webOutputSamples) || 1e-12) : null, peakDb: this.webOutputTotalChunks ? 20 * Math.log10(this.webOutputPeak || 1e-12) : null, chunkCount: this.webOutputTotalChunks || null, silentChunkCount: this.webOutputTotalChunks ? this.webOutputSilentChunks : null, silentChunkRatio: this.webOutputTotalChunks ? this.webOutputSilentChunks / this.webOutputTotalChunks : null, measurementPoint: 'ScriptProcessor outputBuffer after PCM ring dequeue/resampling, before systemCaptureGainNode, before DSP chain and before Analysis-mode monitorOutputGain mute.' },
+      ringBufferOutput: { rmsDb: this.webOutputTotalChunks ? 20 * Math.log10(Math.sqrt(this.webOutputSumSquares / this.webOutputSamples) || 1e-12) : null, peakDb: this.webOutputTotalChunks ? 20 * Math.log10(this.webOutputPeak || 1e-12) : null, chunkCount: this.webOutputTotalChunks || null, silentChunkCount: this.webOutputTotalChunks ? this.webOutputSilentChunks : null, silentChunkRatio: this.webOutputTotalChunks ? this.webOutputSilentChunks / this.webOutputTotalChunks : null, measurementPoint: 'ScriptProcessor outputBuffer after PCM ring dequeue/resampling, before systemCaptureGainNode and before DSP chain.' },
+      dspOutput: { rmsDb: dspOutputRmsDb, peakDb: dspOutputPeakDb, measurementPoint: 'Read-only AnalyserNode tap from masterGainNode after the complete DSP chain (including limiter), before monitorOutputGainNode Analysis-mode mute; not connected to audio destination.' },
       mediaProjection: { ...this.mediaProjectionTelemetry },
       testStartedAt: this.testStartedAt,
       testEndedAt: this.testEndedAt,
