@@ -179,7 +179,7 @@ export class AudioDspEngine {
   // System / Other-App Audio Capture (Android AudioPlaybackCapture or Browser getDisplayMedia)
   private systemCaptureStatus: SystemCaptureStatus = 'idle';
   // Monitor the processed capture copy by default; this does not replace/mute the source app audio.
-  private systemCaptureMode: 'analysis' | 'monitor' = 'monitor';
+  private systemCaptureMode: 'analysis' | 'monitor' = 'analysis';
   private activeSystemCaptureSessionId: string | null = null;
   private activeSystemCaptureGeneration: number | null = null;
   private systemCaptureStream: MediaStream | null = null;
@@ -202,6 +202,9 @@ export class AudioDspEngine {
   private pcmLastOutR = 0;
   private pcmPrimed = false;
   private pcmRecoveryFrames = 0;
+  private pcmChunksReceived = 0;
+  private pcmOutputCallbacks = 0;
+  private pcmOutputUnderruns = 0;
 
   private constructor() {
     // Restore saved I/O preferences cleanly
@@ -2606,11 +2609,15 @@ export class AudioDspEngine {
       const chCount = Math.max(1, channels);
       const frameBytes = 2 * chCount;
       const frameCount = Math.floor(byteLen / frameBytes);
+      let chunkPeak = 0;
+      let chunkSumSq = 0;
 
       for (let f = 0; f < frameCount; f++) {
         const offset = f * frameBytes;
         const sampleL = view.getInt16(offset, true) / 32768;
         const sampleR = chCount > 1 ? view.getInt16(offset + 2, true) / 32768 : sampleL;
+        chunkPeak = Math.max(chunkPeak, Math.abs(sampleL), Math.abs(sampleR));
+        chunkSumSq += sampleL * sampleL + sampleR * sampleR;
         this.pcmRingL[this.pcmRingWriteIdx] = sampleL;
         this.pcmRingR[this.pcmRingWriteIdx] = sampleR;
         this.pcmRingWriteIdx = (this.pcmRingWriteIdx + 1) % this.pcmRingCapacity;
@@ -2619,6 +2626,12 @@ export class AudioDspEngine {
         } else {
           this.pcmRingReadIdx = (this.pcmRingReadIdx + 1) % this.pcmRingCapacity;
         }
+      }
+
+      this.pcmChunksReceived++;
+      if (this.pcmChunksReceived === 1 || this.pcmChunksReceived % 50 === 0) {
+        const rms = frameCount > 0 ? Math.sqrt(chunkSumSq / (frameCount * 2)) : 0;
+        console.info('[TK-AUDIO] PCM->ring', { chunks: this.pcmChunksReceived, frames: frameCount, channels: chCount, sampleRate: this.pcmSourceSampleRate, rmsDb: rms > 0 ? 20 * Math.log10(rms) : -120, peak: chunkPeak, queuedFrames: this.pcmRingAvailable });
       }
 
       // Keep capture ring buffer tight (~42-105ms) so audio stays low-latency without clicks
@@ -2663,6 +2676,7 @@ export class AudioDspEngine {
 
       this.systemCaptureScriptNode = this.ctx.createScriptProcessor(1024, 0, 2);
       this.systemCaptureScriptNode.onaudioprocess = (ev) => {
+        this.pcmOutputCallbacks++;
         const outL = ev.outputBuffer.getChannelData(0);
         const outR = ev.outputBuffer.getChannelData(1);
         const len = outL.length;
@@ -2713,6 +2727,7 @@ export class AudioDspEngine {
               this.pcmReadFrac -= advance;
             }
           } else {
+            this.pcmOutputUnderruns++;
             // Brief buffer underrun: decay gently instead of hard-stepping to 0 to eliminate clicks/pops
             this.pcmPrimed = false;
             this.pcmLastOutL *= 0.92;
@@ -2720,6 +2735,11 @@ export class AudioDspEngine {
             outL[i] = this.pcmLastOutL;
             outR[i] = this.pcmLastOutR;
           }
+        }
+        if (this.pcmOutputCallbacks === 1 || this.pcmOutputCallbacks % 50 === 0) {
+          let peak = 0;
+          for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(outL[i]), Math.abs(outR[i]));
+          console.info('[TK-AUDIO] ring->WebAudio', { callbacks: this.pcmOutputCallbacks, outputFrames: len, peak, queuedFrames: this.pcmRingAvailable, underruns: this.pcmOutputUnderruns, contextState: this.ctx?.state, contextRate: this.ctx?.sampleRate });
         }
       };
 
@@ -2764,6 +2784,7 @@ export class AudioDspEngine {
           return;
         }
         this.systemCaptureStatus = ev.status;
+        console.info('[TK-AUDIO] native capture status', { status: ev.status, reason: ev.reason, sessionId: ev.sessionId, generation: ev.generation });
         // Android can stop MediaProjection outside the app (for example, from
         // the system privacy chip). Never leave Analysis mode muting later
         // internal playback after the capture session has ended.
