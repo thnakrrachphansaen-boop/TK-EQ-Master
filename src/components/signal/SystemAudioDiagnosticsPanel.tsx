@@ -26,7 +26,8 @@ const emptyTelemetry = (): SystemAudioTelemetry => ({
   sampleRate: 48000,
   androidInput: { rmsDb: null, peakDb: null, chunkCount: null, silentChunkCount: null, silentChunkRatio: null },
   webAudioInput: { rmsDb: null, peakDb: null, chunkCount: null, silentChunkCount: null, silentChunkRatio: null },
-  webAudioOutput: { rmsDb: null, peakDb: null, chunkCount: null, silentChunkCount: null, silentChunkRatio: null, measurementPoint: 'ScriptProcessor outputBuffer before systemCaptureGainNode, DSP chain and Analysis-mode monitor mute.' },
+  ringBufferOutput: { rmsDb: null, peakDb: null, chunkCount: null, silentChunkCount: null, silentChunkRatio: null, measurementPoint: 'ScriptProcessor outputBuffer before DSP chain.' },
+  dspOutput: { rmsDb: null, peakDb: null, measurementPoint: 'Post-DSP, pre-Analysis mute AnalyserNode tap.' },
   mediaProjection: { status: 'not_requested', requested: false, granted: false, error: null, lastReason: null, updatedAt: null },
   testStartedAt: null,
   testEndedAt: null,
@@ -77,9 +78,11 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
       audioLevels: {
         androidInput: metrics.androidInput,
         webAudioInput: metrics.webAudioInput,
-        webAudioOutput: metrics.webAudioOutput
+        ringBufferOutput: metrics.ringBufferOutput,
+        dspOutput: metrics.dspOutput
       },
-      webAudioOutputMeasurementPoint: metrics.webAudioOutput.measurementPoint,
+      ringBufferOutputMeasurementPoint: metrics.ringBufferOutput.measurementPoint,
+      dspOutputMeasurementPoint: metrics.dspOutput.measurementPoint,
       mediaProjection: metrics.mediaProjection
     };
     const json = JSON.stringify(report, null, 2);
@@ -142,7 +145,7 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
         {([
           ['Android Input', metrics.androidInput],
           ['Web Audio Input', metrics.webAudioInput],
-          ['Web Audio Output', metrics.webAudioOutput]
+          ['Ring Buffer Output', metrics.ringBufferOutput]
         ] as const).map(([label, level]) => <div key={label} className="rounded-lg bg-slate-900 p-3">
           <div className="mb-2 font-semibold text-cyan-300">{label}</div>
           <div>RMS: <b>{fmt(level.rmsDb, ' dBFS')}</b></div>
@@ -152,6 +155,12 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
           <div>All-zero ratio: <b>{level.silentChunkRatio === null ? 'ไม่มีข้อมูล' : `${(level.silentChunkRatio * 100).toFixed(1)}%`}</b></div>
           {'measurementPoint' in level && <div className="mt-2 text-[10px] leading-relaxed text-slate-400">วัดที่: {level.measurementPoint}</div>}
         </div>)}
+        <div className="rounded-lg bg-slate-900 p-3">
+          <div className="mb-2 font-semibold text-cyan-300">DSP Output</div>
+          <div>RMS: <b>{fmt(metrics.dspOutput.rmsDb, ' dBFS')}</b></div>
+          <div>Peak: <b>{fmt(metrics.dspOutput.peakDb, ' dBFS')}</b></div>
+          <div className="mt-2 text-[10px] leading-relaxed text-slate-400">วัดที่: {metrics.dspOutput.measurementPoint}</div>
+        </div>
       </div>
       <div className="mt-3 rounded-lg bg-slate-900 p-3 text-xs">
         <div className="font-semibold text-cyan-300">MediaProjection</div>
