@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { AudioDspEngine, SystemAudioTelemetry } from '../../services/audioDspEngine';
+import { Capacitor } from '@capacitor/core';
+import { AudioDspPlugin } from '../../plugins/audioDsp';
 
 interface Props {
   engine: AudioDspEngine;
@@ -47,7 +49,7 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
     };
   }, [engine]);
 
-  const exportReport = () => {
+  const exportReport = async () => {
     const report = {
       app: 'TK EQ-Master',
       exportedAt: new Date().toISOString(),
@@ -64,7 +66,12 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
         caveat: 'Half-RTT is a lower-bound estimate of bridge timing uncertainty, not a formal hard bound. Scheduling asymmetry and WebView pauses can add error.'
       }
     };
-    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const json = JSON.stringify(report, null, 2);
+    if (Capacitor.isNativePlatform()) {
+      await AudioDspPlugin.exportDiagnosticsFile({ json });
+      return;
+    }
+    const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
