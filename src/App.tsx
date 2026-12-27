@@ -30,7 +30,6 @@ import { SpatialView, FxPresetId } from './components/spatial/SpatialView';
 import { PresetsView } from './components/presets/PresetsView';
 import { PresetQrModal } from './components/presets/PresetQrModal';
 import { SignalVuView } from './components/signal/SignalVuView';
-import { SystemAudioDiagnosticsPanel } from './components/signal/SystemAudioDiagnosticsPanel';
 import { CrossoverView } from './components/xover/CrossoverView';
 import { SubLabView } from './components/sublab/SubLabView';
 import { RoutingView } from './components/routing/RoutingView';
