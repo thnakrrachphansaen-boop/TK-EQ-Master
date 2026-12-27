@@ -2974,7 +2974,7 @@ export class AudioDspEngine {
         const statusAt = typeof ev.timestampMs === 'number' ? new Date(ev.timestampMs).toISOString() : new Date().toISOString();
         this.mediaProjectionTelemetry.updatedAt = statusAt;
         if (ev.status === 'starting' && !this.testStartedAt) this.testStartedAt = statusAt;
-        if (['idle', 'error', 'permission_denied', 'stopped', 'blocked_by_app'].includes(ev.status)) this.testEndedAt = statusAt;
+        if (['idle', 'error', 'permission_denied', 'stopped'].includes(ev.status)) this.testEndedAt = statusAt;
         if (ev.status === 'starting') this.testEndedAt = null;
         this.mediaProjectionTelemetry.lastReason = reason;
         if (reason && reason.toLowerCase().includes('waiting for capture consent')) { this.mediaProjectionTelemetry.requested = true; this.mediaProjectionTelemetry.status = 'requested'; }
