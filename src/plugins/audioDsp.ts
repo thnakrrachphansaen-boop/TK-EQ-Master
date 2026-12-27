@@ -80,6 +80,7 @@ export interface GlobalDspStatus {
 
 export interface AudioDspPluginInterface {
   getMonotonicClock(): Promise<{ elapsedRealtimeNanos: number }>;
+  exportDiagnosticsFile(options: { json: string }): Promise<{ shared: boolean; filename?: string }>;
   setMasterDsp(options: { enabled: boolean }): Promise<{ success: boolean }>;
   setBandGain(options: { channel: string; bandIndex: number; gainDb: number }): Promise<{ success: boolean }>;
   setAllBands(options: { channel: string; gains: number[] }): Promise<{ success: boolean }>;
@@ -133,6 +134,10 @@ class AudioDspWebFallback implements AudioDspPluginInterface {
 
   async getMonotonicClock(): Promise<{ elapsedRealtimeNanos: number }> {
     return { elapsedRealtimeNanos: performance.now() * 1e6 };
+  }
+
+  async exportDiagnosticsFile(_options: { json: string }): Promise<{ shared: boolean }> {
+    return { shared: false };
   }
 
   async setMasterDsp(options: { enabled: boolean }): Promise<{ success: boolean }> {
