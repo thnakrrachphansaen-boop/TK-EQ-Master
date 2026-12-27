@@ -793,6 +793,7 @@ class AudioDspPlugin : Plugin() {
             put("generation", session.generation)
             put("status", status)
             put("reason", reason)
+            put("timestampMs", System.currentTimeMillis())
         }
         notifyListeners("systemAudioStatus", ev)
     }
@@ -1034,6 +1035,9 @@ class AudioDspPlugin : Plugin() {
                 var zeroChunks = 0
                 var totalPcmChunks = 0
                 var silentPcmChunks = 0
+                var cumulativeSumSq = 0.0
+                var cumulativeSampleCount = 0L
+                var cumulativePeakLinear = 0.0
                 var pcmChunksLogged = 0
                 var announcedBlocked = false
                 var signalAnnounced = false
@@ -1064,9 +1068,12 @@ class AudioDspPlugin : Plugin() {
                         peakLinear = maxOf(peakLinear, abs(normalized))
                         offset += 2
                     }
-                    val rms = sqrt(sumSq / maxOf(1, read / 2))
+                    cumulativeSumSq += sumSq
+                    cumulativeSampleCount += maxOf(1, read / 2).toLong()
+                    cumulativePeakLinear = maxOf(cumulativePeakLinear, peakLinear)
+                    val rms = sqrt(cumulativeSumSq / maxOf(1L, cumulativeSampleCount))
                     val rmsDb = if (rms > 0.0001) 20.0 * log10(rms) else -60.0
-                    val peakDb = if (peakLinear > 0.0001) 20.0 * log10(peakLinear) else -80.0
+                    val peakDb = if (cumulativePeakLinear > 0.0001) 20.0 * log10(cumulativePeakLinear) else -80.0
                     totalPcmChunks++
                     if (!nonZero) silentPcmChunks++
 
@@ -1112,6 +1119,8 @@ class AudioDspPlugin : Plugin() {
                         put("allZero", !nonZero)
                         put("silentChunks", silentPcmChunks)
                         put("totalChunks", totalPcmChunks)
+                        put("chunkCount", totalPcmChunks)
+                        put("silentChunkCount", silentPcmChunks)
                         put("silentChunkRatio", if (totalPcmChunks > 0) silentPcmChunks.toDouble() / totalPcmChunks else 0.0)
                     }
                     notifyListeners("systemAudioPcm", event)
