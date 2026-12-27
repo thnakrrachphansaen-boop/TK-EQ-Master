@@ -113,11 +113,12 @@ export function SystemAudioDiagnosticsPanel({ engine }: Props) {
           Export JSON
         </button>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
         <div className="rounded-lg bg-slate-900 p-3"><div className="text-[10px] text-slate-400">PCM CHUNKS</div><div className="text-lg font-bold tabular-nums">{metrics.receivedChunks}</div></div>
         <div className="rounded-lg bg-slate-900 p-3"><div className="text-[10px] text-slate-400">เก็บข้อมูล</div><div className="text-lg font-bold tabular-nums">{(metrics.runningMs / 1000).toFixed(0)} s</div></div>
         <div className="rounded-lg bg-slate-900 p-3"><div className="text-[10px] text-slate-400">CLOCK OFFSET</div><div className="text-lg font-bold">{metrics.clockCalibrated ? 'พร้อม' : 'รอ'}</div><div className="text-[10px] text-slate-500">±{fmt(metrics.clockUncertaintyMs)}</div></div>
         <div className="rounded-lg bg-slate-900 p-3"><div className="text-[10px] text-slate-400">WEBVIEW</div><div className="text-sm font-bold">{visibility === 'visible' ? 'เปิดจอ' : 'เบื้องหลัง'}</div></div>
+        <div className="rounded-lg bg-slate-900 p-3"><div className="text-[10px] text-slate-400">BUILD</div><div className="text-lg font-bold tabular-nums">#{import.meta.env.VITE_BUILD_NUMBER || '—'}</div></div>
       </div>
 
       <div className="mt-4 overflow-x-auto">
