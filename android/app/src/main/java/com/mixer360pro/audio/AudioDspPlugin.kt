@@ -809,6 +809,7 @@ class AudioDspPlugin : Plugin() {
         }
 
         val session = beginCaptureSession(call)
+        Log.i(TAG, "CAPTURE_START_REQUEST session=${session.sessionId} generation=${session.generation} sdk=${Build.VERSION.SDK_INT}")
         emitSystemStatus("starting", "Waiting for capture consent", session)
 
         val granted = ContextCompat.checkSelfPermission(
@@ -1055,6 +1056,9 @@ class AudioDspPlugin : Plugin() {
                     }
 
                     if (!isCaptureOwner(session, currentProjection, currentRecord)) break
+                    if (read > 0 && (signalAnnounced || zeroChunks == 1 || zeroChunks % 50 == 0)) {
+                        Log.i(TAG, "PCM_READ session=${session.sessionId} generation=${session.generation} bytes=$read rmsDb=${"%.1f".format(rmsDb)} allZero=${!nonZero}")
+                    }
                     val event = JSObject().apply {
                         put("sessionId", session.sessionId)
                         put("generation", session.generation)
